@@ -33,6 +33,7 @@ import java.util.Locale;
 public class NativeMain extends Activity implements ScheduleView.Listener, GlassNav.Listener {
 
     private static final int REQ_JW = 1001;
+    private static final int REQ_LOGIN = 1002;
     private static final int REQ_LOGO = 1002;
     private static final int REQ_CROP = 1003;
 
@@ -179,7 +180,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         sync.setText("⟳ " + syncText());
         sync.setBackground(Ui.round(this, 0x142F6BDD, 9));
         sync.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
-        sync.setOnClickListener(v -> WebLogin.portal(this, "admin", null, REQ_JW));
+        sync.setOnClickListener(v -> apiSync());
         syncRow.addView(sync);
         page.addView(syncRow, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 8)));
@@ -779,7 +780,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         g1.addView(Ui.divider(this));
         g1.addView(meRow("🖼️", "换 Logo", "只改这里的头像（默认校徽）", v -> pickLogo()));
         g1.addView(Ui.divider(this));
-        g1.addView(meRow("🔄", "同步课表", syncText(), v -> WebLogin.portal(this, "admin", null, REQ_JW)));
+        g1.addView(meRow("🔄", "同步课表", syncText(), v -> apiSync()));
         page.addView(g1);
 
         page.addView(sectionLabel("学业"));
@@ -932,13 +933,49 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         });
     }
 
+    /** 纯接口同步：CAS 登录 → 教务 jsxsd 课表 → 合并进本地数据 */
+    private void apiSync() {
+        final String u = Creds.user(this, Creds.PORTAL);
+        final String p = Creds.pass(this, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            return;
+        }
+        Toast.makeText(this, "正在通过接口同步…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    String html = PortalApi.get().timetableHtml("2026-2027-1");
+                    final JSONArray courses = PortalApi.get().parseTimetable(html);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            JSONObject res = new JSONObject();
+                            try { res.put("courses", courses); } catch (Throwable ignored) { }
+                            mergeFetched(res.toString());
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(NativeMain.this, "接口同步失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
     @Override
     public void onArrangeDone() { }
 
     @Override
     protected void onActivityResult(int req, int res, Intent dataIn) {
         super.onActivityResult(req, res, dataIn);
-        if (req == REQ_JW && res == RESULT_OK && dataIn != null) {
+        if (req == REQ_LOGIN && res == RESULT_OK && dataIn != null) {
+            String jsonL = dataIn.getStringExtra(WebLoginActivity.EXTRA_RESULT);
+            if (jsonL != null) mergeFetched(jsonL);
+        } else if (req == REQ_JW && res == RESULT_OK && dataIn != null) {
             String json = dataIn.getStringExtra(WebLoginActivity.EXTRA_RESULT);
             if (json != null) mergeFetched(json);
         } else if (req == REQ_LOGO && res == RESULT_OK && dataIn != null && dataIn.getData() != null) {
