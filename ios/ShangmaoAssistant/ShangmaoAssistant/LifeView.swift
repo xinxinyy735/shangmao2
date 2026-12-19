@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import CoreImage
 
 struct LifeView: View {
     @State private var webTitle = ""
@@ -9,6 +10,9 @@ struct LifeView: View {
     @State private var showDormAlert = false
     @State private var cardText = ""
     @State private var showCardAlert = false
+    @State private var qrImage: UIImage?
+    @State private var qrCode = ""
+    @State private var showQr = false
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -53,8 +57,22 @@ struct LifeView: View {
             Button("好", role: .cancel) { }
         } message: { Text(dormText) }
         .alert("一卡通", isPresented: $showCardAlert) {
-            Button("好", role: .cancel) { }
+            Button("出示付款码") { fetchBarcode() }
+            Button("关闭", role: .cancel) { }
         } message: { Text(cardText) }
+        .sheet(isPresented: $showQr) {
+            VStack(spacing: 14) {
+                Text("一卡通付款码").font(.system(size: 18, weight: .bold))
+                if let img = qrImage {
+                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 280, height: 280)
+                }
+                Text(qrCode).font(.system(size: 13)).foregroundColor(.tguSub)
+                Button("关闭") { showQr = false }
+                    .padding(.top, 6)
+            }
+            .padding(24)
+        }
     }
 
     private func shipButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -99,6 +117,42 @@ struct LifeView: View {
                 }
             }
         }
+    }
+
+    private func fetchBarcode() {
+        let creds = Creds()
+        let u = creds.user(realm: .portal)
+        let p = creds.pass(realm: .portal)
+        if u.isEmpty || p.isEmpty { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                _ = try PortalApi.shared.login(user: u, pass: p)
+                let code = PortalApi.shared.oneBarcode()
+                if code.isEmpty { return }
+                let img = LifeView.qrImage(from: code)
+                DispatchQueue.main.async {
+                    qrCode = code
+                    qrImage = img
+                    showQr = true
+                }
+            } catch { }
+        }
+    }
+
+    private static func qrImage(from code: String) -> UIImage? {
+        let data = code.data(using: .utf8)
+        if let f = CIFilter(name: "CIQRCodeGenerator") {
+            f.setValue(data, forKey: "inputMessage")
+            f.setValue("M", forKey: "inputCorrectionLevel")
+            if let out = f.outputImage {
+                let scale: CGFloat = 12
+                let img = out.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                if let cg = CIContext().createCGImage(img, from: img.extent) {
+                    return UIImage(cgImage: cg)
+                }
+            }
+        }
+        return nil
     }
 
     private func fetchOnecard() {

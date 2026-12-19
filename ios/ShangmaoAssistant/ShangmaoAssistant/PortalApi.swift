@@ -255,6 +255,17 @@ final class PortalApi {
         return out
     }
 
+    /// 一卡通付款码（20 位动态码）
+    func oneBarcode() -> String {
+        let u = oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn")
+        let d = u["data"] as? [String: Any] ?? [:]
+        let acc = d["cardAccount"] as? String ?? ""
+        let j = oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
+        let jd = j["data"] as? [String: Any] ?? [:]
+        let arr = jd["barcode"] as? [String] ?? []
+        return arr.first ?? ""
+    }
+
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修
 
     private var xgApp = ""

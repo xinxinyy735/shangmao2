@@ -1012,6 +1012,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                             new AlertDialog.Builder(NativeMain.this)
                                     .setTitle("一卡通")
                                     .setMessage(sb.toString())
+                                    .setNegativeButton("出示付款码", (dd, ww) -> apiOnecardQr())
                                     .setPositiveButton("好", null)
                                     .show();
                         }
@@ -1025,6 +1026,71 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 }
             }
         }).start();
+    }
+
+    /** 一卡通付款码：batchGetBarCodeGet → ZXing 生成二维码 */
+    private void apiOnecardQr() {
+        final String u = Creds.user(this, Creds.PORTAL);
+        final String p = Creds.pass(this, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            return;
+        }
+        Toast.makeText(this, "正在获取付款码…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    JSONObject usr = PortalApi.get().oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn");
+                    JSONObject ud = usr.optJSONObject("data");
+                    String acc = ud != null ? ud.optString("cardAccount", "") : "";
+                    JSONObject bc = PortalApi.get().oneBarcode(acc, "%23%23%23", "1");
+                    JSONObject bd = bc.optJSONObject("data");
+                    JSONArray arr = bd != null ? bd.optJSONArray("barcode") : null;
+                    final String code = arr != null && arr.length() > 0 ? arr.optString(0, "") : "";
+                    if (code.isEmpty()) {
+                        runOnUiThread(() -> Toast.makeText(NativeMain.this, "付款码为空", Toast.LENGTH_SHORT).show());
+                        return;
+                    }
+                    runOnUiThread(() -> showQrDialog(code));
+                } catch (final Throwable t) {
+                    runOnUiThread(() -> Toast.makeText(NativeMain.this, "付款码失败：" + t.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            }
+        }).start();
+    }
+
+    private void showQrDialog(String code) {
+        try {
+            int size = Ui.dp(this, 280);
+            java.util.EnumMap<com.google.zxing.EncodeHintType, Object> hints = new java.util.EnumMap<>(com.google.zxing.EncodeHintType.class);
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            com.google.zxing.common.BitMatrix bm = new com.google.zxing.qrcode.QRCodeWriter()
+                    .encode(code, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(bm.getWidth(), bm.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < bm.getHeight(); y++) {
+                for (int x = 0; x < bm.getWidth(); x++) bmp.setPixel(x, y, bm.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+            }
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(bmp);
+            iv.setAdjustViewBounds(true);
+            LinearLayout box = Ui.col(this);
+            int pad = Ui.dp(this, 18);
+            box.setPadding(pad, pad, pad, pad);
+            box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+            box.addView(iv, new LinearLayout.LayoutParams(size, size));
+            TextView tv = Ui.text(this, 13, Ui.sub(this), false);
+            tv.setText(code);
+            tv.setPadding(0, Ui.dp(this, 10), 0, 0);
+            box.addView(tv);
+            new AlertDialog.Builder(this)
+                    .setTitle("一卡通付款码")
+                    .setView(box)
+                    .setPositiveButton("关闭", null)
+                    .show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "二维码生成失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private static String fmt(double v) { return String.format(java.util.Locale.CHINA, "%.2f", v); }

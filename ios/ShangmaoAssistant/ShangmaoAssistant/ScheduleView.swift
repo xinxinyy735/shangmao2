@@ -133,15 +133,17 @@ struct CourseTile: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(course.name).font(.system(size: 10, weight: .semibold)).lineLimit(2)
+            Text(course.name).font(.system(size: 10.5, weight: .semibold)).lineLimit(2)
+                .minimumScaleFactor(0.75)
                 .foregroundColor(.tguInk)
             if !course.room.isEmpty {
                 Text(course.room).font(.system(size: 8)).lineLimit(1).foregroundColor(.tguSub)
             }
         }
-        .padding(4)
+        .padding(5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(color.opacity(0.16))
-        .cornerRadius(8)
+        .background(color.opacity(0.18))
+        .cornerRadius(9)
+        .overlay(RoundedRectangle(cornerRadius: 9).stroke(color.opacity(0.28), lineWidth: 1))
     }
 }

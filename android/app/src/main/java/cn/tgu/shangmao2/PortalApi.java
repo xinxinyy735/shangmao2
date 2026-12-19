@@ -388,6 +388,12 @@ final class PortalApi {
         try { return new JSONObject(r.text == null ? "{}" : r.text); } catch (Throwable t) { return new JSONObject(); }
     }
 
+    /** 一卡通付款码（20 位动态码）: batchGetBarCodeGet */
+    JSONObject oneBarcode(String account, String payacc, String paytype) throws Exception {
+        return oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=" + account
+                + "&payacc=" + payacc + "&paytype=" + paytype + "&synAccessSource=h5&enlink-vpn");
+    }
+
     /** 一卡通：最近消费 + 当月收支 */
     JSONObject onecardSummary(String monthFrom, String monthTo) throws Exception {
         JSONObject out = new JSONObject();

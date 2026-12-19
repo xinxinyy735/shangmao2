@@ -234,40 +234,49 @@ final class ScheduleView extends View {
         float pad = Ui.dpf(getContext(), 5);
         float maxW = r.width() - pad * 2;
         float x = r.left + pad;
-        float y = r.top + Ui.dpf(getContext(), 12);
 
-        boldPaint.setTextSize(Ui.dpf(getContext(), 11.5f));
+        int spanRows = Math.max(1, c.end - c.start + 1);
+        boolean showSub = spanRows >= 2;                 // 单节格子太矮，不画教师/教室，避免挤成一团
+        float subH = showSub ? Ui.dpf(getContext(), 21) : 0;
+
+        float nameSize = Ui.dpf(getContext(), spanRows == 1 ? 10.2f : 11.5f);
+        boldPaint.setTextSize(nameSize);
         boldPaint.setColor(colors[1]);
         boldPaint.setTypeface(Typeface.DEFAULT_BOLD);
         boldPaint.setTextAlign(Paint.Align.LEFT);
 
-        List<String> lines = wrap(c.name, boldPaint, maxW, 4);
-        float lineH = Ui.dpf(getContext(), 13.5f);
+        float lineH = nameSize + Ui.dpf(getContext(), 2.4f);
+        float avail = r.height() - Ui.dpf(getContext(), 8) - subH;
+        int maxLines = Math.max(1, Math.min(4, (int) (avail / lineH)));
+        List<String> lines = wrap(c.name, boldPaint, maxW, maxLines);
+        float y = r.top + nameSize + Ui.dpf(getContext(), 3.5f);
         for (String ln : lines) {
             canvas.drawText(ln, x, y, boldPaint);
             y += lineH;
         }
 
-        // 底部教师 / 教室
-        StringBuilder sb = new StringBuilder();
-        if (c.teacher != null && !c.teacher.isEmpty()) sb.append(c.teacher);
-        if (c.room != null && !c.room.isEmpty()) {
-            if (sb.length() > 0) sb.append('\n');
-            sb.append(shortRoom(c.room));
-        }
-        if (sb.length() > 0) {
-            textPaint.setTypeface(Typeface.DEFAULT);
-            textPaint.setTextSize(Ui.dpf(getContext(), 9));
-            textPaint.setColor(colors[1]);
-            textPaint.setAlpha(190);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            float base = r.bottom - Ui.dpf(getContext(), 5);
-            String[] subLines = sb.toString().split("\n");
-            for (int i = subLines.length - 1; i >= 0; i--) {
-                canvas.drawText(ellipsize(subLines[i], textPaint, maxW), x, base, textPaint);
-                base -= Ui.dpf(getContext(), 11);
+        // 底部教师 / 教室（够高才画）
+        if (showSub) {
+            StringBuilder sb = new StringBuilder();
+            if (c.teacher != null && !c.teacher.isEmpty()) sb.append(c.teacher);
+            if (c.room != null && !c.room.isEmpty()) {
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(shortRoom(c.room));
             }
-            textPaint.setAlpha(255);
+            if (sb.length() > 0) {
+                textPaint.setTypeface(Typeface.DEFAULT);
+                textPaint.setTextSize(Ui.dpf(getContext(), 9));
+                textPaint.setColor(colors[1]);
+                textPaint.setAlpha(190);
+                textPaint.setTextAlign(Paint.Align.LEFT);
+                float base = r.bottom - Ui.dpf(getContext(), 5);
+                String[] subLines = sb.toString().split("\n");
+                for (int i = subLines.length - 1; i >= 0; i--) {
+                    canvas.drawText(ellipsize(subLines[i], textPaint, maxW), x, base, textPaint);
+                    base -= Ui.dpf(getContext(), 11);
+                }
+                textPaint.setAlpha(255);
+            }
         }
     }
 
