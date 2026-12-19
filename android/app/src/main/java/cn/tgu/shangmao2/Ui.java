@@ -83,9 +83,10 @@ final class Ui {
     /** 通用的白色圆角卡片 */
     static LinearLayout card(Context c) {
         LinearLayout l = col(c);
-        l.setBackground(round(c, cardColor(c), 18));
-        int p = dp(c, 14);
+        l.setBackground(roundStroke(c, cardColor(c), 21, dark(c) ? 0x14FFFFFF : 0x0D000000, 1));
+        int p = dp(c, 16);
         pad(l, p, p, p, p);
+        if (!dark(c)) { l.setElevation(dp(c, 1.5f)); l.setClipToOutline(false); }
         return l;
     }
 

@@ -138,7 +138,8 @@ public class LoginActivity extends Activity {
         btn.setGravity(Gravity.CENTER);
         GradientDrawable btnBg = new GradientDrawable();
         btnBg.setColor(Color.parseColor("#1B4C8F"));
-        btnBg.setCornerRadius(dp(26));
+        btnBg.setCornerRadius(dp(30));
+        btn.setElevation(dp(2));
         btn.setBackground(btnBg);
         btn.setPadding(0, dp(14), 0, dp(14));
         btn.setOnClickListener(new View.OnClickListener() {

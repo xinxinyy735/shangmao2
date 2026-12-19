@@ -18,7 +18,7 @@ struct TguPageHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
-                .font(.system(size: 30, weight: .heavy))
+                .font(.system(size: 32, weight: .heavy))
                 .foregroundColor(.tguInk)
             if !sub.isEmpty {
                 Text(sub).font(.system(size: 13)).foregroundColor(.tguSub)
@@ -42,12 +42,12 @@ struct TguCard<Content: View>: View {
 
     var body: some View {
         content
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.tguCard.opacity(glassAlpha))
-            .cornerRadius(20)
-            .shadow(color: Color.black.opacity(0.08), radius: 10, x: 0, y: 4)
+            .cornerRadius(22)
+            .shadow(color: Color.black.opacity(0.12), radius: 14, x: 0, y: 6)
     }
 }
 

@@ -51,7 +51,7 @@ struct LoginScreen: View {
                     }
                     .padding(.vertical, 15)
                     .background(Color.tguBlue)
-                    .cornerRadius(18)
+                    .cornerRadius(26)
                 }
                 .disabled(busy)
 
