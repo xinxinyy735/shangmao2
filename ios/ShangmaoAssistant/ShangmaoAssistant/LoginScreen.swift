@@ -1,23 +1,96 @@
 import SwiftUI
 import UIKit
 
-/// 教务登录：WKWebView 走门户 / CAS，登录后跳到课表页，用 extract.js 抓 JSON，回传原生解析
-struct LoginScreen: UIViewControllerRepresentable {
+/// 教务登录：纯接口登录（CAS 纯 HTTP → ehall → jsxsd 课表），不再用 WKWebView / HTML 页面
+struct LoginScreen: View {
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @State private var user = ""
+    @State private var pass = ""
+    @State private var busy = false
+    @State private var msg = ""
 
-    func makeUIViewController(context: Context) -> UIViewController {
-        let vc = PortalViewController()
-        vc.mode = "admin"
-        vc.creds = model.creds
-        vc.onResult = { json in
-            DispatchQueue.main.async {
-                model.apply(json: json)
-                dismiss()
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("教务登录（接口）")
+                    .font(.system(size: 26, weight: .bold))
+                Text("直连学校接口，不打开网页")
+                    .font(.system(size: 13))
+                    .foregroundColor(.secondary)
+
+                TextField("学工号", text: $user)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(14)
+                    .background(Color.white)
+                    .cornerRadius(16)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.08), lineWidth: 1))
+
+                SecureField("密码", text: $pass)
+                    .textContentType(.password)
+                    .padding(14)
+                    .background(Color.white)
+                    .cornerRadius(16)
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.08), lineWidth: 1))
+
+                if !msg.isEmpty {
+                    Text(msg).font(.system(size: 13)).foregroundColor(.red)
+                }
+
+                Button {
+                    go()
+                } label: {
+                    HStack {
+                        Spacer()
+                        if busy { ProgressView().tint(.white) }
+                        Text(busy ? "登录中…" : "登录")
+                            .font(.system(size: 17, weight: .semibold))
+                            .foregroundColor(.white)
+                        Spacer()
+                    }
+                    .padding(.vertical, 15)
+                    .background(Color.tguBlue)
+                    .cornerRadius(18)
+                }
+                .disabled(busy)
+
+                Text("账号密码仅保存在本机（Keychain），登录成功后直接通过接口拉取课表。")
+                    .font(.system(size: 12))
+                    .foregroundColor(.secondary)
             }
+            .padding(22)
         }
-        return UINavigationController(rootViewController: vc)
+        .background(Color.tguBg.ignoresSafeArea())
+        .onAppear {
+            if user.isEmpty { user = model.creds.user(realm: .portal) }
+            if pass.isEmpty { pass = model.creds.pass(realm: .portal) }
+        }
     }
 
-    func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+    private func go() {
+        let u = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        if u.isEmpty || pass.isEmpty { msg = "先填学工号和密码"; return }
+        msg = ""
+        busy = true
+        let p = pass
+        model.creds.save(realm: .portal, user: u, pass: p)
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                _ = try PortalApi.shared.login(user: u, pass: p)
+                let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
+                let json = PortalApi.shared.coursesJSON(html: html)
+                DispatchQueue.main.async {
+                    model.apply(json: json)
+                    busy = false
+                    dismiss()
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    busy = false
+                    msg = "登录失败：\(error.localizedDescription)"
+                }
+            }
+        }
+    }
 }

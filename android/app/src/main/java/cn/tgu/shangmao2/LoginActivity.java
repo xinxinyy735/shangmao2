@@ -19,6 +19,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /**
  * 首次进入 / 换账号时的登录页：学工号 + 密码 + 记住密码。
  * 密码用 Keystore 加密后存本机，门户、学工、学习通三处共用同一份凭据。
@@ -219,12 +222,49 @@ public class LoginActivity extends Activity {
         if (remember.isChecked()) Creds.save(this, realm(), u, p);
         else Creds.clear(this, realm());
 
-        Intent i = new Intent(this, WebLoginActivity.class);
-        i.putExtra(WebLoginActivity.EXTRA_MODE, mode);
-        i.putExtra("user", u);
-        i.putExtra("pass", p);
-        i.putExtra(WebLoginActivity.EXTRA_AUTO, true);
-        startActivityForResult(i, 2001);
+        if ("cx".equals(mode)) {
+            Intent i = new Intent(this, WebLoginActivity.class);
+            i.putExtra(WebLoginActivity.EXTRA_MODE, mode);
+            i.putExtra("user", u);
+            i.putExtra("pass", p);
+            i.putExtra(WebLoginActivity.EXTRA_AUTO, true);
+            startActivityForResult(i, 2001);
+            return;
+        }
+        // 纯接口登录（不走 WebView / HTML 页面）
+        toast("正在通过接口登录…");
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    JSONObject me = PortalApi.get().login(u, p);
+                    JSONObject data = me.optJSONObject("data");
+                    String name = data != null ? data.optString("userName", "") : "";
+                    JSONArray courses = new JSONArray();
+                    try {
+                        String html = PortalApi.get().timetableHtml("2026-2027-1");
+                        courses = PortalApi.get().parseTimetable(html);
+                    } catch (Throwable t) { }
+                    JSONObject res = new JSONObject();
+                    JSONObject prof = new JSONObject();
+                    prof.put("name", name);
+                    res.put("profile", prof);
+                    res.put("courses", courses);
+                    final String json = res.toString();
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Intent out = new Intent();
+                            out.putExtra(WebLoginActivity.EXTRA_RESULT, json);
+                            setResult(RESULT_OK, out);
+                            finish();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        public void run() { toast("接口登录失败：" + t.getMessage()); }
+                    });
+                }
+            }
+        }).start();
     }
 
     @Override

@@ -1,0 +1,350 @@
+package cn.tgu.shangmao2;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+import javax.crypto.Cipher;
+import javax.crypto.spec.IvParameterSpec;
+import javax.crypto.spec.SecretKeySpec;
+
+/**
+ * 学校 (江苏商贸职业学院) 融合门户接口层：纯 HTTP，不用 WebView / HTML 页面。
+ *
+ * 流程：CAS 登录（AES-128-CBC 加密密码）→ WebVPN 会话 → ehall SSO → 门户 JSON → 教务 jsxsd，
+ * 与 H5 版 jsbc-client.mjs 同一套接口（见 docs/live-api-map.md）。
+ */
+final class PortalApi {
+
+    static final String CLIENT = "https://client.casb.jsbc.edu.cn:5443";
+    static final String CAS = "/https/webvpnf632aa79d797ca3e26392ad110ba91c1c5f45d96500c642f102d02b1dfa601fc";
+    static final String PORTAL = "/https/webvpn867ff80c6a833af6ffd471764b0d4b7872725ffd1d963947cbdf8b64505b2832";
+    static final String JXS = "/https/webvpn9adfeeb952e8d7c3a6ee625ba0dd528b6a598f17a6f60bec01d57a751c95dbdf";
+    static final String UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static final PortalApi INSTANCE = new PortalApi();
+    static PortalApi get() { return INSTANCE; }
+
+    private final Map<String, String> jar = new LinkedHashMap<>();
+    private boolean loggedIn = false;
+    private boolean jsxsd = false;
+
+    static final class Resp {
+        int status;
+        String text = "";
+        final Map<String, String> headers = new LinkedHashMap<>();
+        String header(String k) { return headers.get(k.toLowerCase()); }
+    }
+
+    private String cookieHeader() {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : jar.entrySet()) {
+            if (sb.length() > 0) sb.append("; ");
+            sb.append(e.getKey()).append('=').append(e.getValue());
+        }
+        return sb.toString();
+    }
+
+    private void store(Resp r) {
+        String sc = r.headers.get("set-cookie");
+        if (sc == null) return;
+        for (String line : sc.split("\u0001")) {
+            String pair = line.split(";")[0];
+            int i = pair.indexOf('=');
+            if (i > 0) jar.put(pair.substring(0, i).trim(), pair.substring(i + 1).trim());
+        }
+    }
+
+    Resp raq(String url, String method, Map<String, String> headers, String body) throws Exception {
+        HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
+        c.setConnectTimeout(15000);
+        c.setReadTimeout(25000);
+        c.setRequestMethod(method == null ? "GET" : method);
+        c.setRequestProperty("User-Agent", UA);
+        c.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+        if (!jar.isEmpty()) c.setRequestProperty("Cookie", cookieHeader());
+        if (headers != null) {
+            for (Map.Entry<String, String> e : headers.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
+        }
+        if (body != null && !"GET".equals(method)) {
+            c.setDoOutput(true);
+            OutputStream os = c.getOutputStream();
+            os.write(body.getBytes("UTF-8"));
+            os.close();
+        }
+        Resp r = new Resp();
+        r.status = c.getResponseCode();
+        Map<String, List<String>> hf = c.getHeaderFields();
+        if (hf != null) {
+            Map<String, List<String>> lower = new LinkedHashMap<>();
+            for (Map.Entry<String, List<String>> e : hf.entrySet()) {
+                if (e.getKey() == null) continue;
+                String k = e.getKey().toLowerCase();
+                List<String> cur = lower.get(k);
+                if (cur == null) { cur = new ArrayList<>(); lower.put(k, cur); }
+                cur.addAll(e.getValue());
+            }
+            for (Map.Entry<String, List<String>> e : lower.entrySet()) {
+                StringBuilder sb = new StringBuilder();
+                for (String v : e.getValue()) {
+                    if (sb.length() > 0) sb.append('\u0001');
+                    sb.append(v);
+                }
+                r.headers.put(e.getKey(), sb.toString());
+            }
+        }
+        InputStream in = r.status >= 400 ? c.getErrorStream() : c.getInputStream();
+        r.text = readAll(in);
+        c.disconnect();
+        store(r);
+        return r;
+    }
+
+    private static String readAll(InputStream in) {
+        if (in == null) return "";
+        try {
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+            in.close();
+            return new String(bo.toByteArray(), "UTF-8");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
+    private String rewrite(String u) {
+        try {
+            URL x = new URL(u);
+            String host = x.getHost();
+            String prefix = null;
+            if ("authserver.jsbc.edu.cn".equals(host)) prefix = CAS;
+            else if ("jwglqz.jsbc.edu.cn".equals(host)) prefix = JXS;
+            else if ("ehall.jsbc.edu.cn".equals(host)) prefix = PORTAL;
+            if (prefix == null) return u;
+            String path = x.getPath();
+            String q = x.getQuery();
+            return CLIENT + prefix + path + (q == null ? "" : "?" + q);
+        } catch (Throwable t) {
+            return u;
+        }
+    }
+
+    private Resp follow(String url, String method, Map<String, String> headers, String body, int max) throws Exception {
+        Resp r = raq(url, method, headers, body);
+        for (int i = 0; i < max; i++) {
+            store(r);
+            String loc = r.headers.get("location");
+            int s = r.status;
+            if (loc == null || !(s == 301 || s == 302 || s == 303 || s == 307 || s == 308)) break;
+            String next;
+            try { next = rewrite(new URL(new URL(url), loc).toString()); } catch (Throwable t) { next = rewrite(loc); }
+            Map<String, String> h = new LinkedHashMap<>();
+            if (headers != null) {
+                for (Map.Entry<String, String> e : headers.entrySet()) {
+                    if ("Content-Type".equalsIgnoreCase(e.getKey()) || "Content-Length".equalsIgnoreCase(e.getKey())) continue;
+                    h.put(e.getKey(), e.getValue());
+                }
+            }
+            url = next; method = "GET"; headers = h; body = null;
+            r = raq(url, method, headers, body);
+        }
+        return r;
+    }
+
+    private static String pick(String html, String re) {
+        Matcher m = Pattern.compile(re).matcher(html);
+        return m.find() ? m.group(1) : "";
+    }
+
+    static String encryptPassword(String salt, String pwd) throws Exception {
+        String chars = "ABCDEFGHJKMNPQRSTWXYZabcdefhijkmnprstwxyz2345678";
+        java.util.Random rnd = new java.util.Random(System.nanoTime());
+        StringBuilder iv = new StringBuilder();
+        for (int i = 0; i < 16; i++) iv.append(chars.charAt(rnd.nextInt(chars.length())));
+        StringBuilder pre = new StringBuilder();
+        for (int i = 0; i < 64; i++) pre.append(chars.charAt(rnd.nextInt(chars.length())));
+        Cipher c = Cipher.getInstance("AES/CBC/PKCS5Padding");
+        c.init(Cipher.ENCRYPT_MODE,
+                new SecretKeySpec(salt.getBytes("UTF-8"), "AES"),
+                new IvParameterSpec(iv.toString().getBytes("UTF-8")));
+        byte[] out = c.doFinal((pre.toString() + pwd).getBytes("UTF-8"));
+        return android.util.Base64.encodeToString(out, android.util.Base64.NO_WRAP);
+    }
+
+    /** 纯 HTTP 登录：CAS → WebVPN → ehall SSO。成功后返回 /getLoginUser 的 data。 */
+    JSONObject login(String user, String pass) throws Exception {
+        jar.clear();
+        jsxsd = false;
+        String casUrl = CLIENT + CAS + "/authserver/login?service=" + URLEncoder.encode(CLIENT + "/enlink/api/client/callback/cas", "UTF-8");
+        Resp first = follow(casUrl, "GET", null, null, 20);
+        String html = first.text == null ? "" : first.text;
+        String execution = pick(html, "name=\"execution\"[^>]*value=\"([^\"]*)\"");
+        String lt = pick(html, "name=\"lt\"[^>]*value=\"([^\"]*)\"");
+        String salt = pick(html, "id=\"pwdEncryptSalt\"[^>]*value=\"([^\"]+)\"");
+        if (salt.isEmpty() || execution.isEmpty()) throw new Exception("CAS 登录页解析失败");
+        String enc = encryptPassword(salt, pass);
+        String body = "username=" + URLEncoder.encode(user, "UTF-8")
+                + "&password=" + URLEncoder.encode(enc, "UTF-8")
+                + "&captcha=&_eventId=submit&cllt=userNameLogin&lt=" + URLEncoder.encode(lt, "UTF-8")
+                + "&execution=" + URLEncoder.encode(execution, "UTF-8") + "&rmShown=1";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded");
+        h.put("Referer", casUrl);
+        h.put("Origin", CLIENT);
+        follow(casUrl, "POST", h, body, 20);
+        follow(CLIENT + CAS + "/authserver/login?service=" + URLEncoder.encode("https://ehall.jsbc.edu.cn/login", "UTF-8"), "GET", null, null, 20);
+        JSONObject me = portalJson("/getLoginUser", null, "GET", null);
+        loggedIn = true;
+        return me;
+    }
+
+    JSONObject portalJson(String path, Map<String, String> query, String method, String body) throws Exception {
+        StringBuilder qs = new StringBuilder();
+        if (query != null) {
+            for (Map.Entry<String, String> e : query.entrySet()) {
+                qs.append(URLEncoder.encode(e.getKey(), "UTF-8")).append('=').append(URLEncoder.encode(e.getValue(), "UTF-8")).append('&');
+            }
+        }
+        qs.append("enlink-vpn");
+        String p = path.startsWith("/") ? path.substring(1) : path;
+        String url = CLIENT + PORTAL + "/" + p + "?" + qs;
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Accept", "application/json, text/plain, */*");
+        h.put("X-Requested-With", "XMLHttpRequest");
+        h.put("localeLang", "zh_CN");
+        h.put("Referer", CLIENT + PORTAL + "/index.html");
+        if (body != null) h.put("Content-Type", "application/json");
+        Resp r = raq(url, method == null ? "GET" : method, h, body);
+        try { return new JSONObject(r.text); } catch (Throwable t) { return new JSONObject(); }
+    }
+
+    void ensureJsxsd() throws Exception {
+        if (jsxsd) return;
+        String target = "/xskb/xskb_list.do";
+        Resp sso = follow(CLIENT + JXS + "/jsxsd/sso.jsp?jumpUrl=" + URLEncoder.encode(target, "UTF-8"), "GET", null, null, 20);
+        String html = sso.text == null ? "" : sso.text;
+        String svc = pick(html, "window\\.location\\.href\\s*=\\s*'([^']+)'");
+        if (!svc.isEmpty()) {
+            String svcParam = "";
+            try {
+                URL u = new URL(svc);
+                String q = u.getQuery();
+                if (q != null) {
+                    for (String kv : q.split("&")) {
+                        if (kv.startsWith("service=")) svcParam = URLEncoder.encode(java.net.URLDecoder.decode(kv.substring(8), "UTF-8"), "UTF-8");
+                    }
+                }
+            } catch (Throwable ignored) { }
+            if (!svcParam.isEmpty()) {
+                follow(CLIENT + CAS + "/authserver/login?service=" + svcParam, "GET", null, null, 20);
+            }
+        }
+        jsxsd = true;
+    }
+
+    String timetableHtml(String term) throws Exception {
+        ensureJsxsd();
+        String form = "xnxq01id=" + URLEncoder.encode(term, "UTF-8")
+                + "&zc=&kbjcmsid=A86BE84C51154F1A871A5D3E80EF2AB2&sfFD=1&wkbkc=1";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded");
+        h.put("Referer", CLIENT + JXS + "/jsxsd/framework/xsMainV.htmlx?jumpUrl=/xskb/xskb_list.do");
+        h.put("Origin", CLIENT);
+        Resp r = raq(CLIENT + JXS + "/jsxsd/xskb/xskb_list.do", "POST", h, form);
+        return r.text == null ? "" : r.text;
+    }
+
+    /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组。 */
+    JSONArray parseTimetable(String html) {
+        JSONArray out = new JSONArray();
+        if (html == null) return out;
+        int ti = html.indexOf("id=\"timetable\"");
+        if (ti < 0) return out;
+        int tEnd = html.indexOf("</table>", ti);
+        if (tEnd < 0) tEnd = html.length();
+        String table = html.substring(ti, tEnd);
+        String[] rows = table.split("<tr");
+        for (String row : rows) {
+            if (row.indexOf("<td") < 0) continue;
+            String head = pick(row, "<th[^>]*>([^<]*)</th>");
+            int rStart = 1, rEnd = 1;
+            Matcher hm = Pattern.compile("(\\d+)\\s*[-~]\\s*(\\d+)").matcher(head);
+            if (hm.find()) { rStart = Integer.parseInt(hm.group(1)); rEnd = Integer.parseInt(hm.group(2)); }
+            String[] cells = row.split("<td");
+            for (int d = 1; d < cells.length && d <= 7; d++) {
+                String cell = cells[d];
+                Matcher bm = Pattern.compile("class=\"kbcontent[^\"]*\"[^>]*>(.*?)</div>").matcher(cell);
+                while (bm.find()) {
+                    String blk = bm.group(1);
+                    List<String> fonts = new ArrayList<>();
+                    Matcher fm = Pattern.compile("<font[^>]*title=\"([^\"]*)\"[^>]*>(.*?)</font>").matcher(blk);
+                    while (fm.find()) fonts.add(fm.group(1) + "\u0002" + fm.group(2));
+                    String name = pick(blk, "<font[^>]*>([^<]+)</font>");
+                    if (name != null) name = name.replaceAll("<[^>]+>", "").trim();
+                    if (name == null || name.isEmpty()) continue;
+                    String teacher = "", weeksTxt = "", room = "";
+                    for (String f : fonts) {
+                        String[] p = f.split("\u0002", 2);
+                        if (p.length < 2) continue;
+                        String key = p[0], val = p[1].replaceAll("<[^>]+>", "").trim();
+                        if (key.contains("教师")) teacher = val;
+                        else if (key.contains("周次")) weeksTxt = val;
+                        else if (key.contains("教室")) room = val;
+                    }
+                    int start = rStart, end = rEnd;
+                    Matcher sm = Pattern.compile("\\[([0-9\\-]+)\\s*节\\]").matcher(weeksTxt);
+                    if (sm.find()) {
+                        String[] ns = sm.group(1).split("-");
+                        try { start = Integer.parseInt(ns[0]); end = Integer.parseInt(ns[ns.length - 1]); } catch (Throwable ignored) { }
+                    }
+                    if (start <= 0 || end <= 0) { start = rStart; end = rEnd; }
+                    JSONArray ranges = new JSONArray();
+                    Matcher wm = Pattern.compile("([0-9,\\-]+)\\s*\\(周\\)").matcher(weeksTxt);
+                    if (wm.find()) {
+                        for (String seg : wm.group(1).split(",")) {
+                            String[] pr = seg.split("-");
+                            try {
+                                JSONArray r = new JSONArray();
+                                r.put(Integer.parseInt(pr[0]));
+                                r.put(Integer.parseInt(pr.length > 1 ? pr[1] : pr[0]));
+                                ranges.put(r);
+                            } catch (Throwable ignored) { }
+                        }
+                    }
+                    JSONObject c = new JSONObject();
+                    try {
+                        c.put("id", "api" + out.length());
+                        c.put("name", name);
+                        c.put("teacher", teacher);
+                        c.put("room", room);
+                        c.put("day", d);
+                        c.put("start", start);
+                        c.put("end", end);
+                        c.put("ranges", ranges);
+                        JSONArray w = new JSONArray();
+                        if (ranges.length() > 0) { w.put(ranges.getJSONArray(0).getInt(0)); w.put(ranges.getJSONArray(0).getInt(1)); }
+                        else { w.put(1); w.put(18); }
+                        c.put("weeks", w);
+                    } catch (Throwable ignored) { }
+                    out.put(c);
+                }
+            }
+        }
+        return out;
+    }
+}
