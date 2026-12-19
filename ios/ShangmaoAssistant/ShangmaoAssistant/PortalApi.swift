@@ -224,12 +224,11 @@ final class PortalApi {
     /// 解析 table#timetable → {"courses":[...]} JSON（与 extract.js 同结构）
     func coursesJSON(html: String) -> String {
         var list: [[String: Any]] = []
-        guard let tiRange = html.range(of: "id=\"timetable\"") else {
+        guard let tiRange = html.range(of: "id=\"timetable\"") ?? html.range(of: "id='timetable'") else {
             return "{\"courses\":[]}"
         }
         let tail = html[tiRange.lowerBound...]
-        let table: Substring
-        if let end = tail.range(of: "</table>") { table = tail[..<end.lowerBound] } else { table = tail }
+        let table = tail.range(of: "</table>").map { tail[..<$0.lowerBound] } ?? tail
         let rows = table.components(separatedBy: "<tr")
         for row in rows {
             if !row.contains("<td") { continue }
@@ -244,38 +243,47 @@ final class PortalApi {
             let cells = row.components(separatedBy: "<td")
             for d in 1..<min(cells.count, 8) {
                 let cell = cells[d]
-                let blocks = all(cell, pattern: "class=\"kbcontent[^\"]*\"[^>]*>(.*?)</div>")
-                for blk in blocks {
+                let parts = cell.components(separatedBy: "class=\"kbcontent")
+                if parts.count < 2 { continue }
+                for blk in parts.dropFirst() {
                     let nameRaw = pick(blk, "<font[^>]*>([^<]+)</font>")
-                    let name = nameRaw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let name = nameRaw.replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     if name.isEmpty { continue }
                     var teacher = "", weeksTxt = "", room = ""
-                    for m in all(blk, pattern: "<font[^>]*title=\"([^\"]*)\"[^>]*>(.*?)</font>", full: true) {
-                        let parts = m.components(separatedBy: "\u{2}")
-                        if parts.count < 2 { continue }
-                        let key = parts[0]
-                        let val = parts[1].replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                        if key.contains("教师") { teacher = val }
-                        else if key.contains("周次") { weeksTxt = val }
-                        else if key.contains("教室") { room = val }
+                    if let re = try? NSRegularExpression(pattern: "<font[^>]*title=['\"]([^'\"]*)['\"][^>]*>(.*?)</font>") {
+                        let ns = blk as NSString
+                        for m in re.matches(in: blk, range: NSRange(location: 0, length: ns.length)) {
+                            if m.numberOfRanges < 3 { continue }
+                            let key = ns.substring(with: m.range(at: 1))
+                            let val = ns.substring(with: m.range(at: 2))
+                                .replacingOccurrences(of: "<[^>]+>", with: "", options: .regularExpression)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            if key.contains("教师") { teacher = val }
+                            else if key.contains("周次") { weeksTxt = val }
+                            else if key.contains("教室") { room = val }
+                        }
                     }
                     var start = rStart, end = rEnd
-                    if let re = try? NSRegularExpression(pattern: "\\[([0-9\\-]+)\\s*节\\]"),
-                       let mm = re.firstMatch(in: weeksTxt, range: NSRange(location: 0, length: (weeksTxt as NSString).length)) {
-                        let seg = (weeksTxt as NSString).substring(with: mm.range(at: 1))
-                        let ns = seg.split(separator: "-")
-                        if let a = Int(ns.first ?? ""), let b = Int(ns.last ?? "") { start = a; end = b }
+                    if let re = try? NSRegularExpression(pattern: "\\[([0-9\\-]+)\\s*节\\]") {
+                        let ns = weeksTxt as NSString
+                        if let mm = re.firstMatch(in: weeksTxt, range: NSRange(location: 0, length: ns.length)) {
+                            let seg = ns.substring(with: mm.range(at: 1))
+                            let ps = seg.split(separator: "-")
+                            if let a = Int(ps.first ?? ""), let b = Int(ps.last ?? "") { start = a; end = b }
+                        }
                     }
                     var ranges: [[Int]] = []
-                    if let re = try? NSRegularExpression(pattern: "([0-9,\\-]+)\\s*\\(周\\)"),
-                       let mm = re.firstMatch(in: weeksTxt, range: NSRange(location: 0, length: (weeksTxt as NSString).length)) {
-                        let seg = (weeksTxt as NSString).substring(with: mm.range(at: 1))
-                        for part in seg.components(separatedBy: ",") {
-                            let p = part.components(separatedBy: "-")
-                            if let a = Int(p.first ?? ""), a > 0 {
-                                let b = Int(p.last ?? "") ?? a
-                                ranges.append([a, b])
+                    if let re = try? NSRegularExpression(pattern: "([0-9,\\-]+)\\s*\\(周\\)") {
+                        let ns = weeksTxt as NSString
+                        if let mm = re.firstMatch(in: weeksTxt, range: NSRange(location: 0, length: ns.length)) {
+                            let seg = ns.substring(with: mm.range(at: 1))
+                            for part in seg.components(separatedBy: ",") {
+                                let p = part.components(separatedBy: "-")
+                                if let a = Int(p.first ?? ""), a > 0 {
+                                    let b = Int(p.last ?? "") ?? a
+                                    ranges.append([a, b])
+                                }
                             }
                         }
                     }
