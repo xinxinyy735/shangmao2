@@ -255,27 +255,37 @@ final class ScheduleView extends View {
             y += lineH;
         }
 
-        // 底部教师 / 教室（够高才画）
+        // 底部教师 / 教室：半透明高亮条 + 居中文字（对齐 1.0 的 .tt-meta）
         if (showSub) {
-            StringBuilder sb = new StringBuilder();
-            if (c.teacher != null && !c.teacher.isEmpty()) sb.append(c.teacher);
-            if (c.room != null && !c.room.isEmpty()) {
-                if (sb.length() > 0) sb.append('\n');
-                sb.append(shortRoom(c.room));
-            }
-            if (sb.length() > 0) {
+            String tch = c.teacher == null ? "" : c.teacher.trim();
+            String rm = c.room == null ? "" : shortRoom(c.room).trim();
+            int n = (tch.isEmpty() ? 0 : 1) + (rm.isEmpty() ? 0 : 1);
+            if (n > 0) {
+                float tfs = Ui.dpf(getContext(), 9.4f);
+                float lh = tfs + Ui.dpf(getContext(), 2.6f);
+                float inset = Ui.dpf(getContext(), 3);
+                float bh = n * lh + Ui.dpf(getContext(), 5);
+                RectF band = new RectF(r.left + inset, r.bottom - inset - bh, r.right - inset, r.bottom - inset);
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(dark ? 0x30FFFFFF : 0x80FFFFFF);
+                canvas.drawRoundRect(band, Ui.dpf(getContext(), 6), Ui.dpf(getContext(), 6), paint);
+
                 textPaint.setTypeface(Typeface.DEFAULT);
-                textPaint.setTextSize(Ui.dpf(getContext(), 9.4f));
+                textPaint.setTextSize(tfs);
                 textPaint.setColor(colors[1]);
-                textPaint.setAlpha(205);
-                textPaint.setTextAlign(Paint.Align.LEFT);
-                float base = r.bottom - Ui.dpf(getContext(), 5);
-                String[] subLines = sb.toString().split("\n");
-                for (int i = subLines.length - 1; i >= 0; i--) {
-                    canvas.drawText(ellipsize(subLines[i], textPaint, maxW), x, base, textPaint);
-                    base -= Ui.dpf(getContext(), 11);
+                textPaint.setAlpha(240);
+                textPaint.setTextAlign(Paint.Align.CENTER);
+                float maxBW = band.width() - Ui.dpf(getContext(), 4);
+                float cy = band.top + Ui.dpf(getContext(), 2.2f) + tfs;
+                if (!tch.isEmpty()) {
+                    canvas.drawText(ellipsize(tch, textPaint, maxBW), band.centerX(), cy, textPaint);
+                    cy += lh;
+                }
+                if (!rm.isEmpty()) {
+                    canvas.drawText(ellipsize(rm, textPaint, maxBW), band.centerX(), cy, textPaint);
                 }
                 textPaint.setAlpha(255);
+                textPaint.setTextAlign(Paint.Align.LEFT);
             }
         }
     }

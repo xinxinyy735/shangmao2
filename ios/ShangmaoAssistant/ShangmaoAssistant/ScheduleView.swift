@@ -137,11 +137,22 @@ struct CourseTile: View {
                 .minimumScaleFactor(0.75)
                 .foregroundColor(.tguInk)
             Spacer(minLength: 0)
-            if !course.teacher.isEmpty {
-                Text(course.teacher).font(.system(size: 8)).lineLimit(1).foregroundColor(.tguSub)
-            }
-            if !course.room.isEmpty {
-                Text(course.room).font(.system(size: 8)).lineLimit(1).foregroundColor(.tguSub)
+            if !course.teacher.isEmpty || !course.room.isEmpty {
+                VStack(spacing: 0) {
+                    if !course.teacher.isEmpty {
+                        Text(course.teacher).font(.system(size: 8, weight: .medium)).lineLimit(1)
+                    }
+                    if !course.room.isEmpty {
+                        Text(course.room).font(.system(size: 8, weight: .medium)).lineLimit(1)
+                    }
+                }
+                .foregroundColor(.tguInk.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 2)
+                .padding(.horizontal, 3)
+                .background(Color.white.opacity(0.5))
+                .cornerRadius(4)
             }
         }
         .padding(5)

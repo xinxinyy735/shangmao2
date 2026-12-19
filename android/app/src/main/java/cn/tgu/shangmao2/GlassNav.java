@@ -11,7 +11,6 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.animation.DecelerateInterpolator;
 
 /**
  * 底部液态玻璃 dock：半透明圆角胶囊 + 5 个「图标 + 文字」，
@@ -43,7 +42,7 @@ final class GlassNav extends View {
     GlassNav(Context c) {
         super(c);
         barH = Ui.dpf(c, 60);
-        iconSize = Ui.dpf(c, 19);
+        iconSize = Ui.dpf(c, 22);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Ui.dpf(c, 1.7f));
         stroke.setStrokeCap(Paint.Cap.ROUND);
@@ -108,8 +107,8 @@ final class GlassNav extends View {
         if (anim != null) anim.cancel();
         final float sx = animX, sw = animW;
         anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(300);
-        anim.setInterpolator(new DecelerateInterpolator(1.6f));
+        anim.setDuration(420);
+        anim.setInterpolator(new android.view.animation.PathInterpolator(0.22f, 1.28f, 0.36f, 1f));
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             public void onAnimationUpdate(ValueAnimator a) {
                 float t = a.getAnimatedFraction();
@@ -142,17 +141,22 @@ final class GlassNav extends View {
         canvas.drawRoundRect(rect, radius, radius, stroke);
 
         float gap = Ui.dpf(getContext(), 5);
-        float textSize = Ui.dpf(getContext(), 12.5f);
+        float textSize = Ui.dpf(getContext(), 11.5f);
         float cy = rect.centerY();
 
-        // 选中指示胶囊（带滑动动画）
+        // 选中指示胶囊（带滑动动画）：1.0 的白色渐变 + 阴影
         if (animX > 0 && animW > 0) {
-            paint.setColor(dark ? 0x30FFFFFF : 0x142F6BDD);
-            ind.set(animX - animW / 2f, top + Ui.dpf(getContext(), 4),
-                    animX + animW / 2f, rect.bottom - Ui.dpf(getContext(), 4));
-            canvas.drawRoundRect(ind, Ui.dpf(getContext(), 18), Ui.dpf(getContext(), 18), paint);
-            stroke.setColor(dark ? 0x22FFFFFF : 0x0F2F6BDD);
-            canvas.drawRoundRect(ind, Ui.dpf(getContext(), 18), Ui.dpf(getContext(), 18), stroke);
+            ind.set(animX - animW / 2f, top + Ui.dpf(getContext(), 5),
+                    animX + animW / 2f, rect.bottom - Ui.dpf(getContext(), 5));
+            float ir = Ui.dpf(getContext(), 20);
+            paint.setShader(new LinearGradient(0, ind.top, 0, ind.bottom,
+                    dark ? 0x40FFFFFF : 0xFAFFFFFF, dark ? 0x14FFFFFF : 0x9EFFFFFF, Shader.TileMode.CLAMP));
+            paint.setShadowLayer(Ui.dpf(getContext(), 3), 0, Ui.dpf(getContext(), 1.5f), 0x382F6BDD);
+            canvas.drawRoundRect(ind, ir, ir, paint);
+            paint.setShader(null);
+            paint.clearShadowLayer();
+            stroke.setColor(dark ? 0x26FFFFFF : 0x14FFFFFF);
+            canvas.drawRoundRect(ind, ir, ir, stroke);
         }
 
         for (int i = 0; i < LABELS.length; i++) {
