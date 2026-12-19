@@ -1,5 +1,7 @@
 package cn.tgu.shangmao2;
 
+import android.util.Log;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -210,6 +212,7 @@ final class PortalApi {
         follow(CLIENT + CAS + "/authserver/login?service=" + URLEncoder.encode("https://ehall.jsbc.edu.cn/login", "UTF-8"), "GET", null, null, 20);
         JSONObject me = portalJson("/getLoginUser", null, "GET", null);
         loggedIn = true;
+        Log.i("PortalApi", "login ok len=" + me.length());
         return me;
     }
 
@@ -255,6 +258,7 @@ final class PortalApi {
             }
         }
         jsxsd = true;
+        Log.i("PortalApi", "jsxsd sso done svc=" + svc.length());
     }
 
     String timetableHtml(String term) throws Exception {
@@ -266,7 +270,9 @@ final class PortalApi {
         h.put("Referer", CLIENT + JXS + "/jsxsd/framework/xsMainV.htmlx?jumpUrl=/xskb/xskb_list.do");
         h.put("Origin", CLIENT);
         Resp r = raq(CLIENT + JXS + "/jsxsd/xskb/xskb_list.do", "POST", h, form);
-        return r.text == null ? "" : r.text;
+        String out = r.text == null ? "" : r.text;
+        Log.i("PortalApi", "timetable status=" + r.status + " len=" + out.length() + " hasTable=" + out.contains("id=\"timetable\""));
+        return out;
     }
 
     /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组。 */
@@ -274,6 +280,7 @@ final class PortalApi {
         JSONArray out = new JSONArray();
         if (html == null) return out;
         int ti = html.indexOf("id=\"timetable\"");
+        if (ti < 0) ti = html.indexOf("id='timetable'");
         if (ti < 0) return out;
         int tEnd = html.indexOf("</table>", ti);
         if (tEnd < 0) tEnd = html.length();
@@ -288,20 +295,21 @@ final class PortalApi {
             String[] cells = row.split("<td");
             for (int d = 1; d < cells.length && d <= 7; d++) {
                 String cell = cells[d];
-                Matcher bm = Pattern.compile("class=\"kbcontent[^\"]*\"[^>]*>(.*?)</div>").matcher(cell);
-                while (bm.find()) {
-                    String blk = bm.group(1);
-                    List<String> fonts = new ArrayList<>();
-                    Matcher fm = Pattern.compile("<font[^>]*title=\"([^\"]*)\"[^>]*>(.*?)</font>").matcher(blk);
-                    while (fm.find()) fonts.add(fm.group(1) + "\u0002" + fm.group(2));
+                int idx = cell.indexOf("class=\"kbcontent");
+                if (idx < 0) idx = cell.indexOf("class='kbcontent");
+                while (idx >= 0) {
+                    int nxt = cell.indexOf("class=\"kbcontent", idx + 10);
+                    if (nxt < 0) nxt = cell.indexOf("class='kbcontent", idx + 10);
+                    String blk = nxt < 0 ? cell.substring(idx) : cell.substring(idx, nxt);
+                    idx = nxt;
                     String name = pick(blk, "<font[^>]*>([^<]+)</font>");
                     if (name != null) name = name.replaceAll("<[^>]+>", "").trim();
                     if (name == null || name.isEmpty()) continue;
                     String teacher = "", weeksTxt = "", room = "";
-                    for (String f : fonts) {
-                        String[] p = f.split("\u0002", 2);
-                        if (p.length < 2) continue;
-                        String key = p[0], val = p[1].replaceAll("<[^>]+>", "").trim();
+                    Matcher fm = Pattern.compile("<font[^>]*title=['\"]([^'\"]*)['\"][^>]*>(.*?)</font>").matcher(blk);
+                    while (fm.find()) {
+                        String key = fm.group(1) == null ? "" : fm.group(1);
+                        String val = fm.group(2) == null ? "" : fm.group(2).replaceAll("<[^>]+>", "").trim();
                         if (key.contains("教师")) teacher = val;
                         else if (key.contains("周次")) weeksTxt = val;
                         else if (key.contains("教室")) room = val;
@@ -310,7 +318,10 @@ final class PortalApi {
                     Matcher sm = Pattern.compile("\\[([0-9\\-]+)\\s*节\\]").matcher(weeksTxt);
                     if (sm.find()) {
                         String[] ns = sm.group(1).split("-");
-                        try { start = Integer.parseInt(ns[0]); end = Integer.parseInt(ns[ns.length - 1]); } catch (Throwable ignored) { }
+                        try {
+                            start = Integer.parseInt(ns[0]);
+                            if (ns.length > 1) end = Integer.parseInt(ns[ns.length - 1]);
+                        } catch (Throwable ignored) { }
                     }
                     if (start <= 0 || end <= 0) { start = rStart; end = rEnd; }
                     JSONArray ranges = new JSONArray();
@@ -345,6 +356,7 @@ final class PortalApi {
                 }
             }
         }
+        Log.i("PortalApi", "parseTimetable courses=" + out.length());
         return out;
     }
 }
