@@ -22,7 +22,7 @@ final class GlassNav extends View {
 
     interface Listener { void onSelect(int index); }
 
-    private static final String[] LABELS = {"课程", "学习", "宿舍", "生活", "我的"};
+    private static final String[] LABELS = {"课程", "日程", "学习", "生活", "我的"};
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -193,18 +193,12 @@ final class GlassNav extends View {
                 canvas.drawLine(cx, cy, cx, cy - s * 0.5f, stroke);
                 canvas.drawLine(cx, cy, cx + s * 0.42f, cy + s * 0.2f, stroke);
                 break;
-            case 2: // 房子
-                path.reset();
-                path.moveTo(cx - s, cy + s * 0.15f);
-                path.lineTo(cx, cy - s * 0.95f);
-                path.lineTo(cx + s, cy + s * 0.15f);
-                canvas.drawPath(path, stroke);
-                path.reset();
-                path.moveTo(cx - s * 0.62f, cy + s * 0.1f);
-                path.lineTo(cx - s * 0.62f, cy + s * 0.95f);
-                path.lineTo(cx + s * 0.62f, cy + s * 0.95f);
-                path.lineTo(cx + s * 0.62f, cy + s * 0.1f);
-                canvas.drawPath(path, stroke);
+            case 2: // 书（学习）
+                rect.set(cx - s * 0.86f, cy - s * 0.9f, cx + s * 0.86f, cy + s * 0.9f);
+                canvas.drawRoundRect(rect, s * 0.2f, s * 0.2f, stroke);
+                canvas.drawLine(cx, cy - s * 0.9f, cx, cy + s * 0.9f, stroke);
+                canvas.drawLine(cx - s * 0.55f, cy - s * 0.35f, cx - s * 0.2f, cy - s * 0.35f, stroke);
+                canvas.drawLine(cx + s * 0.2f, cy - s * 0.35f, cx + s * 0.55f, cy - s * 0.35f, stroke);
                 break;
             case 3: // 购物袋
                 rect.set(cx - s * 0.86f, cy - s * 0.55f, cx + s * 0.86f, cy + s);

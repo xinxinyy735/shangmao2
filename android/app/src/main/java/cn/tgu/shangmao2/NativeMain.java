@@ -96,18 +96,33 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         buildTab(index);
     }
 
+    private int curTab = -1;
+
     private void buildTab(int index) {
+        boolean first = curTab < 0;
+        boolean rightward = index >= (curTab < 0 ? 0 : curTab);
+        curTab = index;
         contentHost.removeAllViews();
         arrangeMode = false;
         arrangeTip = null;
+        View page = null;
         switch (index) {
-            case 0: contentHost.addView(courseTab()); break;
-            case 1: contentHost.addView(learningTab()); break;
-            case 2: contentHost.addView(dormTab()); break;
-            case 3: contentHost.addView(lifeTab()); break;
-            default: contentHost.addView(meTab()); break;
+            case 0: page = courseTab(); break;
+            case 1: page = agendaTab(); break;
+            case 2: page = learningTab(); break;
+            case 3: page = lifeTab(); break;
+            default: page = meTab(); break;
         }
+        contentHost.addView(page);
         nav.setSelected(index);
+        if (!first) {
+            float d = Ui.dpf(this, 18);
+            page.setAlpha(0f);
+            page.setTranslationX(rightward ? d : -d);
+            page.animate().alpha(1f).translationX(0f).setDuration(240)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                    .start();
+        }
     }
 
     private ScrollView scroll(View content) {
@@ -473,7 +488,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         gr.addView(gt, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         gr.addView(chev);
         grade.addView(gr);
-        grade.setOnClickListener(v -> Sheets.grades(this, data, () -> buildTab(1)));
+        grade.setOnClickListener(v -> Sheets.grades(this, data, () -> buildTab(2)));
         page.addView(grade, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 12)));
 
@@ -507,7 +522,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         LinearLayout row1 = Ui.row(this);
         row1.addView(toolCard("📈", "学业统计", "进度 · 课时 · 考试周", v -> Sheets.stats(this, data)));
-        row1.addView(toolCard("📝", "成绩与绩点", "录入或从教务导入", v -> Sheets.grades(this, data, () -> buildTab(1))));
+        row1.addView(toolCard("📝", "成绩与绩点", "录入或从教务导入", v -> Sheets.grades(this, data, () -> buildTab(2))));
         page.addView(row1, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 10)));
 
@@ -593,7 +608,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             r.addView(mid, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
             r.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
             final Data.Course cc = c;
-            r.setOnClickListener(v -> Sheets.course(this, data, cc, () -> buildTab(1)));
+            r.setOnClickListener(v -> Sheets.course(this, data, cc, () -> buildTab(2)));
             body.addView(r);
             body.addView(Ui.divider(this));
         }
@@ -684,6 +699,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
         page.addView(lifeTile("💳", "一卡通", "余额与消费记录（接口）",
                 v -> apiOnecard()));
+        page.addView(lifeTile("🧹", "宿舍卫生", "接口获取 · 最近检查记录", v -> apiDorm()));
+        page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
         sec.setText("取快递");

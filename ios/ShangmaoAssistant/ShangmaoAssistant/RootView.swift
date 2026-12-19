@@ -21,6 +21,10 @@ struct RootView: View {
                 default: MeView()
                 }
             }
+            .id(tab)
+            .transition(.asymmetric(insertion: .opacity.combined(with: .move(edge: .trailing)),
+                                    removal: .opacity))
+            .animation(.easeOut(duration: 0.24), value: tab)
             .padding(.bottom, 72)
             TguTabBar(tab: $tab)
         }
