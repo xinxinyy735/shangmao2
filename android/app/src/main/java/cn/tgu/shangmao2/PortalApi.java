@@ -487,7 +487,56 @@ final class PortalApi {
         Log.i("PortalApi", "repairList rows=" + (rows == null ? 0 : rows.length()));
         return rows == null ? new JSONArray() : rows;
     }
-    /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组。 */
+    /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组（对齐 extract.js parseZhengfang）。 */
+    private static String ttStrip(String s) {
+        if (s == null) return "";
+        String t = s.replaceAll("<[^>]+>", " ");
+        t = t.replace("&nbsp;", " ").replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">");
+        return t.replaceAll("\\s+", " ").trim();
+    }
+
+    private static int ttDayOf(String s) {
+        if (s == null) return 0;
+        Matcher m = Pattern.compile("(?:星期|周)([一二三四五六日天])").matcher(s);
+        if (!m.find()) return 0;
+        char ch = m.group(1).charAt(0);
+        if (ch == '天') ch = '日';
+        int idx = "一二三四五六日".indexOf(ch);
+        return idx + 1;
+    }
+
+    private static int[] ttPair(String s) {
+        if (s == null) return null;
+        Matcher m = Pattern.compile("(\\d{1,2})\\s*[-~－—]\\s*(\\d{1,2})").matcher(s);
+        if (!m.find()) return null;
+        int a = Integer.parseInt(m.group(1)), b = Integer.parseInt(m.group(2));
+        if (a <= 0) return null;
+        return new int[]{a, Math.max(a, b)};
+    }
+
+    private static int[] ttJieci(String wk) {
+        if (wk == null) return null;
+        Matcher m = Pattern.compile("\\[([0-9\\-]+)\\s*节\\]").matcher(wk);
+        if (m.find()) {
+            String[] ns = m.group(1).split("-");
+            try {
+                int a = Integer.parseInt(ns[0]), b = Integer.parseInt(ns[ns.length - 1]);
+                if (a > 0) return new int[]{a, Math.max(a, b)};
+            } catch (Throwable ignored) { }
+        }
+        Matcher m2 = Pattern.compile("(\\d{1,2}(?:\\s*[-~]\\s*\\d{1,2})+)\\s*节").matcher(wk);
+        if (m2.find()) {
+            int[] r = ttPair(m2.group(1));
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private static String ttAttr(String attrs, String key) {
+        Matcher m = Pattern.compile(key + "=[\"']([^\"']*)[\"']").matcher(attrs);
+        return m.find() ? m.group(1) : "";
+    }
+
     JSONArray parseTimetable(String html) {
         JSONArray out = new JSONArray();
         if (html == null) return out;
@@ -498,74 +547,150 @@ final class PortalApi {
         if (tEnd < 0) tEnd = html.length();
         String table = html.substring(ti, tEnd);
         String[] rows = table.split("<tr");
-        for (String row : rows) {
+
+        Map<Integer, Integer> dayCol = new LinkedHashMap<>();
+        int headerRow = -1;
+        for (int i = 0; i < Math.min(3, rows.length); i++) {
+            String[] cs = rows[i].split("<t[hd]");
+            Map<Integer, Integer> map = new LinkedHashMap<>();
+            for (int c = 1; c < cs.length; c++) {
+                int d = ttDayOf(ttStrip(cs[c]));
+                if (d > 0) map.put(c - 1, d);
+            }
+            if (map.size() >= 3) { dayCol = map; headerRow = i; break; }
+        }
+        if (headerRow < 0) return out;
+
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        int lastStart = 0, lastEnd = 0;
+        for (int r = headerRow + 1; r < rows.length; r++) {
+            String row = rows[r];
             if (row.indexOf("<td") < 0) continue;
-            String head = pick(row, "<th[^>]*>([^<]*)</th>");
-            int rStart = 1, rEnd = 1;
-            Matcher hm = Pattern.compile("(\\d+)\\s*[-~]\\s*(\\d+)").matcher(head);
-            if (hm.find()) { rStart = Integer.parseInt(hm.group(1)); rEnd = Integer.parseInt(hm.group(2)); }
-            String[] cells = row.split("<td");
-            for (int d = 1; d < cells.length && d <= 7; d++) {
-                String cell = cells[d];
-                int idx = cell.indexOf("class=\"kbcontent");
-                if (idx < 0) idx = cell.indexOf("class='kbcontent");
-                while (idx >= 0) {
-                    int nxt = cell.indexOf("class=\"kbcontent", idx + 10);
-                    if (nxt < 0) nxt = cell.indexOf("class='kbcontent", idx + 10);
-                    String blk = nxt < 0 ? cell.substring(idx) : cell.substring(idx, nxt);
-                    idx = nxt;
-                    String name = pick(blk, "<font[^>]*>([^<]+)</font>");
-                    if (name != null) name = name.replaceAll("<[^>]+>", "").trim();
-                    if (name == null || name.isEmpty()) continue;
-                    String teacher = "", weeksTxt = "", room = "";
-                    Matcher fm = Pattern.compile("<font[^>]*title=['\"]([^'\"]*)['\"][^>]*>(.*?)</font>").matcher(blk);
+            String[] td = row.split("<td");
+            String first = ttStrip(td[0]);
+            int[] pr = ttPair(first);
+            if (pr != null) { lastStart = pr[0]; lastEnd = pr[1]; }
+            else if (first.matches("\\d{1,2}")) {
+                int v = Integer.parseInt(first);
+                lastStart = v; lastEnd = v;
+            }
+            int rowStart = lastStart, rowEnd = lastEnd;
+
+            for (int j = 1; j < td.length; j++) {
+                Integer dayI = dayCol.get(j);
+                int day = dayI == null ? 0 : dayI;
+                if (day <= 0) continue;
+                String cell = td[j];
+
+                List<int[]> pairs = new ArrayList<>();
+                Matcher pm = Pattern.compile("(\\d{1,2}(?:\\s*[-~－—]\\s*\\d{1,2})+)\\s*节").matcher(ttStrip(cell));
+                while (pm.find()) { int[] rr = ttPair(pm.group(1)); if (rr != null) pairs.add(rr); }
+
+                List<String> blocks = new ArrayList<>();
+                int bp = 0;
+                while (true) {
+                    int p1 = cell.indexOf("class=\"kbcontent\"", bp);
+                    int p2 = cell.indexOf("class='kbcontent'", bp);
+                    int p = -1;
+                    if (p1 >= 0 && p2 >= 0) p = Math.min(p1, p2);
+                    else if (p1 >= 0) p = p1;
+                    else p = p2;
+                    if (p < 0) break;
+                    int open = cell.indexOf('>', p);
+                    if (open < 0) break;
+                    int start = open + 1, depth = 1, pos = start, end = cell.length();
+                    while (pos < cell.length()) {
+                        int nd = cell.indexOf("<div", pos);
+                        int cd = cell.indexOf("</div>", pos);
+                        if (cd < 0) break;
+                        if (nd >= 0 && nd < cd) { depth++; pos = nd + 4; }
+                        else { depth--; pos = cd + 6; if (depth == 0) { end = cd; break; } }
+                    }
+                    blocks.add(cell.substring(start, Math.min(end, cell.length())));
+                    bp = p + 13;
+                }
+                boolean fallback = false;
+                if (blocks.isEmpty()) {
+                    int p1 = cell.indexOf("class=\"kbcontent1\"");
+                    if (p1 >= 0) {
+                        int open = cell.indexOf('>', p1);
+                        if (open > 0) {
+                            blocks.add(cell.substring(open + 1));
+                            fallback = true;
+                        }
+                    }
+                }
+                int got = 0;
+                for (int b = 0; b < blocks.size(); b++) {
+                    String blk = blocks.get(b);
+                    String[] segs = blk.split("-{6,}");
+                    for (int si = 0; si < segs.length; si++) {
+                    String segHtml = segs[si];
+                    String name = "", teacher = "", wk = "", room = "", jxlmc = "";
+                    Matcher fm = Pattern.compile("<font([^>]*)>([^<]*)</font>").matcher(segHtml);
                     while (fm.find()) {
-                        String key = fm.group(1) == null ? "" : fm.group(1);
-                        String val = fm.group(2) == null ? "" : fm.group(2).replaceAll("<[^>]+>", "").trim();
-                        if (key.contains("教师")) teacher = val;
-                        else if (key.contains("周次")) weeksTxt = val;
-                        else if (key.contains("教室")) room = val;
+                        String attrs = fm.group(1);
+                        String val = ttStrip(fm.group(2));
+                        if (val.isEmpty()) continue;
+                        String title = ttAttr(attrs, "title").trim();
+                        String nm = ttAttr(attrs, "name").trim();
+                        if (title.startsWith("教师") || title.startsWith("老师")) { if (teacher.isEmpty()) teacher = val; continue; }
+                        if (title.contains("周次")) { if (wk.isEmpty()) wk = val; continue; }
+                        if (title.startsWith("教室")) { if (room.isEmpty()) room = val; continue; }
+                        if (title.startsWith("教学楼") || "jxlmc".equals(nm)) { if (jxlmc.isEmpty()) jxlmc = val; continue; }
+                        if (!title.isEmpty()) continue;
+                        if (!nm.isEmpty() && !"jxlmc".equals(nm)) continue;
+                        if (val.matches("^[（(]?\\s*(讲课|实验|上机|学时|理论).*")) continue;
+                        if (name.isEmpty() && val.length() <= 30) name = val;
                     }
-                    int start = rStart, end = rEnd;
-                    Matcher sm = Pattern.compile("\\[([0-9\\-]+)\\s*节\\]").matcher(weeksTxt);
-                    if (sm.find()) {
-                        String[] ns = sm.group(1).split("-");
-                        try {
-                            start = Integer.parseInt(ns[0]);
-                            if (ns.length > 1) end = Integer.parseInt(ns[ns.length - 1]);
-                        } catch (Throwable ignored) { }
-                    }
-                    if (start <= 0 || end <= 0) { start = rStart; end = rEnd; }
+                    name = name.replaceAll("\\s+", " ").trim();
+                    if (name.isEmpty()) continue;
+                    if (name.matches("^(通知单|班级|备注|讲课|实验|上机).*")) continue;
+
+                    int[] jr = ttJieci(wk);
+                    int[] fp = (jr != null) ? jr : (pairs.isEmpty() ? new int[]{rowStart, rowEnd}
+                            : pairs.get(Math.min(b, pairs.size() - 1)));
+                    int start = fp[0], end = fp[1];
+                    if (start <= 0) continue;
+                    if (end < start) end = start;
+
+                    String room2 = room.isEmpty() ? jxlmc : room;
                     JSONArray ranges = new JSONArray();
-                    Matcher wm = Pattern.compile("([0-9,\\-]+)\\s*\\(周\\)").matcher(weeksTxt);
+                    Matcher wm = Pattern.compile("([0-9,\\-]+)\\s*\\(周\\)").matcher(wk);
                     if (wm.find()) {
                         for (String seg : wm.group(1).split(",")) {
-                            String[] pr = seg.split("-");
+                            String[] p2 = seg.split("-");
                             try {
-                                JSONArray r = new JSONArray();
-                                r.put(Integer.parseInt(pr[0]));
-                                r.put(Integer.parseInt(pr.length > 1 ? pr[1] : pr[0]));
-                                ranges.put(r);
+                                JSONArray rr = new JSONArray();
+                                rr.put(Integer.parseInt(p2[0]));
+                                rr.put(Integer.parseInt(p2.length > 1 ? p2[1] : p2[0]));
+                                ranges.put(rr);
                             } catch (Throwable ignored) { }
                         }
                     }
+                    String key = name + "|" + day + "|" + start + "|" + teacher;
+                    if (seen.contains(key)) continue;
+                    seen.add(key);
                     JSONObject c = new JSONObject();
                     try {
                         c.put("id", "api" + out.length());
                         c.put("name", name);
                         c.put("teacher", teacher);
-                        c.put("room", room);
-                        c.put("day", d);
+                        c.put("room", room2);
+                        c.put("day", day);
                         c.put("start", start);
                         c.put("end", end);
                         c.put("ranges", ranges);
                         JSONArray w = new JSONArray();
-                        if (ranges.length() > 0) { w.put(ranges.getJSONArray(0).getInt(0)); w.put(ranges.getJSONArray(0).getInt(1)); }
+                        if (ranges.length() > 0) { w.put(ranges.getJSONArray(0).getInt(0)); w.put(ranges.getJSONArray(ranges.length() - 1).getInt(1)); }
                         else { w.put(1); w.put(18); }
                         c.put("weeks", w);
                     } catch (Throwable ignored) { }
                     out.put(c);
+                    got++;
+                    }
                 }
+                if (got == 0 && fallback) { /* nothing */ }
             }
         }
         Log.i("PortalApi", "parseTimetable courses=" + out.length());

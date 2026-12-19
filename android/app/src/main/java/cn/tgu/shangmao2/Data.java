@@ -105,8 +105,15 @@ final class Data {
     static final class Course {
         String id, name, teacher, room, color = "sky";
         int day = 1, start = 1, end = 1, w0 = 1, w1 = 18;
+        int[][] ranges;
 
-        boolean inWeek(int week) { return week >= w0 && week <= w1; }
+        boolean inWeek(int week) {
+            if (ranges != null && ranges.length > 0) {
+                for (int[] r : ranges) if (week >= r[0] && week <= r[1]) return true;
+                return false;
+            }
+            return week >= w0 && week <= w1;
+        }
         int span() { return Math.max(1, end - start + 1); }
     }
 
@@ -129,6 +136,12 @@ final class Data {
             if (w != null && w.length() >= 2) { c.w0 = w.optInt(0, 1); c.w1 = w.optInt(1, 18); }
             JSONArray rg = o.optJSONArray("ranges");
             if (rg != null && rg.length() > 0) {
+                java.util.List<int[]> rs = new java.util.ArrayList<>();
+                for (int k = 0; k < rg.length(); k++) {
+                    JSONArray one = rg.optJSONArray(k);
+                    if (one != null && one.length() >= 2) rs.add(new int[]{one.optInt(0), one.optInt(1)});
+                }
+                if (!rs.isEmpty()) c.ranges = rs.toArray(new int[0][]);
                 JSONArray first = rg.optJSONArray(0);
                 if (first != null && first.length() >= 2) { c.w0 = first.optInt(0, c.w0); c.w1 = first.optInt(1, c.w1); }
             }
