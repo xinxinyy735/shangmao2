@@ -3,6 +3,9 @@ import ShangmaoCore
 
 struct AgendaView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage(Reminders.keyOn) private var remindOn = true
+    @AppStorage(Reminders.keyBefore) private var remindBefore = true
+    @AppStorage(Reminders.keyAt) private var remindAtStart = true
 
     var body: some View {
         let today = AppModel.todayWeekday()
@@ -52,9 +55,55 @@ struct AgendaView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+
+                Text("上课提醒")
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
+                    .padding(.horizontal, 20)
+                TguCard {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Toggle(isOn: $remindOn) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("开启上课提醒").font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
+                                Text("课前与上课时通过通知提醒").font(.system(size: 12)).foregroundColor(.tguSub)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        Divider()
+                        Toggle(isOn: $remindBefore) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("课前提醒").font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
+                                Text("提前 10 分钟提醒").font(.system(size: 12)).foregroundColor(.tguSub)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                        Divider()
+                        Toggle(isOn: $remindAtStart) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("上课时刻提醒").font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
+                                Text("打铃时提醒一次").font(.system(size: 12)).foregroundColor(.tguSub)
+                            }
+                        }
+                        .padding(.vertical, 6)
+                    }
+                }
+                .padding(.horizontal, 16)
+
+                Text("系统通知提醒，App 退到后台也会响")
+                    .font(.system(size: 11.5)).foregroundColor(.tguSub)
+                    .frame(maxWidth: .infinity, alignment: .center)
             }
             .padding(.bottom, 20)
         }
+        .onAppear {
+            Reminders.requestAuth()
+            Reminders.reschedule(courses: model.courses)
+        }
+        .onChange(of: remindOn) { _ in
+            if remindOn { Reminders.requestAuth() }
+            Reminders.reschedule(courses: model.courses)
+        }
+        .onChange(of: remindBefore) { _ in Reminders.reschedule(courses: model.courses) }
+        .onChange(of: remindAtStart) { _ in Reminders.reschedule(courses: model.courses) }
         .background(Color.tguBg)
     }
 }

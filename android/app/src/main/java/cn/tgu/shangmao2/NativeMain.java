@@ -390,7 +390,6 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             card.addView(em);
             card.addView(t);
             page.addView(card);
-            return scroll(page);
         }
 
         int[][] times = periodMinutes();
@@ -429,7 +428,120 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             page.addView(row, Ui.margin(new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 10)));
         }
+        addReminderSection(page);
+        rescheduleAlarms();
         return scroll(page);
+    }
+
+    // ---------- 上课提醒（参考 1.0） ----------
+
+    private void addReminderSection(LinearLayout page) {
+        page.addView(sectionLabel("上课提醒"));
+        LinearLayout card = Ui.card(this);
+        card.addView(remRow("开启上课提醒", "课前与上课时通过通知提醒", "remind", true));
+        card.addView(Ui.divider(this));
+        card.addView(remRow("课前提醒", "提前 10 分钟提醒", "notifyBefore", true));
+        card.addView(Ui.divider(this));
+        card.addView(remRow("上课时刻提醒", "打铃时提醒一次", "notifyAtStart", true));
+        page.addView(card, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, 0));
+        TextView foot = Ui.text(this, 11.5f, Ui.sub(this), false);
+        foot.setText("系统通知提醒，App 退到后台也会响");
+        foot.setGravity(Gravity.CENTER_HORIZONTAL);
+        page.addView(foot, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 14), 0, Ui.dp(this, 10)));
+    }
+
+    private View remRow(String title, String subtitle, final String key, boolean defVal) {
+        LinearLayout row = Ui.row(this);
+        LinearLayout col = Ui.col(this);
+        TextView t = Ui.text(this, 15, Ui.text(this), true);
+        t.setText(title);
+        TextView sub = Ui.text(this, 12, Ui.sub(this), false);
+        sub.setText(subtitle);
+        sub.setPadding(0, Ui.dp(this, 3), 0, 0);
+        col.addView(t);
+        col.addView(sub);
+        row.addView(col, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        final android.widget.Switch sw = new android.widget.Switch(this);
+        sw.setChecked(data.settings().optBoolean(key, defVal));
+        sw.setOnCheckedChangeListener((b, checked) -> {
+            try { data.settings().put(key, checked); } catch (Throwable ignored) { }
+            data.save(this);
+            if ("remind".equals(key) && checked) requestNotifPermission();
+            rescheduleAlarms();
+        });
+        row.addView(sw);
+        row.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 12));
+        return row;
+    }
+
+    private void requestNotifPermission() {
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                if (checkSelfPermission("android.permission.POST_NOTIFICATIONS")
+                        != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                    requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"}, 9101);
+                }
+            }
+        } catch (Throwable ignored) { }
+    }
+
+    /** 按当前课程表 + 设置，排接下来 7 天的上课提醒（AlarmManager → 系统通知） */
+    private void rescheduleAlarms() {
+        try {
+            JSONObject st = data.settings();
+            if (!st.optBoolean("remind", true)) {
+                Alarms.cancelAll(this);
+                return;
+            }
+            boolean before = st.optBoolean("notifyBefore", true);
+            boolean atStart = st.optBoolean("notifyAtStart", true);
+            int minutes = Math.max(0, st.optInt("remindMinutes", 10));
+            int[][] times = periodMinutes();
+            JSONArray arr = new JSONArray();
+            Calendar now = Calendar.getInstance();
+            long startMs = data.semesterStart().getTimeInMillis();
+            for (int off = 0; off < 7; off++) {
+                Calendar d = (Calendar) now.clone();
+                d.add(Calendar.DAY_OF_YEAR, off);
+                int wd = d.get(Calendar.DAY_OF_WEEK);
+                int dayIdx = wd == Calendar.SUNDAY ? 7 : wd - 1;
+                Calendar sd = (Calendar) d.clone();
+                sd.set(Calendar.HOUR_OF_DAY, 0);
+                sd.set(Calendar.MINUTE, 0);
+                sd.set(Calendar.SECOND, 0);
+                sd.set(Calendar.MILLISECOND, 0);
+                int wk = (int) Math.floor((sd.getTimeInMillis() - startMs) / (7L * 24 * 3600 * 1000)) + 1;
+                for (Data.Course c : data.allCourses()) {
+                    if (c.day != dayIdx || !c.inWeek(wk)) continue;
+                    int sm = times[Math.min(12, Math.max(0, c.start - 1))][0];
+                    Calendar t0 = (Calendar) sd.clone();
+                    t0.set(Calendar.HOUR_OF_DAY, sm / 60);
+                    t0.set(Calendar.MINUTE, sm % 60);
+                    long at = t0.getTimeInMillis();
+                    long nowMs = System.currentTimeMillis();
+                    if (before && at - minutes * 60000L > nowMs) {
+                        JSONObject o = new JSONObject();
+                        o.put("at", at - minutes * 60000L);
+                        o.put("title", "快上课了：" + c.name);
+                        o.put("body", fmt(sm) + " 上课 · " + join(c.teacher, c.room));
+                        arr.put(o);
+                    }
+                    if (atStart && at > nowMs) {
+                        JSONObject o = new JSONObject();
+                        o.put("at", at);
+                        o.put("title", "上课了：" + c.name);
+                        o.put("body", fmt(sm) + " · " + join(c.teacher, c.room));
+                        arr.put(o);
+                    }
+                }
+            }
+            Alarms.schedule(this, arr.toString());
+            runLog("alarms n=" + arr.length());
+        } catch (Throwable t) {
+            runLog("alarms fail " + t);
+        }
     }
 
     private String fmt(int minutes) {
