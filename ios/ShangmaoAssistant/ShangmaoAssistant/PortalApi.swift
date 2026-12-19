@@ -11,6 +11,7 @@ final class PortalApi {
     private let casPath = "/https/webvpnf632aa79d797ca3e26392ad110ba91c1c5f45d96500c642f102d02b1dfa601fc"
     private let portalPath = "/https/webvpn867ff80c6a833af6ffd471764b0d4b7872725ffd1d963947cbdf8b64505b2832"
     private let jxsPath = "/https/webvpn9adfeeb952e8d7c3a6ee625ba0dd528b6a598f17a6f60bec01d57a751c95dbdf"
+    private let xgPath = "/http/webvpn18c9366900fb94dc98ad5699dfc67f7769020123467be77462482dcb1f5ca4bb"
     private let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private var jar: [String: String] = [:]
@@ -74,6 +75,7 @@ final class PortalApi {
         if host == "authserver.jsbc.edu.cn" { prefix = casPath }
         else if host == "jwglqz.jsbc.edu.cn" { prefix = jxsPath }
         else if host == "ehall.jsbc.edu.cn" { prefix = portalPath }
+        else if host == "xgxt.jsbc.edu.cn" { prefix = xgPath }
         if prefix.isEmpty { return u }
         let q = url.query.map { "?" + $0 } ?? ""
         return client + prefix + url.path + q
@@ -193,6 +195,64 @@ final class PortalApi {
         guard let d = r.text.data(using: .utf8),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
         return j
+    }
+
+    // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修
+
+    private var xgApp = ""
+
+    func xgLogin(_ app: String) {
+        let svc = "http://xgxt.jsbc.edu.cn/xsfw/sys/\(app)/*default/index.do"
+        let enc = svc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? svc
+        let casURL = client + casPath + "/authserver/login?service=" + enc
+        _ = follow(casURL)
+        _ = raq(client + "/webvpn/getcookie?domain=xgxt.jsbc.edu.cn", method: "POST", body: "")
+        let r = raq(client + "/webvpn/setcookie?domain=xgxt.jsbc.edu.cn&value=EMAP_LANG%3Dzh%3Bpath%3D%2Fxsfw%2F", method: "POST", body: "")
+        if let d = r.text.data(using: .utf8), let arr = try? JSONSerialization.jsonObject(with: d) as? [[String: Any]] {
+            for it in arr {
+                if let k = it["key"] as? String, !k.isEmpty { jar[k] = (it["value"] as? String) ?? "" }
+            }
+        }
+        xgApp = app
+    }
+
+    func xgPost(_ path: String, _ body: String = "") -> [String: Any] {
+        let h = ["Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+                 "X-Requested-With": "XMLHttpRequest",
+                 "Accept": "application/json, text/javascript, */*; q=0.01",
+                 "Origin": client,
+                 "Referer": client + xgPath + "/xsfw/sys/sswsapp/*default/index.do"]
+        let r = raq(client + xgPath + path, method: "POST", headers: h, body: body)
+        guard let d = r.text.data(using: .utf8),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return j
+    }
+
+    /// 宿舍卫生学生查询（sswsapp）
+    func dormList() -> [[String: Any]] {
+        if xgApp != "sswsapp" { xgLogin("sswsapp") }
+        _ = xgPost("/xsfw/sys/funauthapp/api/changeAppRole/sswsapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn")
+        _ = xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4606888687682093&appName=sswsapp&enlink-vpn")
+        let j = xgPost("/xsfw/sys/sswsapp/modules/dorm_health_student/sswsxs_sswsxsbg.do?enlink-vpn",
+                       "pageSize=30&pageNumber=1")
+        let d = j["datas"] as? [String: Any] ?? [:]
+        let m = d["sswsxs_sswsxsbg"] as? [String: Any] ?? [:]
+        return m["rows"] as? [[String: Any]] ?? []
+    }
+
+    /// 我的报修（ssbxapp）
+    func repairList(userId: String) -> [[String: Any]] {
+        if xgApp != "ssbxapp" { xgLogin("ssbxapp") }
+        _ = xgPost("/xsfw/sys/funauthapp/api/changeAppRole/ssbxapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn")
+        _ = xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4800608052951664&appName=ssbxapp&enlink-vpn")
+        _ = xgPost("/xsfw/sys/swpubapp/userinfo/setXgCommonAppRole.do?enlink-vpn",
+                   "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}")
+        let enc = userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userId
+        let j = xgPost("/xsfw/sys/ssbxapp/modules/bxjl/bxjlcxbg.do?enlink-vpn",
+                       "BXR=" + enc + "&pageSize=12&pageNumber=1")
+        let d = j["datas"] as? [String: Any] ?? [:]
+        let m = d["bxjlcxbg"] as? [String: Any] ?? [:]
+        return m["rows"] as? [[String: Any]] ?? []
     }
 
     func ensureJsxsd() {
