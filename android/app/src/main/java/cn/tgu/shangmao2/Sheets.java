@@ -546,13 +546,62 @@ final class Sheets {
         LinearLayout bar = Ui.row(ctx);
         Button add = primary(ctx, "＋ 录入", Color.WHITE, v -> addScore(a, data, after));
         Button imp = primary(ctx, "从教务导入", Ui.text(ctx), v ->
-                WebLogin.portal(a, "score", null, 2002));
+                importGrades(a, data, after));
         imp.setBackground(Ui.round(ctx, Ui.dark(ctx) ? 0x22FFFFFF : 0xFFF1F2F6, 13));
         bar.addView(add, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, Ui.dp(ctx, 14), 0, 0));
         bar.addView(imp, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(ctx, 9), Ui.dp(ctx, 14), 0, 0));
         body.addView(bar);
 
         bottom(a, "成绩与绩点", body, null, null);
+    }
+
+    /** 从教务接口导入成绩（jsxsd cjcx_list），不走 WebView */
+    static void importGrades(final Activity a, final Data data, final Runnable after) {
+        final String u = Creds.user(a, Creds.PORTAL);
+        final String p = Creds.pass(a, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            Toast.makeText(a, "先在我的 → 登录教务", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(a, "正在通过接口导入成绩…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    String html = PortalApi.get().gradesHtml("2026-2027-1");
+                    final JSONArray arr = PortalApi.get().parseGrades(html);
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            try {
+                                JSONArray cur = data.scores();
+                                java.util.Set<String> have = new java.util.HashSet<>();
+                                for (int i = 0; i < cur.length(); i++) {
+                                    JSONObject o = cur.optJSONObject(i);
+                                    if (o != null) have.add(o.optString("name", ""));
+                                }
+                                int added = 0;
+                                for (int i = 0; i < arr.length(); i++) {
+                                    JSONObject o = arr.optJSONObject(i);
+                                    if (o == null) continue;
+                                    if (!have.contains(o.optString("name", ""))) { cur.put(o); added++; }
+                                }
+                                data.save(a);
+                                Toast.makeText(a, "网关成绩导入：" + arr.length() + " 条（新增 " + added + "）", Toast.LENGTH_SHORT).show();
+                                if (after != null) after.run();
+                            } catch (Throwable t) {
+                                Toast.makeText(a, "成绩写入失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+                } catch (final Throwable t) {
+                    a.runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(a, "接口导入失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     static void addScore(final Activity a, final Data data, final Runnable after) {

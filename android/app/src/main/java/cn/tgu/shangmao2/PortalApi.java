@@ -275,6 +275,63 @@ final class PortalApi {
         return out;
     }
 
+
+    /** 教务成绩列表 HTML（jsxsd cjcx_list，页面内 iframe 用的同一个地址） */
+    String gradesHtml(String term) throws Exception {
+        ensureJsxsd();
+        String url = CLIENT + JXS + "/jsxsd/kscj/cjcx_list?kksj="
+                + URLEncoder.encode(term == null ? "" : term, "UTF-8") + "&zylx=0";
+        Resp r = raq(url, "GET", null, null);
+        String out = r.text == null ? "" : r.text;
+        Log.i("PortalApi", "grades status=" + r.status + " len=" + out.length());
+        return out;
+    }
+
+    /** 解析成绩表：按表头定位 课程名称 / 成绩 / 学分 / 绩点 列 */
+    JSONArray parseGrades(String html) {
+        JSONArray out = new JSONArray();
+        if (html == null) return out;
+        String[] rows = html.split("<tr");
+        int iName = -1, iScore = -1, iCredit = -1, iGp = -1, iTerm = -1;
+        for (String row : rows) {
+            if (row.indexOf("<th") < 0 && row.indexOf("<td") < 0) continue;
+            java.util.List<String> cells = new ArrayList<>();
+            Matcher m = Pattern.compile("<t[dh][^>]*>(.*?)</t[dh]>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL).matcher(row);
+            while (m.find()) cells.add(m.group(1).replaceAll("<[^>]+>", "").replace("&nbsp;", " ").trim());
+            if (cells.size() < 3) continue;
+            if (iName < 0 && cells.contains("课程名称")) {
+                for (int i = 0; i < cells.size(); i++) {
+                    String t = cells.get(i);
+                    if (t.contains("课程名称")) iName = i;
+                    else if (t.contains("成绩")) iScore = i;
+                    else if (t.contains("学分")) iCredit = i;
+                    else if (t.contains("绩点")) iGp = i;
+                    else if (t.contains("开课学期") || t.contains("学年学期")) iTerm = i;
+                }
+                continue;
+            }
+            if (iName < 0 || iName >= cells.size()) continue;
+            String name = cells.get(iName);
+            if (name.isEmpty() || name.contains("未查询到数据")) continue;
+            double score = 0;
+            String sv = iScore >= 0 && iScore < cells.size() ? cells.get(iScore) : "";
+            try { score = Double.parseDouble(sv.replaceAll("[^0-9.]", "")); } catch (Throwable ignored) { }
+            double credit = 0;
+            try {
+                if (iCredit >= 0 && iCredit < cells.size()) credit = Double.parseDouble(cells.get(iCredit).replaceAll("[^0-9.]", ""));
+            } catch (Throwable ignored) { }
+            JSONObject o = new JSONObject();
+            try {
+                o.put("name", name);
+                o.put("score", score);
+                o.put("credit", credit);
+                if (iTerm >= 0 && iTerm < cells.size()) o.put("term", cells.get(iTerm));
+                out.put(o);
+            } catch (Throwable ignored) { }
+        }
+        Log.i("PortalApi", "parseGrades count=" + out.length());
+        return out;
+    }
     /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组。 */
     JSONArray parseTimetable(String html) {
         JSONArray out = new JSONArray();
