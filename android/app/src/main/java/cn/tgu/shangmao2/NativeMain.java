@@ -34,8 +34,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     private static final int REQ_JW = 1001;
     private static final int REQ_LOGIN = 1002;
-    private static final int REQ_LOGO = 1002;
-    private static final int REQ_CROP = 1003;
+    private static final int REQ_LOGO = 1003;
+    private static final int REQ_CROP = 1004;
 
     private Data data;
     private int week;
@@ -753,12 +753,19 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         LinearLayout page = page();
 
         LinearLayout head = Ui.row(this);
-        TextView avatar = Ui.text(this, 24, 0xFFFFFFFF, true);
         String n = data.nick();
-        avatar.setText(n.isEmpty() ? "商" : n.substring(0, 1));
-        avatar.setGravity(Gravity.CENTER);
-        avatar.setBackground(Ui.round(this, Ui.BLUE, 30));
-        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 60));
+        final int avSize = Ui.dp(this, 60);
+        ImageView avatar = new ImageView(this);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        android.graphics.Bitmap lg = LogoStore.load(this);
+        if (lg != null) avatar.setImageBitmap(lg); else avatar.setImageResource(R.drawable.school_crest);
+        avatar.setClipToOutline(true);
+        avatar.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setOval(0, 0, view.getWidth(), view.getHeight());
+            }
+        });
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(avSize, avSize);
         head.addView(avatar, alp);
         LinearLayout names = Ui.col(this);
         names.setPadding(Ui.dp(this, 14), 0, 0, 0);
@@ -838,20 +845,54 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     }
 
     private void renameDialog() {
-        final EditText e = Sheets.input(this, "写下你的名字", data.nick());
-        AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("改名字")
-                .setView(e)
-                .setPositiveButton("保存", (dd, w) -> {
-                    String n = e.getText().toString().trim();
-                    if (n.isEmpty()) return;
-                    try { data.profile().put("name", n); } catch (Throwable ignored) { }
-                    data.save(this);
-                    buildTab(4);
-                })
-                .setNegativeButton("取消", null)
-                .create();
+        LinearLayout box = Ui.col(this);
+        int pad = Ui.dp(this, 22);
+        box.setPadding(pad, pad, pad, Ui.dp(this, 16));
+        box.setBackground(Ui.round(this, Ui.dark(this) ? 0xFF1C1C20 : 0xFFFFFFFF, 22));
+
+        TextView title = Ui.text(this, 20, Ui.text(this), true);
+        title.setText("改名字");
+        box.addView(title);
+        TextView hint = Ui.text(this, 12.5f, Ui.sub(this), false);
+        hint.setText("课表页会这样跟你打招呼：「早上好，小明同学」");
+        hint.setPadding(0, Ui.dp(this, 5), 0, Ui.dp(this, 14));
+        box.addView(hint);
+
+        final EditText e = new EditText(this);
+        e.setText(data.nick());
+        e.setHint("比如：小明");
+        e.setSingleLine(true);
+        e.setTextSize(17);
+        e.setTextColor(Ui.text(this));
+        e.setHintTextColor(Ui.sub(this));
+        e.setPadding(Ui.dp(this, 18), Ui.dp(this, 15), Ui.dp(this, 18), Ui.dp(this, 15));
+        e.setBackground(Ui.roundStroke(this, Ui.dark(this) ? 0xFF24242C : 0xFFF3F4F7, 18, Ui.line(this), 1));
+        box.addView(e);
+
+        final AlertDialog[] holder = new AlertDialog[1];
+        LinearLayout btns = Ui.row(this);
+        Button save = Sheets.primary(this, "保存", 0xFFFFFFFF, v -> {
+            String n = e.getText().toString().trim();
+            if (n.isEmpty()) { Toast.makeText(this, "先写个名字", Toast.LENGTH_SHORT).show(); return; }
+            try { data.profile().put("name", n); } catch (Throwable ignored) { }
+            data.save(this);
+            if (holder[0] != null) holder[0].dismiss();
+            buildTab(4);
+            Toast.makeText(this, "好，" + n + "同学", Toast.LENGTH_SHORT).show();
+        });
+        save.setBackground(Ui.round(this, Ui.BLUE, 20));
+        Button cancel = Sheets.primary(this, "取消", Ui.text(this), v -> {
+            if (holder[0] != null) holder[0].dismiss();
+        });
+        cancel.setBackground(Ui.round(this, Ui.dark(this) ? 0xFF2A2A32 : 0xFFF1F2F6, 20));
+        btns.addView(save, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, Ui.dp(this, 16), 0, 0));
+        btns.addView(cancel, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(this, 9), Ui.dp(this, 16), 0, 0));
+        box.addView(btns);
+
+        AlertDialog d = new AlertDialog.Builder(this).setView(box).create();
+        holder[0] = d;
         d.show();
+        e.requestFocus();
     }
 
     private void askBattery() {

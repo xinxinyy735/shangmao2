@@ -507,6 +507,8 @@ final class PortalApi {
                         name = name.trimmingCharacters(in: .whitespacesAndNewlines)
                         if name.isEmpty { continue }
                         if name.range(of: "^(通知单|班级|备注|讲课|实验|上机).*", options: .regularExpression) != nil { continue }
+                        name = name.replacingOccurrences(of: "\\s*[（(]\\s*\\d+\\s*[）)]\\s*$", with: "", options: .regularExpression)
+                        if name.isEmpty { continue }
 
                         let jr = ttJieci(wk)
                         var sp: [Int]

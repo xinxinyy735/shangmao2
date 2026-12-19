@@ -646,6 +646,8 @@ final class PortalApi {
                     name = name.replaceAll("\\s+", " ").trim();
                     if (name.isEmpty()) continue;
                     if (name.matches("^(通知单|班级|备注|讲课|实验|上机).*")) continue;
+                    name = name.replaceAll("\\s*[（(]\\s*\\d+\\s*[）)]\\s*$", "").trim();
+                    if (name.isEmpty()) continue;
 
                     int[] jr = ttJieci(wk);
                     int[] fp = (jr != null) ? jr : (pairs.isEmpty() ? new int[]{rowStart, rowEnd}
