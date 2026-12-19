@@ -638,10 +638,10 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         LinearLayout btns = Ui.row(this);
         Button get = Sheets.primary(this, "获取最新数据", android.graphics.Color.WHITE,
-                v -> WebLogin.portal(this, "dorm", null, REQ_JW));
+                v -> apiDorm());
         btns.addView(get, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, Ui.dp(this, 8), 0));
-        Button fix = Sheets.primary(this, "打开宿舍报修", Ui.text(this),
-                v -> WebLogin.portal(this, "repair", null, REQ_JW));
+        Button fix = Sheets.primary(this, "我的报修", Ui.text(this),
+                v -> apiRepair());
         fix.setBackground(Ui.round(this, Ui.dark(this) ? 0x22FFFFFF : 0xFFF1F2F6, 13));
         btns.addView(fix, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         card.addView(btns);
@@ -683,8 +683,6 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         page.addView(lifeTile("🎧", "四级倒计时", "2026 年 12 月 · 还剩 " + daysToCet() + " 天",
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
         page.addView(lifeTile("💳", "一卡通", "余额与消费记录（门户）",
-                v -> WebLogin.portal(this, "admin", "https://portal.casb.jsbc.edu.cn:5443/", REQ_JW)));
-        page.addView(lifeTile("📚", "图书馆", "借阅 / 续借 / 馆藏查询",
                 v -> WebLogin.portal(this, "admin", "https://portal.casb.jsbc.edu.cn:5443/", REQ_JW)));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
@@ -931,6 +929,97 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             data.save(this);
             refreshCourse();
         });
+    }
+
+    /** 纯接口取我的报修（xgxt ssbxapp），不走 WebView */
+    private void apiRepair() {
+        final String u = Creds.user(this, Creds.PORTAL);
+        final String p = Creds.pass(this, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            return;
+        }
+        Toast.makeText(this, "正在通过接口获取报修记录…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    final JSONArray rows = PortalApi.get().repairList(u);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            StringBuilder sb = new StringBuilder();
+                            if (rows.length() == 0) sb.append("没有报修记录");
+                            for (int i = 0; i < Math.min(rows.length(), 12); i++) {
+                                JSONObject r = rows.optJSONObject(i);
+                                if (r == null) continue;
+                                sb.append("· ").append(r.optString("BXZT_DISPLAY", r.optString("BXZT", "")))
+                                  .append(" ").append(r.optString("GZDD", ""))
+                                  .append(" ").append(r.optString("BXSJ", r.optString("SQSJ", "")))
+                                  .append("\n");
+                            }
+                            new AlertDialog.Builder(NativeMain.this)
+                                    .setTitle("我的报修（" + rows.length() + "）")
+                                    .setMessage(sb.length() > 0 ? sb.toString() : "没有记录")
+                                    .setPositiveButton("好", null)
+                                    .show();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(NativeMain.this, "报修接口失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    /** 纯接口取宿舍卫生（xgxt sswsapp），不走 WebView */
+    private void apiDorm() {
+        final String u = Creds.user(this, Creds.PORTAL);
+        final String p = Creds.pass(this, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            return;
+        }
+        Toast.makeText(this, "正在通过接口获取宿舍卫生…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    final JSONArray rows = PortalApi.get().dormList(1, 30);
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            try {
+                                JSONArray dorm = new JSONArray();
+                                for (int i = 0; i < rows.length(); i++) {
+                                    JSONObject r = rows.optJSONObject(i);
+                                    if (r == null) continue;
+                                    JSONObject o = new JSONObject();
+                                    o.put("room", r.optString("SSLMC") + "-" + r.optString("FJH"));
+                                    o.put("score", r.optDouble("FS", 0));
+                                    o.put("date", r.optString("JCRQ"));
+                                    dorm.put(o);
+                                }
+                                data.root.put("dorm", dorm);
+                                data.save(NativeMain.this);
+                                buildTab(2);
+                                Toast.makeText(NativeMain.this, "宿舍卫生已更新：" + dorm.length() + " 条", Toast.LENGTH_SHORT).show();
+                            } catch (Throwable t) {
+                                Toast.makeText(NativeMain.this, "宿舍卫生写入失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
+                            }
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(NativeMain.this, "宿舍卫生接口失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
     }
 
     /** 纯接口同步：CAS 登录 → 教务 jsxsd 课表 → 合并进本地数据 */

@@ -332,6 +332,86 @@ final class PortalApi {
         Log.i("PortalApi", "parseGrades count=" + out.length());
         return out;
     }
+
+    // ---------- 学工系统（xgxt）：宿舍卫生 ----------
+
+    static final String XG = "/http/webvpn18c9366900fb94dc98ad5699dfc67f7769020123467be77462482dcb1f5ca4bb";
+    private String xgApp = "";
+
+    private static boolean redir(int s) { return s == 301 || s == 302 || s == 303 || s == 307 || s == 308; }
+
+    private static String absUrl(String base, String loc) {
+        try { return new URL(new URL(base), loc).toString(); } catch (Throwable t) { return loc; }
+    }
+
+    String xgLogin(String app) throws Exception {
+        String svc = "http://xgxt.jsbc.edu.cn/xsfw/sys/" + app + "/*default/index.do";
+        String casUrl = CLIENT + CAS + "/authserver/login?service=" + URLEncoder.encode(svc, "UTF-8");
+        Resp r = raq(casUrl, "GET", null, null);
+        int g = 0;
+        while (redir(r.status) && g++ < 12) {
+            store(r);
+            String loc = r.headers.get("location");
+            if (loc == null) break;
+            String next = absUrl(casUrl, loc);
+            int i = next.indexOf("xgxt.jsbc.edu.cn");
+            if (i >= 0) next = CLIENT + XG + next.substring(i + "xgxt.jsbc.edu.cn".length());
+            r = raq(next, "GET", null, null);
+        }
+        raq(CLIENT + "/webvpn/getcookie?domain=xgxt.jsbc.edu.cn", "POST", null, "");
+        Resp sc = raq(CLIENT + "/webvpn/setcookie?domain=xgxt.jsbc.edu.cn&value=EMAP_LANG%3Dzh%3Bpath%3D%2Fxsfw%2F", "POST", null, "");
+        try {
+            JSONArray arr = new JSONArray(sc.text == null ? "[]" : sc.text);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null && !o.optString("key").isEmpty()) jar.put(o.optString("key"), o.optString("value"));
+            }
+        } catch (Throwable ignored) { }
+        xgApp = app;
+        Log.i("PortalApi", "xgLogin " + app + " page=" + (r.text == null ? 0 : r.text.length()));
+        return r.text == null ? "" : r.text;
+    }
+
+    JSONObject xgPost(String path, String body) throws Exception {
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+        h.put("X-Requested-With", "XMLHttpRequest");
+        h.put("Accept", "application/json, text/javascript, */*; q=0.01");
+        h.put("Origin", CLIENT);
+        h.put("Referer", CLIENT + XG + "/xsfw/sys/sswsapp/*default/index.do");
+        Resp r = raq(CLIENT + XG + path, "POST", h, body == null ? "" : body);
+        try { return new JSONObject(r.text == null ? "{}" : r.text); } catch (Throwable t) { return new JSONObject(); }
+    }
+
+    /** 宿舍卫生学生查询（xgxt sswsapp）: POST dorm_health_student/sswsxs_sswsxsbg.do */
+    JSONArray dormList(int page, int size) throws Exception {
+        if (!"sswsapp".equals(xgApp)) xgLogin("sswsapp");
+        xgPost("/xsfw/sys/funauthapp/api/changeAppRole/sswsapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn", "");
+        xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4606888687682093&appName=sswsapp&enlink-vpn", "");
+        JSONObject j = xgPost("/xsfw/sys/sswsapp/modules/dorm_health_student/sswsxs_sswsxsbg.do?enlink-vpn",
+                "pageSize=" + size + "&pageNumber=" + page);
+        JSONObject d = j.optJSONObject("datas");
+        JSONObject m = d != null ? d.optJSONObject("sswsxs_sswsxsbg") : null;
+        JSONArray rows = m != null ? m.optJSONArray("rows") : null;
+        Log.i("PortalApi", "dormList rows=" + (rows == null ? 0 : rows.length()));
+        return rows == null ? new JSONArray() : rows;
+    }
+
+    /** 我的报修（xgxt ssbxapp）: POST bxjl/bxjlcxbg.do BXR=学号 */
+    JSONArray repairList(String userId) throws Exception {
+        if (!"ssbxapp".equals(xgApp)) xgLogin("ssbxapp");
+        xgPost("/xsfw/sys/funauthapp/api/changeAppRole/ssbxapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn", "");
+        xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4800608052951664&appName=ssbxapp&enlink-vpn", "");
+        xgPost("/xsfw/sys/swpubapp/userinfo/setXgCommonAppRole.do?enlink-vpn",
+                "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}");
+        JSONObject j = xgPost("/xsfw/sys/ssbxapp/modules/bxjl/bxjlcxbg.do?enlink-vpn",
+                "BXR=" + URLEncoder.encode(userId, "UTF-8") + "&pageSize=12&pageNumber=1");
+        JSONObject d = j.optJSONObject("datas");
+        JSONObject m = d != null ? d.optJSONObject("bxjlcxbg") : null;
+        JSONArray rows = m != null ? m.optJSONArray("rows") : null;
+        Log.i("PortalApi", "repairList rows=" + (rows == null ? 0 : rows.length()));
+        return rows == null ? new JSONArray() : rows;
+    }
     /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组。 */
     JSONArray parseTimetable(String html) {
         JSONArray out = new JSONArray();

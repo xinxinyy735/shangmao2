@@ -23,10 +23,6 @@ struct LifeView: View {
                             .onTapGesture {
                                 open("一卡通", "http://onecard.jsbc.edu.cn:28992/berserker-auth/cas/login/wisedu")
                             }
-                        TguRow(icon: "📚", title: "图书馆", sub: "借阅与续借（门户直达）")
-                            .onTapGesture {
-                                open("图书馆", "https://ehall.jsbc.edu.cn/qljfwapp/sys/lwPsTsgApp/*default/index.do#/wgh")
-                            }
                     }
                 }
                 .padding(.horizontal, 16)
