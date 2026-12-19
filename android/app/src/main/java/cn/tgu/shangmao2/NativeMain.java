@@ -1,0 +1,995 @@
+package cn.tgu.shangmao2;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Intent;
+import android.net.Uri;
+import android.os.Bundle;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.json.JSONObject;
+
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 商贸助手 · 原生版主界面。
+ * 参照有梧 / 泥石的结构：底部玻璃导航 + 课程（Canvas 课表）/ 日程 / 宿舍 / 生活 / 我的。
+ * 抓取仍然走 WebLoginActivity（WebView + extract.js），回来后把 JSON 并进 Data。
+ */
+public class NativeMain extends Activity implements ScheduleView.Listener, GlassNav.Listener {
+
+    private static final int REQ_JW = 1001;
+    private static final int REQ_LOGO = 1002;
+    private static final int REQ_CROP = 1003;
+
+    private Data data;
+    private int week;
+    private GlassNav nav;
+    private FrameLayout contentHost;
+    private ScheduleView schedule;
+    private TextView arrangeTip;
+    private boolean arrangeMode;
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        data = Data.load(this);
+        week = data.currentWeek();
+
+        LinearLayout root = Ui.col(this);
+        root.setBackgroundColor(Ui.bg(this));
+
+        contentHost = new FrameLayout(this);
+        root.addView(contentHost, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+
+        nav = new GlassNav(this);
+        nav.setListener(this);
+        root.addView(nav, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        setContentView(root);
+        buildTab(0);
+        runLog("native start v" + versionName());
+
+        // 第一次启动：尝试从旧版 H5 的 localStorage 迁移课表/成绩/宿舍
+        if (Migrate.needed(this)) {
+            Migrate.run(this, data, ok -> {
+                if (ok) {
+                    week = data.currentWeek();
+                    buildTab(0);
+                    Toast.makeText(this, "已从旧版导入数据", Toast.LENGTH_SHORT).show();
+                }
+            });
+        }
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Throwable t) {
+            return "?";
+        }
+    }
+
+    private void runLog(String s) {
+        try { RunLog.i(s); } catch (Throwable ignored) { }
+    }
+
+    // ---------- 底部导航 ----------
+
+    @Override
+    public void onSelect(int index) {
+        buildTab(index);
+    }
+
+    private void buildTab(int index) {
+        contentHost.removeAllViews();
+        arrangeMode = false;
+        arrangeTip = null;
+        switch (index) {
+            case 0: contentHost.addView(courseTab()); break;
+            case 1: contentHost.addView(learningTab()); break;
+            case 2: contentHost.addView(dormTab()); break;
+            case 3: contentHost.addView(lifeTab()); break;
+            default: contentHost.addView(meTab()); break;
+        }
+        nav.setSelected(index);
+    }
+
+    private ScrollView scroll(View content) {
+        ScrollView sc = new ScrollView(this);
+        sc.setFillViewport(true);
+        sc.setVerticalScrollBarEnabled(false);
+        sc.addView(content);
+        return sc;
+    }
+
+    private LinearLayout page() {
+        LinearLayout p = Ui.col(this);
+        p.setPadding(Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18), Ui.dp(this, 30));
+        return p;
+    }
+
+    // ---------- 课程 ----------
+
+    private View courseTab() {
+        LinearLayout page = page();
+
+        // 问候
+        LinearLayout greet = Ui.row(this);
+        TextView leaf = Ui.text(this, 24, Ui.text(this), false);
+        leaf.setText("🍃");
+        LinearLayout names = Ui.col(this);
+        TextView h1 = Ui.text(this, 25, Ui.text(this), true);
+        h1.setText(greeting() + "，" + (data.nick().isEmpty() ? "同学" : data.nick() + "同学"));
+        TextView meta = Ui.text(this, 12.5f, Ui.sub(this), false);
+        meta.setText(dayLabel() + " · " + data.city());
+        names.addView(h1);
+        names.addView(meta);
+        greet.addView(leaf, Ui.margin(Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, Ui.dp(this, 8), 0));
+        greet.addView(names, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        page.addView(greet, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 14)));
+
+        // 状态卡
+        page.addView(statusCard(), Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 16)));
+
+        // 周次 + 操作
+        LinearLayout bar = Ui.row(this);
+        TextView wk = Ui.text(this, 15, Ui.text(this), true);
+        wk.setText("第 " + week + " 周");
+        TextView sem = Ui.text(this, 11.5f, Ui.sub(this), false);
+        sem.setText(data.semester().optString("label", ""));
+        sem.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        LinearLayout left = Ui.row(this);
+        left.addView(wk);
+        left.addView(sem);
+        bar.addView(left, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+        bar.addView(roundBtn("⌕", v -> Sheets.search(this, data, () -> refreshCourse())));
+        bar.addView(roundBtn("＋", v -> toggleArrange()));
+        bar.addView(roundBtn("‹", v -> { week = Math.max(1, week - 1); refreshCourse(); }));
+        bar.addView(roundBtn("›", v -> { week = Math.min(data.totalWeeks(), week + 1); refreshCourse(); }));
+        page.addView(bar);
+
+        arrangeTip = Ui.text(this, 11.5f, Ui.sub(this), false);
+        arrangeTip.setText("在网格上按住往上下拖，圈出节次；松手后填课程名");
+        arrangeTip.setVisibility(View.GONE);
+        page.addView(arrangeTip, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 6), 0, Ui.dp(this, 4)));
+
+        // 同步提示（靠右）
+        LinearLayout syncRow = Ui.row(this);
+        syncRow.setGravity(Gravity.END);
+        TextView sync = Ui.text(this, 11.5f, Ui.BLUE, true);
+        sync.setText("⟳ " + syncText());
+        sync.setBackground(Ui.round(this, 0x142F6BDD, 9));
+        sync.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        sync.setOnClickListener(v -> WebLogin.portal(this, "admin", null, REQ_JW));
+        syncRow.addView(sync);
+        page.addView(syncRow, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 8)));
+
+        schedule = new ScheduleView(this, data);
+        schedule.setListener(this);
+        schedule.setWeek(week);
+        page.addView(schedule);
+
+        if (data.coursesOfWeek(week).isEmpty()) {
+            TextView empty = Ui.text(this, 13, Ui.sub(this), false);
+            empty.setText("第 " + week + " 周没有课");
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 10));
+            page.addView(empty);
+        }
+
+        TextView foot = Ui.text(this, 11.5f, Ui.sub(this), false);
+        foot.setText("点课程看详情与笔记；＋ 进入手动排课");
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, Ui.dp(this, 14), 0, 0);
+        page.addView(foot);
+
+        return scroll(page);
+    }
+
+    private TextView roundBtn(String text, View.OnClickListener l) {
+        TextView t = Ui.text(this, 16, Ui.text(this), false);
+        t.setText(text);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.roundStroke(this, Ui.cardColor(this), 14, Ui.line(this), 1));
+        int s = Ui.dp(this, 34);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(s, s);
+        p.setMargins(Ui.dp(this, 7), 0, 0, 0);
+        t.setLayoutParams(p);
+        t.setOnClickListener(l);
+        return t;
+    }
+
+    private void toggleArrange() {
+        arrangeMode = !arrangeMode;
+        if (schedule != null) schedule.setArrangeMode(arrangeMode);
+        if (arrangeTip != null) arrangeTip.setVisibility(arrangeMode ? View.VISIBLE : View.GONE);
+        Toast.makeText(this, arrangeMode ? "排课模式：在网格上拖出节次" : "已退出排课", Toast.LENGTH_SHORT).show();
+    }
+
+    private void refreshCourse() {
+        if (schedule != null) schedule.setWeek(week);
+        buildTab(0);
+    }
+
+    private String syncText() {
+        long last = data.lastSync();
+        if (last <= 0) return "还没同步 · 点这里获取";
+        long days = (System.currentTimeMillis() - last) / (24L * 3600 * 1000);
+        if (days <= 0) return "今天已同步 · 点这里刷新";
+        if (days < 7) return days + " 天前同步 · 每周自动更新";
+        return "本周还没同步 · 点这里获取";
+    }
+
+    private View statusCard() {
+        LinearLayout card = Ui.card(this);
+
+        List<Data.Course> today = data.coursesOfDay(week, Data.todayIndex());
+        int nowM = nowMinutes();
+        Data.Course live = null, next = null;
+        int liveEnd = 0, nextStart = 0;
+
+        int[][] times = periodMinutes();
+        for (Data.Course c : today) {
+            int s = times[Math.min(12, c.start - 1)][0];
+            int e = times[Math.min(12, c.end - 1)][1];
+            if (nowM >= s && nowM < e) { live = c; liveEnd = e; }
+            else if (nowM < s && next == null) { next = c; nextStart = s; }
+        }
+
+        String tag, head, title, sub;
+        if (live != null) {
+            tag = "上课中";
+            head = "还剩 " + (liveEnd - nowM) + " 分钟";
+            title = live.name;
+            sub = join(live.teacher, live.room);
+        } else if (next != null) {
+            int mins = nextStart - nowM;
+            tag = mins <= 45 ? "马上上课" : "下一节课";
+            head = mins >= 60 ? ("还有 " + (mins / 60) + " 小时 " + (mins % 60) + " 分") : ("还有 " + mins + " 分钟");
+            title = next.name;
+            sub = join(next.teacher, next.room);
+        } else {
+            Data.Course ahead = firstAhead();
+            tag = "今天";
+            head = today.isEmpty() ? "没有课" : ("今天 " + today.size() + " 节 · 已上完");
+            title = today.isEmpty() ? "今天没有课" : "今天的课都上完了";
+            sub = ahead == null ? "这一周都没有课，好好休息" : ("明天 " + ahead.name);
+        }
+
+        LinearLayout top = Ui.row(this);
+        TextView tagV = Sheets.chip(this, tag, Ui.BLUE);
+        top.addView(tagV);
+        TextView cnt = Ui.text(this, 11.5f, Ui.sub(this), false);
+        cnt.setText("今天 " + today.size() + " 节");
+        cnt.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        top.addView(cnt, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        TextView headV = Ui.text(this, 12, Ui.BLUE, true);
+        headV.setText(head);
+        top.addView(headV);
+        card.addView(top);
+
+        TextView titleV = Ui.text(this, 17, Ui.text(this), true);
+        titleV.setText(title);
+        titleV.setPadding(0, Ui.dp(this, 9), 0, 0);
+        card.addView(titleV);
+
+        if (!Sheets.empty(sub)) {
+            TextView subV = Ui.text(this, 12.5f, Ui.sub(this), false);
+            subV.setText(sub);
+            subV.setPadding(0, Ui.dp(this, 4), 0, 0);
+            card.addView(subV);
+        }
+        card.setOnClickListener(v -> showAgendaPage());
+        return card;
+    }
+
+    private Data.Course firstAhead() {
+        for (int i = 1; i <= 7; i++) {
+            int d = Data.todayIndex() + i;
+            int w = week;
+            while (d > 7) { d -= 7; w++; }
+            List<Data.Course> l = data.coursesOfDay(w, d);
+            if (!l.isEmpty()) return l.get(0);
+        }
+        return null;
+    }
+
+    private int[][] periodMinutes() {
+        return new int[][]{
+                {470, 510}, {520, 560}, {575, 615}, {630, 670}, {680, 720},
+                {825, 865}, {875, 915}, {935, 975}, {975, 1015}, {1110, 1150},
+                {1150, 1190}, {1200, 1240}, {1240, 1280}
+        };
+    }
+
+    private int nowMinutes() {
+        Calendar c = Calendar.getInstance();
+        return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
+    }
+
+    private String greeting() {
+        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        if (h >= 5 && h < 9) return "早上好";
+        if (h < 11) return "上午好";
+        if (h < 13) return "中午好";
+        if (h < 18) return "下午好";
+        return "晚上好";
+    }
+
+    private String dayLabel() {
+        Calendar c = Calendar.getInstance();
+        String[] cn = {"日", "一", "二", "三", "四", "五", "六"};
+        return (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日 周" + cn[c.get(Calendar.DAY_OF_WEEK) - 1];
+    }
+
+    private static String join(String a, String b) {
+        boolean ea = Sheets.empty(a), eb = Sheets.empty(b);
+        if (ea && eb) return "";
+        if (ea) return b;
+        if (eb) return a;
+        return a + " · " + b;
+    }
+
+    // ---------- 日程 ----------
+
+    private View agendaTab() {
+        LinearLayout page = page();
+        TextView title = Ui.text(this, 28, Ui.text(this), true);
+        title.setText("日程");
+        TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
+        sub.setText(dayLabel() + " · 第 " + week + " 周");
+        page.addView(title);
+        page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
+
+        List<Data.Course> list = data.coursesOfDay(week, Data.todayIndex());
+        if (list.isEmpty()) {
+            LinearLayout card = Ui.card(this);
+            TextView em = Ui.text(this, 30, Ui.sub(this), false);
+            em.setText("🌤️");
+            em.setGravity(Gravity.CENTER);
+            TextView t = Ui.text(this, 15, Ui.text(this), true);
+            t.setText("今天没课，去图书馆坐坐");
+            t.setGravity(Gravity.CENTER);
+            card.addView(em);
+            card.addView(t);
+            page.addView(card);
+            return scroll(page);
+        }
+
+        int[][] times = periodMinutes();
+        int nowM = nowMinutes();
+        for (Data.Course c : list) {
+            LinearLayout row = Ui.card(this);
+            LinearLayout head = Ui.row(this);
+            TextView tm = Ui.text(this, 13, Ui.text(this), true);
+            int s = times[Math.min(12, c.start - 1)][0];
+            int e = times[Math.min(12, c.end - 1)][1];
+            tm.setText(fmt(s) + " - " + fmt(e));
+            head.addView(tm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+
+            boolean live = nowM >= s && nowM < e;
+            boolean done = nowM >= e;
+            TextView st = Sheets.chip(this, live ? "上课中" : (done ? "已结束" : "待上课"),
+                    live ? Ui.RED : (done ? Ui.sub(this) : Ui.BLUE));
+            head.addView(st);
+            row.addView(head);
+
+            TextView nm = Ui.text(this, 16.5f, Ui.text(this), true);
+            nm.setText(c.name);
+            nm.setPadding(0, Ui.dp(this, 8), 0, 0);
+            row.addView(nm);
+
+            TextView meta = Ui.text(this, 12.5f, Ui.sub(this), false);
+            meta.setText(join(c.teacher, c.room) + " · 第 " + c.start + (c.end > c.start ? "-" + c.end : "") + " 节");
+            meta.setPadding(0, Ui.dp(this, 4), 0, 0);
+            row.addView(meta);
+
+            final Data.Course cc = c;
+            row.setOnClickListener(v -> Sheets.course(this, data, cc, () -> {
+                data.save(this);
+                buildTab(0);
+            }));
+            page.addView(row, Ui.margin(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 10)));
+        }
+        return scroll(page);
+    }
+
+    private String fmt(int minutes) {
+        return String.format(Locale.CHINA, "%02d:%02d", minutes / 60, minutes % 60);
+    }
+
+
+    private void showAgendaPage() {
+        contentHost.removeAllViews();
+        LinearLayout wrap = Ui.col(this);
+        wrap.setBackgroundColor(Ui.bg(this));
+        LinearLayout top = Ui.row(this);
+        TextView back = Ui.text(this, 14, Ui.BLUE, true);
+        back.setText("‹ 返回课程");
+        back.setPadding(Ui.dp(this, 18), Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 8));
+        back.setOnClickListener(v -> buildTab(0));
+        top.addView(back);
+        wrap.addView(top);
+        wrap.addView(agendaTab(), Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
+        contentHost.addView(wrap);
+    }
+
+    // ---------- 学习 ----------
+
+    private View learningTab() {
+        LinearLayout page = page();
+        TextView title = Ui.text(this, 28, Ui.text(this), true);
+        title.setText("学习");
+        TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
+        sub.setText(data.school() + " · 第 " + week + " 周");
+        page.addView(title);
+        page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
+
+        // 成绩查询卡（对齐参考仓库的 GradeEntryCard）
+        LinearLayout grade = Ui.card(this);
+        grade.setBackground(Ui.round(this, Ui.cardColor(this), 22));
+        LinearLayout gr = Ui.row(this);
+        TextView gi = Ui.text(this, 22, Ui.BLUE, true);
+        gi.setText("🏅");
+        gi.setGravity(Gravity.CENTER);
+        gi.setBackground(Ui.round(this, Ui.dark(this) ? Ui.BRAND_SOFT_DARK : Ui.BRAND_SOFT_LIGHT, 26));
+        LinearLayout.LayoutParams gip = new LinearLayout.LayoutParams(Ui.dp(this, 52), Ui.dp(this, 52));
+        gr.addView(gi, gip);
+        LinearLayout gt = Ui.col(this);
+        gt.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        TextView g1 = Ui.text(this, 20, Ui.text(this), true);
+        g1.setText("成绩查询");
+        TextView g2 = Ui.text(this, 12, Ui.sub(this), false);
+        g2.setText(data.scores().length() > 0 ? ("已录 " + data.scores().length() + " 门 · 加权 "
+                + String.format(Locale.CHINA, "%.1f", weightedAvg())) : "绩点、学分与加权均分");
+        gt.addView(g1);
+        gt.addView(g2);
+        TextView chev = Ui.text(this, 18, Ui.sub(this), false);
+        chev.setText("›");
+        gr.addView(gt, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        gr.addView(chev);
+        grade.addView(gr);
+        grade.setOnClickListener(v -> Sheets.grades(this, data, () -> buildTab(1)));
+        page.addView(grade, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 12)));
+
+        // 四级倒计时
+        LinearLayout cet = Ui.card(this);
+        LinearLayout cr = Ui.row(this);
+        TextView ci = Ui.text(this, 20, Ui.text(this), false);
+        ci.setText("🎧");
+        LinearLayout ct = Ui.col(this);
+        ct.setPadding(Ui.dp(this, 10), 0, 0, 0);
+        TextView c1 = Ui.text(this, 15, Ui.text(this), true);
+        c1.setText("四级倒计时");
+        TextView c2 = Ui.text(this, 12, Ui.sub(this), false);
+        c2.setText("2026-12-19 · 还剩 " + daysToCet() + " 天");
+        ct.addView(c1);
+        ct.addView(c2);
+        TextView cd = Ui.text(this, 24, Ui.BLUE, true);
+        cd.setText(daysToCet() + "");
+        cr.addView(ci);
+        cr.addView(ct, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        cr.addView(cd);
+        cet.addView(cr);
+        page.addView(cet, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 16)));
+
+        // 学业工具（2 列网格）
+        TextView sec = Ui.text(this, 12, Ui.sub(this), true);
+        sec.setText("学业工具");
+        sec.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 8));
+        page.addView(sec);
+
+        LinearLayout row1 = Ui.row(this);
+        row1.addView(toolCard("📈", "学业统计", "进度 · 课时 · 考试周", v -> Sheets.stats(this, data)));
+        row1.addView(toolCard("📝", "成绩与绩点", "录入或从教务导入", v -> Sheets.grades(this, data, () -> buildTab(1))));
+        page.addView(row1, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 10)));
+
+        LinearLayout row2 = Ui.row(this);
+        row2.addView(toolCard("📚", "已选课程", "本学期全部课程", v -> showAllCourses()));
+        row2.addView(toolCard("🗓", "考试周", "第 " + data.totalWeeks() + " 周", v ->
+                Toast.makeText(this, "考试周：第 " + data.totalWeeks() + " 周", Toast.LENGTH_SHORT).show()));
+        page.addView(row2);
+
+        // 最近成绩
+        if (data.scores().length() > 0) {
+            TextView t2 = Ui.text(this, 12, Ui.sub(this), true);
+            t2.setText("最近成绩");
+            t2.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
+            page.addView(t2);
+            LinearLayout list = Ui.card(this);
+            for (int i = 0; i < Math.min(5, data.scores().length()); i++) {
+                JSONObject o = data.scores().optJSONObject(i);
+                if (o == null) continue;
+                LinearLayout r = Ui.row(this);
+                TextView nm = Ui.text(this, 14.5f, Ui.text(this), true);
+                nm.setText(o.optString("name"));
+                TextView sc = Ui.text(this, 16, Ui.BLUE, true);
+                sc.setText(String.valueOf((int) o.optDouble("score", 0)));
+                r.addView(nm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                r.addView(sc);
+                r.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
+                list.addView(r);
+                if (i < 4) list.addView(Ui.divider(this));
+            }
+            page.addView(list);
+        }
+
+        return scroll(page);
+    }
+
+    private View toolCard(String icon, String title, String sub, View.OnClickListener l) {
+        LinearLayout card = Ui.card(this);
+        card.setBackground(Ui.round(this, Ui.cardColor(this), 20));
+        TextView ic = Ui.text(this, 18, Ui.text(this), false);
+        ic.setText(icon);
+        TextView t = Ui.text(this, 15, Ui.text(this), true);
+        t.setText(title);
+        TextView s = Ui.text(this, 11.5f, Ui.sub(this), false);
+        s.setText(sub);
+        t.setPadding(0, Ui.dp(this, 6), 0, 0);
+        card.addView(ic);
+        card.addView(t);
+        card.addView(s);
+        card.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
+        p.setMargins(Ui.dp(this, 0), 0, Ui.dp(this, 10), 0);
+        card.setLayoutParams(p);
+        return card;
+    }
+
+    private double weightedAvg() {
+        double credit = 0, sum = 0;
+        for (int i = 0; i < data.scores().length(); i++) {
+            JSONObject o = data.scores().optJSONObject(i);
+            if (o == null) continue;
+            double c = o.optDouble("credit", 0), sc = o.optDouble("score", 0);
+            credit += c;
+            sum += c * sc;
+        }
+        return credit > 0 ? sum / credit : 0;
+    }
+
+    private void showAllCourses() {
+        LinearLayout body = Ui.col(this);
+        List<Data.Course> all = data.allCourses();
+        all.sort((a, b) -> a.name.compareTo(b.name));
+        for (Data.Course c : all) {
+            LinearLayout r = Ui.row(this);
+            TextView nm = Ui.text(this, 14.5f, Ui.text(this), true);
+            nm.setText(c.name);
+            TextView sub = Ui.text(this, 11.5f, Ui.sub(this), false);
+            sub.setText("周" + "一二三四五六日".charAt(c.day - 1) + " · 第 " + c.start + "-" + c.end
+                    + " 节 · " + (Sheets.empty(c.teacher) ? "" : c.teacher + " · ") + (Sheets.empty(c.room) ? "" : c.room));
+            LinearLayout mid = Ui.col(this);
+            mid.addView(nm);
+            mid.addView(sub);
+            r.addView(mid, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            r.setPadding(0, Ui.dp(this, 9), 0, Ui.dp(this, 9));
+            final Data.Course cc = c;
+            r.setOnClickListener(v -> Sheets.course(this, data, cc, () -> buildTab(1)));
+            body.addView(r);
+            body.addView(Ui.divider(this));
+        }
+        if (all.isEmpty()) {
+            TextView e = Ui.text(this, 13, Ui.sub(this), false);
+            e.setText("还没有课程，先去「课程」页同步课表");
+            body.addView(e);
+        }
+        Sheets.bottom(this, "已选课程", body, null, null);
+    }
+
+    // ---------- 宿舍 ----------
+
+    private View dormTab() {
+        LinearLayout page = page();
+        TextView title = Ui.text(this, 28, Ui.text(this), true);
+        title.setText("宿舍");
+        TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
+        sub.setText("宿舍卫生 · 宿舍报修");
+        page.addView(title);
+        page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
+
+        JSONArray dorm = data.dorm();
+        LinearLayout card = Ui.card(this);
+        LinearLayout hd = Ui.row(this);
+        TextView t = Ui.text(this, 15.5f, Ui.text(this), true);
+        t.setText("🧹 宿舍卫生");
+        hd.addView(t);
+        card.addView(hd);
+
+        TextView latest = Ui.text(this, 12.5f, Ui.sub(this), false);
+        if (dorm.length() > 0) {
+            JSONObject o = dorm.optJSONObject(0);
+            latest.setText("最新一条：" + o.optString("room", "—") + " · " + o.optString("score", "—") + " 分"
+                    + (o.optString("date", "").isEmpty() ? "" : " · " + o.optString("date")));
+        } else {
+            latest.setText("还没有记录，点下面按钮去门户获取");
+        }
+        latest.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 12));
+        card.addView(latest);
+
+        LinearLayout btns = Ui.row(this);
+        Button get = Sheets.primary(this, "获取最新数据", android.graphics.Color.WHITE,
+                v -> WebLogin.portal(this, "dorm", null, REQ_JW));
+        btns.addView(get, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, 0, Ui.dp(this, 8), 0));
+        Button fix = Sheets.primary(this, "打开宿舍报修", Ui.text(this),
+                v -> WebLogin.portal(this, "repair", null, REQ_JW));
+        fix.setBackground(Ui.round(this, Ui.dark(this) ? 0x22FFFFFF : 0xFFF1F2F6, 13));
+        btns.addView(fix, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(btns);
+        page.addView(card);
+
+        for (int i = 0; i < Math.min(10, dorm.length()); i++) {
+            JSONObject o = dorm.optJSONObject(i);
+            LinearLayout row = Ui.row(this);
+            LinearLayout lb = Ui.col(this);
+            TextView room = Ui.text(this, 14.5f, Ui.text(this), true);
+            room.setText(o.optString("room", "—"));
+            TextView meta = Ui.text(this, 11.5f, Ui.sub(this), false);
+            meta.setText("门户 · " + o.optString("date", "") + (o.optString("level", "").isEmpty() ? "" : " · " + o.optString("level")));
+            lb.addView(room);
+            lb.addView(meta);
+            TextView sc = Ui.text(this, 14, Ui.sub(this), false);
+            sc.setText(o.optString("score", "—") + " 分");
+            row.addView(lb, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            row.addView(sc);
+            row.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
+            page.addView(row);
+            page.addView(Ui.divider(this));
+        }
+        return scroll(page);
+    }
+
+    // ---------- 生活 ----------
+
+    private View lifeTab() {
+        LinearLayout page = page();
+        TextView title = Ui.text(this, 28, Ui.text(this), true);
+        title.setText("生活");
+        TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
+        sub.setText(data.school() + " · 第 " + week + " 周");
+        page.addView(title);
+        page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
+
+        page.addView(lifeTile("🎧", "四级倒计时", "2026 年 12 月 · 还剩 " + daysToCet() + " 天",
+                v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
+        page.addView(lifeTile("💳", "一卡通", "余额与消费记录（门户）",
+                v -> WebLogin.portal(this, "admin", "https://portal.casb.jsbc.edu.cn:5443/", REQ_JW)));
+        page.addView(lifeTile("📚", "图书馆", "借阅 / 续借 / 馆藏查询",
+                v -> WebLogin.portal(this, "admin", "https://portal.casb.jsbc.edu.cn:5443/", REQ_JW)));
+
+        TextView sec = Ui.text(this, 12, Ui.sub(this), true);
+        sec.setText("取快递");
+        sec.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
+        page.addView(sec);
+
+        LinearLayout pk = Ui.row(this);
+        String[] names = {"淘宝", "拼多多", "菜鸟"};
+        String[] keys = {"taobao", "pinduoduo", "cainiao"};
+        for (int i = 0; i < 3; i++) {
+            final String key = keys[i];
+            LinearLayout box = Ui.card(this);
+            box.setGravity(Gravity.CENTER);
+            TextView ic = Ui.text(this, 20, Ui.text(this), false);
+            ic.setText(i == 0 ? "🛍️" : (i == 1 ? "🍑" : "📦"));
+            ic.setGravity(Gravity.CENTER);
+            TextView nm = Ui.text(this, 12.5f, Ui.text(this), true);
+            nm.setText(names[i]);
+            nm.setGravity(Gravity.CENTER);
+            box.addView(ic);
+            box.addView(nm);
+            box.setOnClickListener(v -> {
+                try { PickupLinks.open(this, key); } catch (Throwable t) {
+                    Toast.makeText(this, "没装这个 App", Toast.LENGTH_SHORT).show();
+                }
+            });
+            pk.addView(box, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
+                    i == 0 ? 0 : Ui.dp(this, 8), 0, 0, 0));
+        }
+        page.addView(pk);
+        return scroll(page);
+    }
+
+    private View lifeTile(String icon, String title, String sub, View.OnClickListener l) {
+        LinearLayout card = Ui.card(this);
+        LinearLayout row = Ui.row(this);
+        TextView ic = Ui.text(this, 20, Ui.text(this), false);
+        ic.setText(icon);
+        LinearLayout mid = Ui.col(this);
+        TextView t = Ui.text(this, 15.5f, Ui.text(this), true);
+        t.setText(title);
+        TextView s = Ui.text(this, 12, Ui.sub(this), false);
+        s.setText(sub);
+        mid.addView(t);
+        mid.addView(s);
+        row.addView(ic, Ui.margin(Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, Ui.dp(this, 10), 0));
+        row.addView(mid, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        card.addView(row);
+        card.setOnClickListener(l);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        p.bottomMargin = Ui.dp(this, 10);
+        card.setLayoutParams(p);
+        return card;
+    }
+
+    private long daysToCet() {
+        Calendar exam = Calendar.getInstance();
+        exam.set(2026, Calendar.DECEMBER, 19);
+        long d = (exam.getTimeInMillis() - System.currentTimeMillis()) / (24L * 3600 * 1000);
+        return Math.max(0, d);
+    }
+
+    // ---------- 我的 ----------
+
+    private View meTab() {
+        LinearLayout page = page();
+
+        LinearLayout head = Ui.row(this);
+        TextView avatar = Ui.text(this, 24, 0xFFFFFFFF, true);
+        String n = data.nick();
+        avatar.setText(n.isEmpty() ? "商" : n.substring(0, 1));
+        avatar.setGravity(Gravity.CENTER);
+        avatar.setBackground(Ui.round(this, Ui.BLUE, 30));
+        LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 60));
+        head.addView(avatar, alp);
+        LinearLayout names = Ui.col(this);
+        names.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        TextView nm = Ui.text(this, 21, Ui.text(this), true);
+        nm.setText(n.isEmpty() ? "还没起名字" : n);
+        TextView sc = Ui.text(this, 12.5f, Ui.sub(this), false);
+        sc.setText(data.school());
+        names.addView(nm);
+        names.addView(sc);
+        head.addView(names, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        page.addView(head, Ui.margin(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 16)));
+
+        page.addView(sectionLabel("课程与同步"));
+        LinearLayout g1 = Ui.card(this);
+        g1.addView(meRow("✏️", "改名字", n.isEmpty() ? "还没设置" : "当前：" + n, v -> renameDialog()));
+        g1.addView(Ui.divider(this));
+        g1.addView(meRow("🖼️", "换 Logo", "只改这里的头像（默认校徽）", v -> pickLogo()));
+        g1.addView(Ui.divider(this));
+        g1.addView(meRow("🔄", "同步课表", syncText(), v -> WebLogin.portal(this, "admin", null, REQ_JW)));
+        page.addView(g1);
+
+        page.addView(sectionLabel("学业"));
+        LinearLayout g2 = Ui.card(this);
+        g2.addView(meRow("📊", "学业统计", "学期进度 · 周课时 · 考试周", v -> Sheets.stats(this, data)));
+        g2.addView(Ui.divider(this));
+        g2.addView(meRow("🎓", "成绩与绩点", data.scores().length() == 0 ? "手动录入或从教务导入"
+                : (data.scores().length() + " 门"), v -> Sheets.grades(this, data, () -> buildTab(4))));
+        page.addView(g2);
+
+        page.addView(sectionLabel("其它"));
+        LinearLayout g3 = Ui.card(this);
+        g3.addView(meRow("🔋", "后台运行权限", "允许后台常驻，提醒才准时", v -> askBattery()));
+        g3.addView(Ui.divider(this));
+        g3.addView(meRow("📁", "存储权限", "日志与报告写到 Yxin助手 文件夹", v -> askStorage()));
+        g3.addView(Ui.divider(this));
+        g3.addView(meRow("🐞", "向开发者报告问题", "生成加密报告，发给开发者排查", v -> makeReport()));
+        g3.addView(Ui.divider(this));
+        g3.addView(meRow("ℹ️", "关于商贸助手", "v" + versionName(), v -> about()));
+        page.addView(g3);
+
+        TextView foot = Ui.text(this, 11.5f, Ui.sub(this), false);
+        foot.setText("商贸助手 v" + versionName() + "\n数据只存这台设备");
+        foot.setGravity(Gravity.CENTER);
+        foot.setPadding(0, Ui.dp(this, 20), 0, 0);
+        page.addView(foot);
+
+        return scroll(page);
+    }
+
+    private TextView sectionLabel(String text) {
+        TextView t = Ui.text(this, 12, Ui.sub(this), true);
+        t.setText(text);
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 16), 0, Ui.dp(this, 6));
+        return t;
+    }
+
+    private View meRow(String icon, String title, String sub, View.OnClickListener l) {
+        LinearLayout row = Ui.row(this);
+        TextView ic = Ui.text(this, 17, Ui.text(this), false);
+        ic.setText(icon);
+        LinearLayout mid = Ui.col(this);
+        TextView t = Ui.text(this, 15, Ui.text(this), true);
+        t.setText(title);
+        TextView s = Ui.text(this, 11.5f, Ui.sub(this), false);
+        s.setText(sub);
+        mid.addView(t);
+        mid.addView(s);
+        TextView chev = Ui.text(this, 18, Ui.sub(this), false);
+        chev.setText("›");
+        row.addView(ic, Ui.margin(Ui.lp(Ui.dp(this, 24), ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, Ui.dp(this, 10), 0));
+        row.addView(mid, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        row.addView(chev);
+        row.setPadding(0, Ui.dp(this, 11), 0, Ui.dp(this, 11));
+        row.setOnClickListener(l);
+        return row;
+    }
+
+    private void renameDialog() {
+        final EditText e = Sheets.input(this, "写下你的名字", data.nick());
+        AlertDialog d = new AlertDialog.Builder(this)
+                .setTitle("改名字")
+                .setView(e)
+                .setPositiveButton("保存", (dd, w) -> {
+                    String n = e.getText().toString().trim();
+                    if (n.isEmpty()) return;
+                    try { data.profile().put("name", n); } catch (Throwable ignored) { }
+                    data.save(this);
+                    buildTab(4);
+                })
+                .setNegativeButton("取消", null)
+                .create();
+        d.show();
+    }
+
+    private void askBattery() {
+        try {
+            Intent i = new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS);
+            i.setData(Uri.parse("package:" + getPackageName()));
+            startActivity(i);
+        } catch (Throwable t) {
+            try {
+                startActivity(new Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private void askStorage() {
+        if (Storage.granted(this)) {
+            Toast.makeText(this, "已有存储权限", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Storage.request(this);
+    }
+
+    private void makeReport() {
+        try {
+            java.io.File f = Report.build(this, "{\"source\":\"native\"}");
+            if (f == null) { Toast.makeText(this, "报告生成失败", Toast.LENGTH_SHORT).show(); return; }
+            new AlertDialog.Builder(this)
+                    .setTitle("报告已生成")
+                    .setMessage("文件：\n" + f.getAbsolutePath() + "\n\n把文件发给开发者即可。")
+                    .setPositiveButton("知道了", null)
+                    .show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "报告生成失败：" + t, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void about() {
+        new AlertDialog.Builder(this)
+                .setTitle("关于商贸助手")
+                .setMessage("商贸助手 v" + versionName() + "\n\n发布者：商贸助手\n作者：Yxin\n\n原生版（Java + Canvas 课表）")
+                .setPositiveButton("好", null)
+                .show();
+    }
+
+    // ---------- 换 Logo ----------
+
+    private void pickLogo() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("image/*");
+        startActivityForResult(i, REQ_LOGO);
+    }
+
+    // ---------- 抓取结果 ----------
+
+    @Override
+    public void onCourseTap(Data.Course c) {
+        Sheets.course(this, data, c, () -> {
+            data.save(this);
+            buildTab(0);
+        });
+    }
+
+    @Override
+    public void onWeekSwipe(int delta) {
+        int w = Math.max(1, Math.min(data.totalWeeks(), week + delta));
+        if (w == week) return;
+        week = w;
+        refreshCourse();
+    }
+
+    @Override
+    public void onArrangeDraft(int day, int start, int end) {
+        Sheets.arrange(this, data, day, start, end, () -> {
+            data.save(this);
+            refreshCourse();
+        });
+    }
+
+    @Override
+    public void onArrangeDone() { }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent dataIn) {
+        super.onActivityResult(req, res, dataIn);
+        if (req == REQ_JW && res == RESULT_OK && dataIn != null) {
+            String json = dataIn.getStringExtra(WebLoginActivity.EXTRA_RESULT);
+            if (json != null) mergeFetched(json);
+        } else if (req == REQ_LOGO && res == RESULT_OK && dataIn != null && dataIn.getData() != null) {
+            Intent c = new Intent(this, CropActivity.class);
+            c.setData(dataIn.getData());
+            startActivityForResult(c, REQ_CROP);
+        } else if (req == REQ_CROP && res == RESULT_OK) {
+            Toast.makeText(this, "Logo 已更新", Toast.LENGTH_SHORT).show();
+            buildTab(4);
+        }
+    }
+
+    /** 把 extract.js 抓回来的 JSON 并进本地数据 */
+    private void mergeFetched(String json) {
+        try {
+            JSONObject o = new JSONObject(json);
+
+            JSONArray courses = o.optJSONArray("courses");
+            if (courses != null && courses.length() > 0) {
+                JSONArray keep = new JSONArray();
+                JSONArray old = data.coursesJson();
+                for (int i = 0; i < old.length(); i++) {
+                    JSONObject c = old.optJSONObject(i);
+                    if (c != null && c.optString("id", "").startsWith("my")) keep.put(c);
+                }
+                for (int i = 0; i < courses.length(); i++) {
+                    JSONObject c = courses.optJSONObject(i);
+                    if (c != null) keep.put(c);
+                }
+                data.root.put("courses", keep);
+                data.root.put("lastSync", System.currentTimeMillis());
+                runLog("merge courses=" + keep.length());
+            }
+
+            JSONArray dorm = o.optJSONArray("dorm");
+            if (dorm != null && dorm.length() > 0) {
+                data.root.put("dorm", dorm);
+                runLog("merge dorm=" + dorm.length());
+            }
+
+            JSONArray scores = o.optJSONArray("scores");
+            if (scores != null && scores.length() > 0) {
+                data.root.put("scores", scores);
+            }
+
+            data.save(this);
+            week = data.currentWeek();
+            buildTab(0);
+            Toast.makeText(this, "已同步", Toast.LENGTH_SHORT).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "同步结果解析失败", Toast.LENGTH_SHORT).show();
+        }
+    }
+}

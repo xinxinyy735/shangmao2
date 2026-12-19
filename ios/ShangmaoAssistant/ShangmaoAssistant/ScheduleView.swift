@@ -1,0 +1,147 @@
+import SwiftUI
+import ShangmaoCore
+
+struct ScheduleView: View {
+    @EnvironmentObject var model: AppModel
+
+    private let days = ["一", "二", "三", "四", "五", "六", "日"]
+    private let rowH: CGFloat = 62
+    private let rows = 13
+
+    private var todayCourses: [Course] {
+        let d = AppModel.todayWeekday()
+        return model.courses.filter { $0.day == d && $0.active(in: model.week) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TguPageHeader(title: "课程表", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
+                .padding(.horizontal, 16)
+
+            HStack {
+                Button { model.setWeek(model.week - 1) } label: { Image(systemName: "chevron.left") }
+                Text("第 \(model.week) 周").font(.headline).foregroundColor(.tguInk)
+                Button { model.setWeek(model.week + 1) } label: { Image(systemName: "chevron.right") }
+                Spacer()
+                Button("本周") { model.setWeek(AppModel.semesterWeek()) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 4)
+
+            statusBanner
+
+            HStack(spacing: 0) {
+                Spacer().frame(width: 44)
+                ForEach(1...7, id: \.self) { d in
+                    let isToday = d == AppModel.todayWeekday()
+                    VStack(spacing: 1) {
+                        Text(isToday ? "今" : days[d - 1])
+                            .font(.system(size: 11))
+                            .foregroundColor(isToday ? .tguRed : .tguSub)
+                        Text("\(Calendar.current.component(.day, from: AppModel.date(week: model.week, day: d)))")
+                            .font(.system(size: 13, weight: isToday ? .heavy : .semibold))
+                            .foregroundColor(isToday ? .tguRed : .tguInk)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 6)
+
+            if model.courses.isEmpty {
+                Spacer()
+                Text("还没有课表\n去「我的」→「登录并同步课表」")
+                    .multilineTextAlignment(.center)
+                    .foregroundColor(.tguSub)
+                Spacer()
+            } else {
+                ScrollView {
+                    GeometryReader { geo in
+                        let colW = (geo.size.width - 44) / 7
+                        ZStack(alignment: .topLeading) {
+                            // 网格线
+                            ForEach(0..<rows, id: \.self) { r in
+                                Divider().frame(width: geo.size.width, height: 1)
+                                    .offset(y: CGFloat(r) * rowH + rowH - 1)
+                            }
+                            ForEach(0..<rows, id: \.self) { r in
+                                Text("\(r + 1)")
+                                    .font(.system(size: 10))
+                                    .foregroundColor(.tguSub)
+                                    .frame(width: 44, height: rowH, alignment: .center)
+                                    .offset(y: CGFloat(r) * rowH)
+                            }
+                            ForEach(model.courses.filter { $0.active(in: model.week) }) { c in
+                                CourseTile(course: c)
+                                    .frame(width: colW - 4,
+                                           height: CGFloat(max(1, min(c.end, rows) - c.start + 1)) * rowH - 4)
+                                    .offset(x: 44 + CGFloat(max(0, c.day - 1)) * colW + 2,
+                                            y: CGFloat(max(0, c.start - 1)) * rowH + 2)
+                            }
+                        }
+                        .frame(height: rowH * CGFloat(rows), alignment: .topLeading)
+                    }
+                    .frame(height: rowH * CGFloat(rows))
+                    .padding(.horizontal, 16)
+                }
+            }
+        }
+        .background(Color.tguBg)
+    }
+
+    @ViewBuilder
+    private var statusBanner: some View {
+        let info = SchoolPeriods.currentAndNext(todayCourses)
+        if let live = info.live {
+            bannerText("正在上课", live.name, SchoolPeriods.timeRange(live), Color.tguBlue.opacity(0.12))
+        } else if let next = info.next {
+            bannerText("下一节", next.name, SchoolPeriods.timeRange(next), Color.tguCard2)
+        }
+    }
+
+    private func bannerText(_ tag: String, _ name: String, _ time: String, _ bg: Color) -> some View {
+        HStack {
+            Text(tag).font(.caption).bold().foregroundColor(.tguInk)
+            Text(name).font(.caption).lineLimit(1).foregroundColor(.tguInk)
+            Spacer()
+            Text(time).font(.caption2).foregroundColor(.tguSub)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(bg)
+        .cornerRadius(10)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 6)
+    }
+}
+
+struct CourseTile: View {
+    let course: Course
+
+    private static let palette: [Color] = [
+        Color(red: 0x3B / 255, green: 0x82 / 255, blue: 0xF6 / 255),
+        Color(red: 0x10 / 255, green: 0xB9 / 255, blue: 0x81 / 255),
+        Color(red: 0xF5 / 255, green: 0x9E / 255, blue: 0x0B / 255),
+        Color(red: 0xEF / 255, green: 0x44 / 255, blue: 0x44 / 255),
+        Color(red: 0x8B / 255, green: 0x5C / 255, blue: 0xF6 / 255)
+    ]
+
+    private var color: Color {
+        let sum = course.name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return CourseTile.palette[sum % CourseTile.palette.count]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(course.name).font(.system(size: 10, weight: .semibold)).lineLimit(2)
+                .foregroundColor(.tguInk)
+            if !course.room.isEmpty {
+                Text(course.room).font(.system(size: 8)).lineLimit(1).foregroundColor(.tguSub)
+            }
+        }
+        .padding(4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(color.opacity(0.16))
+        .cornerRadius(8)
+    }
+}

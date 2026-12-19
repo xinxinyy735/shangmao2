@@ -1,0 +1,384 @@
+package cn.tgu.shangmao2;
+
+import android.content.Context;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.view.MotionEvent;
+import android.view.View;
+
+import java.util.ArrayList;
+import java.util.Calendar;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * 原生课表网格：Canvas 直接画（参考有梧/泥石的 ScheduleGrid）。
+ *
+ * - 左右滑动切周（跟手回弹由界面层处理，这里只上报 delta）
+ * - 点课程块 → onCourse
+ * - 排课模式下按住拖 → 草稿块 + onArrangeDraft(day,start,end)
+ */
+final class ScheduleView extends View {
+
+    interface Listener {
+        void onCourseTap(Data.Course c);
+        void onWeekSwipe(int delta);
+        void onArrangeDraft(int day, int start, int end);
+        void onArrangeDone();
+    }
+
+    private final Data data;
+    private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint boldPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    private int week;
+    private int rows = 13;
+    private final float headerH, rowH, timeCol;
+    private final List<Data.Course> courses = new ArrayList<>();
+
+    private Listener listener;
+    private boolean arrangeMode;
+    private int draftDay, draftStart, draftEnd;
+
+    private float downX, downY;
+    private boolean draggingWeek, draggingDraft;
+    private int draftStartPeriod;
+
+    ScheduleView(Context c, Data data) {
+        super(c);
+        this.data = data;
+        headerH = Ui.dpf(c, 52);
+        rowH = Ui.dpf(c, 60);
+        timeCol = Ui.dpf(c, 34);
+        textPaint.setTypeface(Typeface.DEFAULT);
+        boldPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        setWillNotDraw(false);
+    }
+
+    void setListener(Listener l) { listener = l; }
+
+    void setWeek(int w) {
+        week = w;
+        courses.clear();
+        courses.addAll(data.coursesOfWeek(week));
+        requestLayout();
+        invalidate();
+    }
+
+    void setRows(int r) { rows = Math.max(8, r); requestLayout(); invalidate(); }
+
+    void setArrangeMode(boolean on) {
+        arrangeMode = on;
+        draftStart = 0;
+        draftEnd = 0;
+        invalidate();
+    }
+
+    boolean isArrangeMode() { return arrangeMode; }
+
+    @Override
+    protected void onMeasure(int widthSpec, int heightSpec) {
+        int w = MeasureSpec.getSize(widthSpec);
+        int h = (int) (headerH + rows * rowH) + Ui.dp(getContext(), 8);
+        setMeasuredDimension(w, h);
+    }
+
+    private float colW() { return (getWidth() - timeCol) / 7f; }
+
+    private int periodAt(float y) {
+        int p = (int) Math.floor((y - headerH) / rowH) + 1;
+        return Math.max(1, Math.min(rows, p));
+    }
+
+    private int dayAt(float x) {
+        int d = (int) Math.floor((x - timeCol) / colW()) + 1;
+        return Math.max(1, Math.min(7, d));
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        super.onDraw(canvas);
+        boolean dark = Ui.dark(getContext());
+        int sub = Ui.sub(getContext());
+        int line = Ui.line(getContext());
+        int text = Ui.text(getContext());
+
+        drawHeader(canvas, dark, sub, text);
+
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(Math.max(1, Ui.dp(getContext(), 0.7f)));
+        paint.setColor(line);
+
+        // 行线
+        for (int r = 0; r <= rows; r++) {
+            float y = headerH + r * rowH;
+            canvas.drawLine(timeCol, y, getWidth(), y, paint);
+        }
+        // 列线
+        for (int c = 0; c <= 7; c++) {
+            float x = timeCol + c * colW();
+            canvas.drawLine(x, headerH, x, headerH + rows * rowH, paint);
+        }
+
+        // 今天的列底纹
+        int today = Data.todayIndex();
+        if (week == data.currentWeek()) {
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(dark ? 0x14FFFFFF : 0x0A2F6BDD);
+            canvas.drawRect(timeCol + (today - 1) * colW(), headerH,
+                    timeCol + today * colW(), headerH + rows * rowH, paint);
+        }
+
+        // 节次时间轴
+        String[] times = periodTimes();
+        for (int r = 1; r <= rows; r++) {
+            float top = headerH + (r - 1) * rowH;
+            textPaint.setTextSize(Ui.dpf(getContext(), 12));
+            textPaint.setColor(text);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            canvas.drawText(String.valueOf(r), timeCol / 2f, top + Ui.dpf(getContext(), 16), textPaint);
+
+            String[] range = times[r - 1] == null ? null : times[r - 1].split("-");
+            if (range != null && range.length == 2) {
+                textPaint.setTypeface(Typeface.DEFAULT);
+                textPaint.setTextSize(Ui.dpf(getContext(), 8.5f));
+                textPaint.setColor(sub);
+                canvas.drawText(range[0], timeCol / 2f, top + Ui.dpf(getContext(), 30), textPaint);
+                canvas.drawText(range[1], timeCol / 2f, top + Ui.dpf(getContext(), 41), textPaint);
+            }
+        }
+
+        // 课程块
+        for (Data.Course c : courses) drawCourse(canvas, c, dark);
+
+        // 排课草稿
+        if (arrangeMode && draftStart > 0) {
+            int s = Math.min(draftStart, draftEnd), e = Math.max(draftStart, draftEnd);
+            RectF r = new RectF(timeCol + (draftDay - 1) * colW() + 3, headerH + (s - 1) * rowH + 3,
+                    timeCol + draftDay * colW() - 3, headerH + e * rowH - 3);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0x2A2F6BDD);
+            canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Ui.dpf(getContext(), 1.5f));
+            paint.setColor(Ui.BLUE);
+            canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+            textPaint.setColor(Ui.BLUE);
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setTextSize(Ui.dpf(getContext(), 11));
+            canvas.drawText("第 " + s + (e > s ? "-" + e : "") + " 节",
+                    r.centerX(), r.top + Ui.dpf(getContext(), 16), textPaint);
+        }
+    }
+
+    private void drawHeader(Canvas canvas, boolean dark, int sub, int text) {
+        Calendar monday = data.dateOf(week, 1);
+
+        // 左侧月份
+        textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        textPaint.setTextSize(Ui.dpf(getContext(), 17));
+        textPaint.setColor(text);
+        textPaint.setTextAlign(Paint.Align.LEFT);
+        canvas.drawText(String.valueOf(monday.get(Calendar.MONTH) + 1), Ui.dpf(getContext(), 2),
+                headerH - Ui.dpf(getContext(), 22), textPaint);
+        textPaint.setTypeface(Typeface.DEFAULT);
+        textPaint.setTextSize(Ui.dpf(getContext(), 8.5f));
+        textPaint.setColor(sub);
+        canvas.drawText(monday.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.ENGLISH).toUpperCase(),
+                Ui.dpf(getContext(), 2), headerH - Ui.dpf(getContext(), 11), textPaint);
+
+        String[] cn = {"一", "二", "三", "四", "五", "六", "日"};
+        int today = Data.todayIndex();
+        boolean sameWeek = week == data.currentWeek();
+
+        for (int d = 1; d <= 7; d++) {
+            float cx = timeCol + (d - 0.5f) * colW();
+            boolean isToday = sameWeek && d == today;
+
+            textPaint.setTypeface(isToday ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            textPaint.setTextSize(Ui.dpf(getContext(), 10.5f));
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            textPaint.setColor(isToday ? Ui.RED : sub);
+            canvas.drawText(isToday ? "今" : cn[d - 1], cx, headerH - Ui.dpf(getContext(), 26), textPaint);
+
+            textPaint.setTypeface(Typeface.DEFAULT_BOLD);
+            textPaint.setTextSize(Ui.dpf(getContext(), 13));
+            textPaint.setColor(isToday ? Ui.RED : text);
+            canvas.drawText(String.valueOf(data.dateOf(week, d).get(Calendar.DAY_OF_MONTH)),
+                    cx, headerH - Ui.dpf(getContext(), 10), textPaint);
+
+            if (isToday) {
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Ui.RED);
+                canvas.drawCircle(cx, headerH - Ui.dpf(getContext(), 3), Ui.dpf(getContext(), 1.8f), paint);
+            }
+        }
+    }
+
+    private void drawCourse(Canvas canvas, Data.Course c, boolean dark) {
+        int[] colors = Ui.paletteFor(c.name);
+        RectF r = new RectF(timeCol + (c.day - 1) * colW() + 2.5f,
+                headerH + (c.start - 1) * rowH + 2.5f,
+                timeCol + c.day * colW() - 2.5f,
+                headerH + c.end * rowH - 2.5f);
+
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(colors[0]);
+        canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+
+        float pad = Ui.dpf(getContext(), 5);
+        float maxW = r.width() - pad * 2;
+        float x = r.left + pad;
+        float y = r.top + Ui.dpf(getContext(), 12);
+
+        boldPaint.setTextSize(Ui.dpf(getContext(), 11.5f));
+        boldPaint.setColor(colors[1]);
+        boldPaint.setTypeface(Typeface.DEFAULT_BOLD);
+        boldPaint.setTextAlign(Paint.Align.LEFT);
+
+        List<String> lines = wrap(c.name, boldPaint, maxW, 4);
+        float lineH = Ui.dpf(getContext(), 13.5f);
+        for (String ln : lines) {
+            canvas.drawText(ln, x, y, boldPaint);
+            y += lineH;
+        }
+
+        // 底部教师 / 教室
+        StringBuilder sb = new StringBuilder();
+        if (c.teacher != null && !c.teacher.isEmpty()) sb.append(c.teacher);
+        if (c.room != null && !c.room.isEmpty()) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(shortRoom(c.room));
+        }
+        if (sb.length() > 0) {
+            textPaint.setTypeface(Typeface.DEFAULT);
+            textPaint.setTextSize(Ui.dpf(getContext(), 9));
+            textPaint.setColor(colors[1]);
+            textPaint.setAlpha(190);
+            textPaint.setTextAlign(Paint.Align.LEFT);
+            float base = r.bottom - Ui.dpf(getContext(), 5);
+            String[] subLines = sb.toString().split("\n");
+            for (int i = subLines.length - 1; i >= 0; i--) {
+                canvas.drawText(ellipsize(subLines[i], textPaint, maxW), x, base, textPaint);
+                base -= Ui.dpf(getContext(), 11);
+            }
+            textPaint.setAlpha(255);
+        }
+    }
+
+    static String shortRoom(String room) {
+        if (room == null) return "";
+        return room.length() > 8 ? room.substring(0, 8) : room;
+    }
+
+    private static List<String> wrap(String s, Paint p, float maxW, int maxLines) {
+        List<String> out = new ArrayList<>();
+        if (s == null) return out;
+        StringBuilder cur = new StringBuilder();
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            if (p.measureText(cur.toString() + ch) > maxW) {
+                out.add(cur.toString());
+                cur.setLength(0);
+                if (out.size() == maxLines - 1) {
+                    // 最后一行：剩下的截断加省略号
+                    String rest = s.substring(i);
+                    out.add(ellipsize(rest, p, maxW));
+                    return out;
+                }
+            }
+            cur.append(ch);
+        }
+        if (cur.length() > 0) out.add(cur.toString());
+        return out;
+    }
+
+    private static String ellipsize(String s, Paint p, float maxW) {
+        if (p.measureText(s) <= maxW) return s;
+        String dots = "…";
+        for (int i = s.length(); i > 0; i--) {
+            String t = s.substring(0, i);
+            if (p.measureText(t + dots) <= maxW) return t + dots;
+        }
+        return dots;
+    }
+
+    private String[] periodTimes() {
+        // 13 节固定作息（学校教务的通行时间）
+        return new String[]{
+                "07:50-08:30", "08:40-09:20", "09:35-10:15", "10:30-11:10", "11:20-12:00",
+                "13:45-14:25", "14:35-15:15", "15:35-16:15", "16:15-16:55", "18:30-19:10",
+                "19:10-19:50", "20:00-20:40", "20:40-21:20"
+        };
+    }
+
+    // ---------- 触摸 ----------
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downY = e.getY();
+                draggingWeek = false;
+                draggingDraft = false;
+                if (arrangeMode && downY > headerH) {
+                    draftDay = dayAt(downX);
+                    draftStartPeriod = periodAt(downY);
+                    draftStart = draftStartPeriod;
+                    draftEnd = draftStartPeriod;
+                    draggingDraft = true;
+                    invalidate();
+                }
+                return true;
+
+            case MotionEvent.ACTION_MOVE:
+                if (draggingDraft) {
+                    draftDay = dayAt(e.getX());
+                    draftEnd = periodAt(e.getY());
+                    invalidate();
+                    return true;
+                }
+                if (Math.abs(e.getX() - downX) > Ui.dp(getContext(), 24)) draggingWeek = true;
+                return true;
+
+            case MotionEvent.ACTION_UP:
+                if (draggingDraft) {
+                    draggingDraft = false;
+                    if (listener != null) listener.onArrangeDraft(draftDay,
+                            Math.min(draftStart, draftEnd), Math.max(draftStart, draftEnd));
+                    invalidate();
+                    return true;
+                }
+                float dx = e.getX() - downX;
+                if (draggingWeek && Math.abs(dx) > Ui.dp(getContext(), 48)) {
+                    if (listener != null) listener.onWeekSwipe(dx < 0 ? 1 : -1);
+                    draggingWeek = false;
+                    return true;
+                }
+                // 点按：看落点是不是课程块
+                if (downY > headerH) {
+                    int day = dayAt(downX);
+                    int per = periodAt(downY);
+                    Data.Course hit = null;
+                    for (Data.Course c : courses) {
+                        if (c.day == day && per >= c.start && per <= c.end) { hit = c; break; }
+                    }
+                    if (hit != null && listener != null) listener.onCourseTap(hit);
+                }
+                return true;
+
+            case MotionEvent.ACTION_CANCEL:
+                draggingWeek = false;
+                draggingDraft = false;
+                invalidate();
+                return true;
+        }
+        return super.onTouchEvent(e);
+    }
+}
