@@ -1,17 +1,22 @@
 package cn.tgu.shangmao2;
 
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 /**
- * 底部液态玻璃导航条：一条半透明圆角胶囊，5 个「图标 + 文字」，
- * 选中项蓝色，指示块跟着滑动。全部 Canvas 绘制（对齐参考仓库的底部栏）。
+ * 底部液态玻璃 dock：半透明圆角胶囊 + 5 个「图标 + 文字」，
+ * 选中项有一块玻璃指示胶囊，切换时用动画滑过去（带一点回弹的缓动）。
+ * 全部 Canvas 绘制。
  */
 final class GlassNav extends View {
 
@@ -24,10 +29,13 @@ final class GlassNav extends View {
     private final Paint textPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path path = new Path();
     private final RectF rect = new RectF();
+    private final RectF ind = new RectF();
 
     private int selected = 0;
-    private float indX, indW;
-    private boolean animate = true;
+    private float animX = -1f;
+    private float animW = 0f;
+    private ValueAnimator anim;
+
     private Listener listener;
 
     private final float barH, iconSize;
@@ -41,14 +49,16 @@ final class GlassNav extends View {
         stroke.setStrokeCap(Paint.Cap.ROUND);
         stroke.setStrokeJoin(Paint.Join.ROUND);
         textPaint.setTypeface(Typeface.DEFAULT);
+        setLayerType(LAYER_TYPE_SOFTWARE, null);
     }
 
     void setListener(Listener l) { listener = l; }
 
     void setSelected(int i) {
-        if (i == selected) return;
+        if (i < 0 || i >= LABELS.length) return;
+        if (i == selected) { invalidate(); return; }
         selected = i;
-        invalidate();
+        animateIndicator(true);
     }
 
     @Override
@@ -56,7 +66,62 @@ final class GlassNav extends View {
         setMeasuredDimension(MeasureSpec.getSize(wSpec), (int) barH + Ui.dp(getContext(), 16));
     }
 
-    private float itemW() { return (getWidth() - 2 * Ui.dpf(getContext(), 10)) / (float) LABELS.length; }
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        if (w > 0 && animX < 0) {
+            animX = cxOf(selected);
+            animW = indWidth();
+        }
+    }
+
+    private float itemW() {
+        int w = getWidth();
+        if (w <= 0) return 0;
+        return (w - 2 * Ui.dpf(getContext(), 10)) / (float) LABELS.length;
+    }
+
+    private float cxOf(int i) {
+        return Ui.dpf(getContext(), 10) + itemW() * (i + 0.5f);
+    }
+
+    private float indWidth() {
+        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTextSize(Ui.dpf(getContext(), 12.5f));
+        return iconSize + Ui.dpf(getContext(), 5) + p.measureText(LABELS[selected]) + Ui.dpf(getContext(), 18);
+    }
+
+    private void animateIndicator(boolean animate) {
+        if (itemW() <= 0) {
+            post(new Runnable() {
+                public void run() { animateIndicator(false); }
+            });
+            return;
+        }
+        float tx = cxOf(selected), tw = indWidth();
+        if (!animate || animX < 0) {
+            animX = tx; animW = tw;
+            invalidate();
+            return;
+        }
+        if (anim != null) anim.cancel();
+        final float sx = animX, sw = animW;
+        anim = ValueAnimator.ofFloat(0f, 1f);
+        anim.setDuration(300);
+        anim.setInterpolator(new DecelerateInterpolator(1.6f));
+        anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            public void onAnimationUpdate(ValueAnimator a) {
+                float t = a.getAnimatedFraction();
+                // 轻微的 ease-out 回弹：t→ 1 - (1-t)^3
+                float e = 1f - (float) Math.pow(1f - t, 3);
+                animX = sx + (tx - sx) * e;
+                animW = sw + (tw - sw) * e;
+                invalidate();
+            }
+        });
+        anim.start();
+    }
 
     @Override
     protected void onDraw(Canvas canvas) {
@@ -66,17 +131,29 @@ final class GlassNav extends View {
         float top = Ui.dpf(getContext(), 6);
         rect.set(pad, top, getWidth() - pad, getHeight() - Ui.dpf(getContext(), 6));
 
-        // 玻璃底
+        float radius = Ui.dpf(getContext(), 26);
+        // 玻璃底：上亮下暗的渐变 + 细描边
         paint.setStyle(Paint.Style.FILL);
-        paint.setColor(dark ? 0xCC22222A : 0xF2FFFFFF);
-        canvas.drawRoundRect(rect, Ui.dpf(getContext(), 26), Ui.dpf(getContext(), 26), paint);
-        stroke.setColor(dark ? 0x22FFFFFF : 0x14000000);
-        canvas.drawRoundRect(rect, Ui.dpf(getContext(), 26), Ui.dpf(getContext(), 26), stroke);
+        paint.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
+                dark ? 0xE624242C : 0xF7FFFFFF, dark ? 0xB0181820 : 0xE6F4F6FA, Shader.TileMode.CLAMP));
+        canvas.drawRoundRect(rect, radius, radius, paint);
+        paint.setShader(null);
+        stroke.setColor(dark ? 0x26FFFFFF : 0x12000000);
+        canvas.drawRoundRect(rect, radius, radius, stroke);
 
-        // 每一项都按「图标 + 文字」整体居中，避免最后一个被裁掉
         float gap = Ui.dpf(getContext(), 5);
         float textSize = Ui.dpf(getContext(), 12.5f);
         float cy = rect.centerY();
+
+        // 选中指示胶囊（带滑动动画）
+        if (animX > 0 && animW > 0) {
+            paint.setColor(dark ? 0x30FFFFFF : 0x142F6BDD);
+            ind.set(animX - animW / 2f, top + Ui.dpf(getContext(), 4),
+                    animX + animW / 2f, rect.bottom - Ui.dpf(getContext(), 4));
+            canvas.drawRoundRect(ind, Ui.dpf(getContext(), 18), Ui.dpf(getContext(), 18), paint);
+            stroke.setColor(dark ? 0x22FFFFFF : 0x0F2F6BDD);
+            canvas.drawRoundRect(ind, Ui.dpf(getContext(), 18), Ui.dpf(getContext(), 18), stroke);
+        }
 
         for (int i = 0; i < LABELS.length; i++) {
             boolean on = i == selected;
@@ -90,14 +167,6 @@ final class GlassNav extends View {
             float tw = textPaint.measureText(LABELS[i]);
             float total = iconSize + gap + tw;
             float x0 = cx - total / 2f;
-
-            if (on) {
-                paint.setColor(dark ? 0x26FFFFFF : 0x0F2F6BDD);
-                float iw = total + Ui.dpf(getContext(), 18);
-                RectF ind = new RectF(cx - iw / 2f, top + Ui.dpf(getContext(), 4),
-                        cx + iw / 2f, rect.bottom - Ui.dpf(getContext(), 4));
-                canvas.drawRoundRect(ind, Ui.dpf(getContext(), 16), Ui.dpf(getContext(), 16), paint);
-            }
 
             drawIcon(canvas, i, x0 + iconSize / 2f, cy, color);
             canvas.drawText(LABELS[i], x0 + iconSize + gap,
@@ -155,12 +224,13 @@ final class GlassNav extends View {
     @Override
     public boolean onTouchEvent(MotionEvent e) {
         if (e.getActionMasked() == MotionEvent.ACTION_UP) {
-            float pad = Ui.dpf(getContext(), 10);
-            int idx = (int) Math.floor((e.getX() - pad) / itemW());
-            if (idx >= 0 && idx < LABELS.length) {
-                selected = idx;
-                invalidate();
-                if (listener != null) listener.onSelect(idx);
+            float w = itemW();
+            if (w > 0) {
+                int idx = (int) Math.floor((e.getX() - Ui.dpf(getContext(), 10)) / w);
+                if (idx >= 0 && idx < LABELS.length) {
+                    setSelected(idx);
+                    if (listener != null) listener.onSelect(idx);
+                }
             }
         }
         return true;

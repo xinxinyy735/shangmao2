@@ -162,7 +162,7 @@ final class ScheduleView extends View {
                     timeCol + draftDay * colW() - 3, headerH + e * rowH - 3);
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(0x2A2F6BDD);
-            canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+            canvas.drawRoundRect(r, Ui.dpf(getContext(), 12), Ui.dpf(getContext(), 12), paint);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Ui.dpf(getContext(), 1.5f));
             paint.setColor(Ui.BLUE);
@@ -231,7 +231,7 @@ final class ScheduleView extends View {
         paint.setColor(colors[0]);
         canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
 
-        float pad = Ui.dpf(getContext(), 5);
+        float pad = Ui.dpf(getContext(), 6);
         float maxW = r.width() - pad * 2;
         float x = r.left + pad;
 
@@ -239,13 +239,13 @@ final class ScheduleView extends View {
         boolean showSub = spanRows >= 2;                 // 单节格子太矮，不画教师/教室，避免挤成一团
         float subH = showSub ? Ui.dpf(getContext(), 21) : 0;
 
-        float nameSize = Ui.dpf(getContext(), spanRows == 1 ? 10.2f : 11.5f);
+        float nameSize = Ui.dpf(getContext(), spanRows == 1 ? 10.6f : 12f);
         boldPaint.setTextSize(nameSize);
         boldPaint.setColor(colors[1]);
         boldPaint.setTypeface(Typeface.DEFAULT_BOLD);
         boldPaint.setTextAlign(Paint.Align.LEFT);
 
-        float lineH = nameSize + Ui.dpf(getContext(), 2.4f);
+        float lineH = nameSize + Ui.dpf(getContext(), 2.8f);
         float avail = r.height() - Ui.dpf(getContext(), 8) - subH;
         int maxLines = Math.max(1, Math.min(4, (int) (avail / lineH)));
         List<String> lines = wrap(c.name, boldPaint, maxW, maxLines);
@@ -265,9 +265,9 @@ final class ScheduleView extends View {
             }
             if (sb.length() > 0) {
                 textPaint.setTypeface(Typeface.DEFAULT);
-                textPaint.setTextSize(Ui.dpf(getContext(), 9));
+                textPaint.setTextSize(Ui.dpf(getContext(), 9.4f));
                 textPaint.setColor(colors[1]);
-                textPaint.setAlpha(190);
+                textPaint.setAlpha(205);
                 textPaint.setTextAlign(Paint.Align.LEFT);
                 float base = r.bottom - Ui.dpf(getContext(), 5);
                 String[] subLines = sb.toString().split("\n");
