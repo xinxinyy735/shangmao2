@@ -6,7 +6,6 @@ struct StudyView: View {
     @State private var status = ""
     @State private var courses: [CxCourse] = []
     @State private var busy = false
-    @State private var showWeb = false
 
     var body: some View {
         ScrollView {
@@ -16,9 +15,6 @@ struct StudyView: View {
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 10) {
-                        Button("打开学习通网页") { showWeb = true }
-                            .foregroundColor(.tguBlue)
-
                         TextField("手机号 / 账号", text: $user)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
@@ -62,9 +58,6 @@ struct StudyView: View {
             .padding(.bottom, 20)
         }
         .background(Color.tguBg)
-        .sheet(isPresented: $showWeb) {
-            WebSheet(title: "学习通", urlString: "https://v8.chaoxing.com/")
-        }
     }
 
     private func doLogin() async {
