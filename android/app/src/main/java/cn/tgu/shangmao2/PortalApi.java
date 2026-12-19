@@ -333,6 +333,75 @@ final class PortalApi {
         return out;
     }
 
+
+    // ---------- 一卡通（校园e卡 / onecard） ----------
+
+    static final String ONE = "/http/webvpn84ef69015eaa70f26c6848fef65ad0483e6a97292b9be52f7900d322e9bbe7c5";
+    private String oneToken = "";
+
+    private String oneMap(String u) {
+        try {
+            URL x = new URL(u);
+            String q = x.getQuery() == null ? "" : "?" + x.getQuery();
+            if ("authserver.jsbc.edu.cn".equals(x.getHost())) return CLIENT + CAS + x.getPath() + q;
+            if ("onecard.jsbc.edu.cn".equals(x.getHost())) return CLIENT + ONE + x.getPath() + q;
+            return u;
+        } catch (Throwable t) { return u; }
+    }
+
+    String oneLogin() throws Exception {
+        String url = CLIENT + ONE + "/berserker-auth/cas/login/wisedu";
+        String ticket = "";
+        for (int i = 0; i < 20; i++) {
+            Resp r = raq(url, "GET", null, null);
+            store(r);
+            String loc = r.headers.get("location");
+            if (loc == null || !redir(r.status)) break;
+            String next = oneMap(absUrl(url, loc));
+            int ti = next.indexOf("ticket=");
+            if (ti >= 0) {
+                int end = next.indexOf('&', ti);
+                ticket = end > 0 ? next.substring(ti + 7, end) : next.substring(ti + 7);
+            }
+            url = next;
+        }
+        String body = "username=" + ticket + "&password=" + ticket
+                + "&grant_type=password&scope=all&loginFrom=h5&logintype=sso&device_token=h5&synAccessSource=h5";
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded");
+        h.put("Authorization", "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0");
+        h.put("synAccessSource", "h5");
+        Resp tr = raq(CLIENT + ONE + "/berserker-auth/oauth/token?enlink-vpn", "POST", h, body);
+        JSONObject j = new JSONObject(tr.text == null ? "{}" : tr.text);
+        oneToken = j.optString("access_token", "");
+        Log.i("PortalApi", "onecard ticket=" + ticket.length() + " token=" + oneToken.length());
+        return oneToken;
+    }
+
+    JSONObject oneGet(String path) throws Exception {
+        if (oneToken.isEmpty()) oneLogin();
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("synjones-auth", "bearer " + oneToken);
+        h.put("synAccessSource", "h5");
+        h.put("X-Requested-With", "XMLHttpRequest");
+        Resp r = raq(CLIENT + ONE + path, "GET", h, null);
+        try { return new JSONObject(r.text == null ? "{}" : r.text); } catch (Throwable t) { return new JSONObject(); }
+    }
+
+    /** 一卡通：最近消费 + 当月收支 */
+    JSONObject onecardSummary(String monthFrom, String monthTo) throws Exception {
+        JSONObject out = new JSONObject();
+        JSONObject t = oneGet("/berserker-search/search/personal/turnover?size=8&current=1&synAccessSource=h5&enlink-vpn");
+        JSONObject d = t.optJSONObject("data");
+        JSONArray recs = d != null ? d.optJSONArray("records") : null;
+        out.put("records", recs == null ? new JSONArray() : recs);
+        JSONObject c = oneGet("/berserker-search/statistics/turnover/count?timeFrom=" + monthFrom
+                + "&timeTo=" + monthTo + "&synAccessSource=h5&enlink-vpn");
+        JSONObject cd = c.optJSONObject("data");
+        if (cd != null) { out.put("income", cd.optDouble("income", 0)); out.put("expenses", cd.optDouble("expenses", 0)); }
+        Log.i("PortalApi", "onecard records=" + (recs == null ? 0 : recs.length()));
+        return out;
+    }
     // ---------- 学工系统（xgxt）：宿舍卫生 ----------
 
     static final String XG = "/http/webvpn18c9366900fb94dc98ad5699dfc67f7769020123467be77462482dcb1f5ca4bb";

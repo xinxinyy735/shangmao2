@@ -12,6 +12,7 @@ final class PortalApi {
     private let portalPath = "/https/webvpn867ff80c6a833af6ffd471764b0d4b7872725ffd1d963947cbdf8b64505b2832"
     private let jxsPath = "/https/webvpn9adfeeb952e8d7c3a6ee625ba0dd528b6a598f17a6f60bec01d57a751c95dbdf"
     private let xgPath = "/http/webvpn18c9366900fb94dc98ad5699dfc67f7769020123467be77462482dcb1f5ca4bb"
+    private let onePath = "/http/webvpn84ef69015eaa70f26c6848fef65ad0483e6a97292b9be52f7900d322e9bbe7c5"
     private let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private var jar: [String: String] = [:]
@@ -76,6 +77,7 @@ final class PortalApi {
         else if host == "jwglqz.jsbc.edu.cn" { prefix = jxsPath }
         else if host == "ehall.jsbc.edu.cn" { prefix = portalPath }
         else if host == "xgxt.jsbc.edu.cn" { prefix = xgPath }
+        else if host == "onecard.jsbc.edu.cn" { prefix = onePath }
         if prefix.isEmpty { return u }
         let q = url.query.map { "?" + $0 } ?? ""
         return client + prefix + url.path + q
@@ -195,6 +197,62 @@ final class PortalApi {
         guard let d = r.text.data(using: .utf8),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
         return j
+    }
+
+    // MARK: - 一卡通（校园e卡 / onecard）
+
+    private var oneToken = ""
+
+    func oneLogin() {
+        var url = client + onePath + "/berserker-auth/cas/login/wisedu"
+        var ticket = ""
+        for _ in 0..<20 {
+            let r = follow(url)
+            guard let loc = r.headers["location"] ?? r.headers["Location"],
+                  [301, 302, 303, 307, 308].contains(r.status) else { break }
+            let base = URL(string: url)
+            let next = URL(string: loc, relativeTo: base)?.absoluteString ?? loc
+            let mapped = rewrite(next)
+            if let rng = mapped.range(of: "ticket=") {
+                let rest = mapped[rng.upperBound...]
+                ticket = String(rest.split(separator: "&").first ?? "")
+            }
+            url = mapped
+        }
+        let body = "username=" + ticket + "&password=" + ticket
+            + "&grant_type=password&scope=all&loginFrom=h5&logintype=sso&device_token=h5&synAccessSource=h5"
+        let h = ["Content-Type": "application/x-www-form-urlencoded",
+                 "Authorization": "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0",
+                 "synAccessSource": "h5"]
+        let tr = raq(client + onePath + "/berserker-auth/oauth/token?enlink-vpn", method: "POST", headers: h, body: body)
+        if let d = tr.text.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+            oneToken = j["access_token"] as? String ?? ""
+        }
+    }
+
+    func oneGet(_ path: String) -> [String: Any] {
+        if oneToken.isEmpty { oneLogin() }
+        let h = ["synjones-auth": "bearer " + oneToken,
+                 "synAccessSource": "h5",
+                 "X-Requested-With": "XMLHttpRequest"]
+        let r = raq(client + onePath + path, method: "GET", headers: h, body: nil)
+        guard let d = r.text.data(using: .utf8),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return j
+    }
+
+    /// 一卡通：最近消费 + 当月收支
+    func onecardSummary(from: String, to: String) -> [String: Any] {
+        var out: [String: Any] = [:]
+        let t = oneGet("/berserker-search/search/personal/turnover?size=8&current=1&synAccessSource=h5&enlink-vpn")
+        let d = t["data"] as? [String: Any] ?? [:]
+        out["records"] = d["records"] as? [[String: Any]] ?? []
+        let c = oneGet("/berserker-search/statistics/turnover/count?timeFrom=" + from + "&timeTo=" + to + "&synAccessSource=h5&enlink-vpn")
+        if let cd = c["data"] as? [String: Any] {
+            out["income"] = cd["income"] as? Double ?? 0
+            out["expenses"] = cd["expenses"] as? Double ?? 0
+        }
+        return out
     }
 
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修

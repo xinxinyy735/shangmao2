@@ -7,6 +7,8 @@ struct LifeView: View {
     @State private var showWeb = false
     @State private var dormText = ""
     @State private var showDormAlert = false
+    @State private var cardText = ""
+    @State private var showCardAlert = false
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -21,10 +23,8 @@ struct LifeView: View {
                         TguRow(icon: "🧹", title: "宿舍卫生", sub: "接口获取")
                             .onTapGesture { fetchDorm() }
                         TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "扫码洗衣下一版接入")
-                        TguRow(icon: "💳", title: "一卡通", sub: "余额与消费（门户直达）")
-                            .onTapGesture {
-                                open("一卡通", "http://onecard.jsbc.edu.cn:28992/berserker-auth/cas/login/wisedu")
-                            }
+                        TguRow(icon: "💳", title: "一卡通", sub: "余额与消费（接口）")
+                            .onTapGesture { fetchOnecard() }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -52,6 +52,9 @@ struct LifeView: View {
         .alert("宿舍卫生", isPresented: $showDormAlert) {
             Button("好", role: .cancel) { }
         } message: { Text(dormText) }
+        .alert("一卡通", isPresented: $showCardAlert) {
+            Button("好", role: .cancel) { }
+        } message: { Text(cardText) }
     }
 
     private func shipButton(_ title: String, action: @escaping () -> Void) -> some View {
@@ -93,6 +96,48 @@ struct LifeView: View {
                 DispatchQueue.main.async {
                     dormText = "接口失败：\(error.localizedDescription)"
                     showDormAlert = true
+                }
+            }
+        }
+    }
+
+    private func fetchOnecard() {
+        let creds = Creds()
+        let u = creds.user(realm: .portal)
+        let p = creds.pass(realm: .portal)
+        if u.isEmpty || p.isEmpty {
+            cardText = "先在「我的」登录教务账号"
+            showCardAlert = true
+            return
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                _ = try PortalApi.shared.login(user: u, pass: p)
+                let sum = PortalApi.shared.onecardSummary(from: "2026-12-01", to: "2026-12-31")
+                let recs = sum["records"] as? [[String: Any]] ?? []
+                let income = sum["income"] as? Double ?? 0
+                let expenses = sum["expenses"] as? Double ?? 0
+                var lines: [String] = []
+                lines.append("当月收入 \(String(format: "%.2f", income / 100)) 元 · 支出 \(String(format: "%.2f", expenses / 100)) 元")
+                if let r0 = recs.first {
+                    let bal = r0["cardBalance"] as? Double ?? 0
+                    lines.append("最近余额 \(String(format: "%.2f", bal / 100)) 元")
+                }
+                for r in recs.prefix(6) {
+                    let date = r["jndatetimeStr"] as? String ?? ""
+                    let type = r["turnoverType"] as? String ?? ""
+                    let amt = (r["tranamt"] as? Double ?? 0) / 100
+                    let note = r["resume"] as? String ?? ""
+                    lines.append("\(date) \(type) \(String(format: "%.2f", amt)) 元 | \(note)")
+                }
+                DispatchQueue.main.async {
+                    cardText = lines.joined(separator: "\n")
+                    showCardAlert = true
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    cardText = "接口失败：\(error.localizedDescription)"
+                    showCardAlert = true
                 }
             }
         }

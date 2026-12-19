@@ -682,8 +682,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         page.addView(lifeTile("🎧", "四级倒计时", "2026 年 12 月 · 还剩 " + daysToCet() + " 天",
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
-        page.addView(lifeTile("💳", "一卡通", "余额与消费记录（门户）",
-                v -> WebLogin.portal(this, "admin", "https://portal.casb.jsbc.edu.cn:5443/", REQ_JW)));
+        page.addView(lifeTile("💳", "一卡通", "余额与消费记录（接口）",
+                v -> apiOnecard()));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
         sec.setText("取快递");
@@ -974,6 +974,60 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             }
         }).start();
     }
+
+    /** 纯接口取一卡通（校园e卡），不走 WebView */
+    private void apiOnecard() {
+        final String u = Creds.user(this, Creds.PORTAL);
+        final String p = Creds.pass(this, Creds.PORTAL);
+        if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            return;
+        }
+        Toast.makeText(this, "正在通过接口获取一卡通…", Toast.LENGTH_SHORT).show();
+        new Thread(new Runnable() {
+            public void run() {
+                try {
+                    PortalApi.get().login(u, p);
+                    final JSONObject sum = PortalApi.get().onecardSummary("2026-12-01", "2026-12-31");
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            JSONArray recs = sum.optJSONArray("records");
+                            StringBuilder sb = new StringBuilder();
+                            sb.append("当月收入 ").append(fmt(sum.optDouble("income", 0) / 100.0)).append(" 元 · 支出 ")
+                              .append(fmt(sum.optDouble("expenses", 0) / 100.0)).append(" 元\n\n");
+                            double bal = 0;
+                            if (recs != null && recs.length() > 0) {
+                                JSONObject r0 = recs.optJSONObject(0);
+                                if (r0 != null) bal = r0.optDouble("cardBalance", 0) / 100.0;
+                                sb.append("最近余额 ").append(fmt(bal)).append(" 元\n");
+                                for (int i = 0; i < Math.min(recs.length(), 6); i++) {
+                                    JSONObject r = recs.optJSONObject(i);
+                                    if (r == null) continue;
+                                    sb.append("· ").append(r.optString("jndatetimeStr", ""))
+                                      .append(" ").append(r.optString("turnoverType", ""))
+                                      .append(" ").append(fmt(r.optDouble("tranamt", 0) / 100.0)).append(" 元")
+                                      .append(" | ").append(r.optString("resume", "")).append("\n");
+                                }
+                            }
+                            new AlertDialog.Builder(NativeMain.this)
+                                    .setTitle("一卡通")
+                                    .setMessage(sb.toString())
+                                    .setPositiveButton("好", null)
+                                    .show();
+                        }
+                    });
+                } catch (final Throwable t) {
+                    runOnUiThread(new Runnable() {
+                        public void run() {
+                            Toast.makeText(NativeMain.this, "一卡通接口失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+                        }
+                    });
+                }
+            }
+        }).start();
+    }
+
+    private static String fmt(double v) { return String.format(java.util.Locale.CHINA, "%.2f", v); }
 
     /** 纯接口取宿舍卫生（xgxt sswsapp），不走 WebView */
     private void apiDorm() {
