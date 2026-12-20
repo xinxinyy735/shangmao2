@@ -813,6 +813,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 v -> apiOnecard()));
         page.addView(lifeTile("🧹", "宿舍卫生", "接口获取 · 最近检查记录", v -> apiDorm()));
         page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
+        page.addView(lifeTile("🧺", "洗衣（胖乖）", "查洗衣机状态 · 输入机器码/扫码链接", v -> pgDialog()));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
         sec.setText("取快递");
@@ -932,6 +933,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         g3.addView(meRow("📁", "存储权限", "日志与报告写到 Yxin助手 文件夹", v -> askStorage()));
         g3.addView(Ui.divider(this));
         g3.addView(meRow("🐞", "向开发者报告问题", "生成加密报告，发给开发者排查", v -> makeReport()));
+        g3.addView(Ui.divider(this));
+        g3.addView(meRow("⬆️", "检查更新", "当前 v" + versionName(), v -> checkUpdate()));
         g3.addView(Ui.divider(this));
         g3.addView(meRow("ℹ️", "关于商贸助手", "v" + versionName(), v -> about()));
         page.addView(g3);
@@ -1055,6 +1058,120 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                     .show();
         } catch (Throwable t) {
             Toast.makeText(this, "报告生成失败：" + t, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ---------- 检查更新 ----------
+
+    private void checkUpdate() {
+        Toast.makeText(this, "正在检查更新…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            String tag = "", url = "", name = "";
+            try {
+                java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(
+                        "https://api.github.com/repos/xinxinyy735/shangmao2/releases/latest").openConnection();
+                c.setRequestProperty("User-Agent", "shangmao2");
+                c.setRequestProperty("Accept", "application/vnd.github+json");
+                c.setConnectTimeout(10000);
+                c.setReadTimeout(15000);
+                java.io.InputStream in = c.getInputStream();
+                java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) bo.write(buf, 0, n);
+                in.close();
+                JSONObject o = new JSONObject(new String(bo.toByteArray(), "UTF-8"));
+                tag = o.optString("tag_name", "");
+                url = o.optString("html_url", "");
+                name = o.optString("name", "");
+            } catch (Throwable ignored) { }
+            final String ft = tag, fu = url, fn = name;
+            runOnUiThread(() -> {
+                if (ft.isEmpty()) {
+                    new AlertDialog.Builder(this).setTitle("检查更新").setMessage("没连上 GitHub，稍后再试")
+                            .setPositiveButton("好", null).show();
+                    return;
+                }
+                String msg = "当前版本：v" + versionName() + "\n最新版本：" + ft + (fn.isEmpty() ? "" : "\n" + fn);
+                new AlertDialog.Builder(this).setTitle("检查更新").setMessage(msg)
+                        .setPositiveButton("去下载", (d, w) -> {
+                            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fu))); } catch (Throwable ignored) { }
+                        })
+                        .setNegativeButton("关闭", null).show();
+            });
+        }).start();
+    }
+
+    // ---------- 洗衣（胖乖） ----------
+
+    private void pgDialog() {
+        EditText e = Sheets.input(this, "机器码 / 扫码链接（NQT=…）", "");
+        e.setSingleLine(true);
+        final AlertDialog[] holder = new AlertDialog[1];
+        Button query = Sheets.primary(this, "查这台机器", 0xFFFFFFFF, v -> {
+            String raw = e.getText().toString().trim();
+            if (raw.isEmpty()) { Toast.makeText(this, "先填机器码", Toast.LENGTH_SHORT).show(); return; }
+            Toast.makeText(this, "正在查胖乖…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                final JSONObject r = PgWash.query(raw);
+                runOnUiThread(() -> {
+                    if (holder[0] != null) holder[0].dismiss();
+                    pgResult(r);
+                });
+            }).start();
+        });
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
+        box.addView(e);
+        box.addView(query, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setView(box)
+                .setNegativeButton("关闭", null).create();
+        holder[0] = d;
+        d.show();
+    }
+
+    private void pgResult(JSONObject r) {
+        StringBuilder sb = new StringBuilder();
+        if (!r.optBoolean("ok", false)) {
+            sb.append(r.optString("msg", "查询失败"));
+        } else {
+            String st = pgStatusText(r.optString("status", ""));
+            sb.append("设备：").append(r.optString("name", "")).append("\n");
+            String org = r.optString("orgName", "");
+            if (!org.isEmpty()) sb.append("位置：").append(org).append("\n");
+            sb.append("状态：").append(st);
+            int remain = r.optInt("remain", 0);
+            if (remain > 0) sb.append("（还剩 ").append(remain).append(" 分钟）");
+            sb.append("\n");
+            JSONArray skus = r.optJSONArray("skus");
+            if (skus != null && skus.length() > 0) {
+                sb.append("\n可选套餐：\n");
+                for (int i = 0; i < skus.length() && i < 6; i++) {
+                    JSONObject sk = skus.optJSONObject(i);
+                    if (sk == null) continue;
+                    String price = sk.optString("discountPrice", "");
+                    if (price.isEmpty()) price = sk.optString("price", "");
+                    sb.append("· ").append(sk.optString("name", "套餐")).append("  ¥").append(price);
+                    String f = sk.optString("feature", "");
+                    if (!f.isEmpty()) sb.append("（").append(f).append("）");
+                    sb.append("\n");
+                }
+            }
+        }
+        new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setMessage(sb.toString().trim())
+                .setPositiveButton("好", null).show();
+    }
+
+    private static String pgStatusText(String k) {
+        switch (k) {
+            case "idle": return "空闲";
+            case "running": return "使用中";
+            case "reserved": return "已预约";
+            case "offline": return "离线";
+            case "fault": return "故障";
+            case "disabled": return "停用";
+            default: return "未知";
         }
     }
 
@@ -1249,6 +1366,18 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             box.setPadding(pad, pad, pad, pad);
             box.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
             box.addView(iv, new LinearLayout.LayoutParams(size, size));
+            // 条形码（Code128），一卡通读卡器扫的就是这个
+            int bw = Ui.dp(this, 280), bh = Ui.dp(this, 72);
+            com.google.zxing.common.BitMatrix bm1 = new com.google.zxing.oned.Code128Writer()
+                    .encode(code, com.google.zxing.BarcodeFormat.CODE_128, bw, bh, hints);
+            android.graphics.Bitmap bar = android.graphics.Bitmap.createBitmap(bm1.getWidth(), bm1.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < bm1.getHeight(); y++) {
+                for (int x = 0; x < bm1.getWidth(); x++) bar.setPixel(x, y, bm1.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+            }
+            android.widget.ImageView ivBar = new android.widget.ImageView(this);
+            ivBar.setImageBitmap(bar);
+            ivBar.setAdjustViewBounds(true);
+            box.addView(ivBar, Ui.margin(new LinearLayout.LayoutParams(bw, bh), 0, Ui.dp(this, 12), 0, 0));
             TextView tv = Ui.text(this, 13, Ui.sub(this), false);
             tv.setText(code);
             tv.setPadding(0, Ui.dp(this, 10), 0, 0);

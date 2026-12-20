@@ -8,6 +8,8 @@ struct MeView: View {
     @State private var pass = ""
     @State private var tip = ""
     @State private var showSettings = false
+    @State private var showUpdate = false
+    @State private var updateText = ""
 
     var body: some View {
         ScrollView {
@@ -79,6 +81,8 @@ struct MeView: View {
                             }
                         TguRow(icon: "🧹", title: "清空课表", sub: "只清本机已保存的课表")
                             .onTapGesture { model.clearCourses() }
+                        TguRow(icon: "⬆️", title: "检查更新", sub: "从 GitHub 拉最新版本")
+                            .onTapGesture { checkUpdate() }
                         if !tip.isEmpty {
                             Text(tip).font(.system(size: 12)).foregroundColor(.tguSub).padding(.bottom, 8)
                         }
@@ -116,5 +120,25 @@ struct MeView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(model)
         }
+        .alert("检查更新", isPresented: $showUpdate) {
+            Button("好", role: .cancel) { }
+        } message: { Text(updateText) }
+    }
+
+    private func checkUpdate() {
+        guard let url = URL(string: "https://api.github.com/repos/xinxinyy735/shangmao2/releases/latest") else { return }
+        var req = URLRequest(url: url)
+        req.setValue("shangmao2", forHTTPHeaderField: "User-Agent")
+        updateText = "正在检查更新…"
+        showUpdate = true
+        URLSession.shared.dataTask(with: req) { data, _, _ in
+            var text = "没连上 GitHub，稍后再试"
+            if let d = data, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                let tag = o["tag_name"] as? String ?? ""
+                let name = o["name"] as? String ?? ""
+                if !tag.isEmpty { text = "最新版本：\(tag)\n\(name)" }
+            }
+            DispatchQueue.main.async { updateText = text }
+        }.resume()
     }
 }

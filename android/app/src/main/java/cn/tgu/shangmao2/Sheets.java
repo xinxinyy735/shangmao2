@@ -70,8 +70,9 @@ final class Sheets {
         head.addView(close);
         sheet.addView(head);
 
-        ScrollView sc = new ScrollView(c);
+        MaxScroll sc = new MaxScroll(c);
         sc.setVerticalScrollBarEnabled(false);
+        sc.maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.58f);
         sc.addView(body);
         sheet.addView(sc, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(c, 10), 0, 0));
@@ -91,6 +92,12 @@ final class Sheets {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(c, 14), 0, 0));
         }
 
+        final int baseBottom = Ui.dp(c, 8);
+        root.setPadding(0, 0, 0, baseBottom);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            v.setPadding(0, 0, 0, baseBottom + insets.getSystemWindowInsetBottom());
+            return insets;
+        });
         root.addView(sheet, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         dlg.setContentView(root);
@@ -106,7 +113,24 @@ final class Sheets {
             w.setAttributes(lp);
         }
         dlg.show();
+        sheet.setTranslationY(Ui.dp(c, 48));
+        sheet.setAlpha(0.85f);
+        sheet.animate().translationY(0f).alpha(1f).setDuration(230)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         return dlg;
+    }
+
+    /** 限制最大高度的 ScrollView，避免二级页长内容把底部按钮顶出屏幕 */
+    static final class MaxScroll extends ScrollView {
+        int maxH = Integer.MAX_VALUE;
+        MaxScroll(Context c) { super(c); }
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            if (maxH > 0 && maxH < Integer.MAX_VALUE) {
+                hSpec = MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST);
+            }
+            super.onMeasure(wSpec, hSpec);
+        }
     }
 
     // ---------- 小部件 ----------

@@ -13,6 +13,9 @@ struct LifeView: View {
     @State private var qrImage: UIImage?
     @State private var qrCode = ""
     @State private var showQr = false
+    @State private var pgCode = ""
+    @State private var pgText = ""
+    @State private var showPg = false
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -26,7 +29,8 @@ struct LifeView: View {
                     VStack(alignment: .leading, spacing: 0) {
                         TguRow(icon: "🧹", title: "宿舍卫生", sub: "接口获取")
                             .onTapGesture { fetchDorm() }
-                        TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "扫码洗衣下一版接入")
+                        TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "输机器码查设备状态")
+                            .onTapGesture { showPg = true }
                         TguRow(icon: "💳", title: "一卡通", sub: "余额与消费（接口）")
                             .onTapGesture { fetchOnecard() }
                     }
@@ -67,12 +71,74 @@ struct LifeView: View {
                     Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
                         .frame(width: 280, height: 280)
                 }
+                if let bar = LifeView.barcodeImage(from: qrCode) {
+                    Image(uiImage: bar).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 280, height: 72)
+                }
                 Text(qrCode).font(.system(size: 13)).foregroundColor(.tguSub)
                 Button("关闭") { showQr = false }
                     .padding(.top, 6)
             }
             .padding(24)
         }
+        .sheet(isPresented: $showPg) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("洗衣（胖乖）").font(.system(size: 18, weight: .bold))
+                TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                Button("查这台机器") {
+                    let raw = pgCode
+                    pgText = "查询中…"
+                    DispatchQueue.global().async {
+                        let r = PgWash.query(raw)
+                        let t = LifeView.formatPg(r)
+                        DispatchQueue.main.async { pgText = t }
+                    }
+                }
+                .foregroundColor(.tguBlue)
+                ScrollView {
+                    Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("关闭") { showPg = false }
+            }
+            .padding(24)
+        }
+    }
+
+    private static func barcodeImage(from code: String) -> UIImage? {
+        guard let f = CIFilter(name: "CICode128BarcodeGenerator") else { return nil }
+        f.setValue(code.data(using: .utf8), forKey: "inputMessage")
+        f.setValue(6.0, forKey: "inputQuietSpace")
+        guard let out = f.outputImage else { return nil }
+        let img = out.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
+        if let cg = CIContext().createCGImage(img, from: img.extent) { return UIImage(cgImage: cg) }
+        return nil
+    }
+
+    private static func formatPg(_ r: [String: Any]) -> String {
+        if !(r["ok"] as? Bool ?? false) { return r["msg"] as? String ?? "查询失败" }
+        var lines: [String] = []
+        lines.append("设备：\(r["name"] as? String ?? "")")
+        let org = r["orgName"] as? String ?? ""
+        if !org.isEmpty { lines.append("位置：\(org)") }
+        let st = PgWash.statusText(r["status"] as? String ?? "")
+        let remain = r["remain"] as? Int ?? 0
+        lines.append("状态：\(st)" + (remain > 0 ? "（还剩 \(remain) 分钟）" : ""))
+        let skus = r["skus"] as? [[String: Any]] ?? []
+        if !skus.isEmpty {
+            lines.append("")
+            lines.append("可选套餐：")
+            for s in skus.prefix(6) {
+                let price = (s["discountPrice"] as? String) ?? (s["price"] as? String) ?? ""
+                let name = s["name"] as? String ?? "套餐"
+                let f = s["feature"] as? String ?? ""
+                lines.append("· \(name)  ¥\(price)" + (f.isEmpty ? "" : "（\(f)）"))
+            }
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func shipButton(_ title: String, action: @escaping () -> Void) -> some View {
