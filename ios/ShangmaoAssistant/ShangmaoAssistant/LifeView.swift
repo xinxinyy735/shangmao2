@@ -16,6 +16,8 @@ struct LifeView: View {
     @State private var pgCode = ""
     @State private var pgText = ""
     @State private var showPg = false
+    @State private var showScanner = false
+    @State private var pgFavs: [String] = []
     @State private var showShower = false
     @State private var showerToken = ""
     @State private var showerText = ""
@@ -64,6 +66,9 @@ struct LifeView: View {
             .padding(.bottom, 20)
         }
         .background(Color.tguBg)
+        .onAppear {
+            pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
+        }
         .sheet(isPresented: $showWeb) {
             WebSheet(title: webTitle, urlString: webURL)
         }
@@ -94,19 +99,35 @@ struct LifeView: View {
         .sheet(isPresented: $showPg) {
             VStack(alignment: .leading, spacing: 12) {
                 Text("洗衣（胖乖）").font(.system(size: 18, weight: .bold))
-                TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                Button("查这台机器") {
-                    let raw = pgCode
-                    pgText = "查询中…"
-                    DispatchQueue.global().async {
-                        let r = PgWash.query(raw)
-                        let t = LifeView.formatPg(r)
-                        DispatchQueue.main.async { pgText = t }
+                if !pgFavs.isEmpty {
+                    Text("常用机器").font(.system(size: 12, weight: .bold)).foregroundColor(.tguSub)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(pgFavs, id: \.self) { f in
+                                Button(f.components(separatedBy: "|").first ?? f) {
+                                    pgCode = f.components(separatedBy: "|").last ?? f
+                                    queryPg(pgCode)
+                                }
+                                .font(.system(size: 12))
+                                .foregroundColor(.tguBlue)
+                            }
+                        }
                     }
                 }
+                HStack(spacing: 8) {
+                    TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Button("扫码") { showScanner = true }
+                        .font(.system(size: 13))
+                        .foregroundColor(.tguBlue)
+                }
+                HStack(spacing: 14) {
+                    Button("查这台机器") { queryPg(pgCode) }
+                    Button("刷新状态") { queryPg(pgCode) }
+                }
+                .font(.system(size: 13))
                 .foregroundColor(.tguBlue)
                 ScrollView {
                     Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
@@ -115,6 +136,13 @@ struct LifeView: View {
                 Button("关闭") { showPg = false }
             }
             .padding(24)
+            .sheet(isPresented: $showScanner) {
+                QRScannerView { code in
+                    showScanner = false
+                    pgCode = code
+                    queryPg(code)
+                }
+            }
         }
         .sheet(isPresented: $showShower) {
             VStack(alignment: .leading, spacing: 12) {
@@ -211,6 +239,34 @@ struct LifeView: View {
         let img = out.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
         if let cg = CIContext().createCGImage(img, from: img.extent) { return UIImage(cgImage: cg) }
         return nil
+    }
+
+    private func queryPg(_ raw: String) {
+        let c = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if c.isEmpty { pgText = "先填机器码或扫码"; return }
+        pgText = "查询中…"
+        DispatchQueue.global().async {
+            let r = PgWash.query(c)
+            let t = LifeView.formatPg(r)
+            if r["ok"] as? Bool ?? false {
+                let nm = r["name"] as? String ?? ""
+                DispatchQueue.main.async {
+                    LifeView.savePgFav(code: c, name: nm)
+                    pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
+                    pgText = t
+                }
+            } else {
+                DispatchQueue.main.async { pgText = t }
+            }
+        }
+    }
+
+    private static func savePgFav(code: String, name: String) {
+        var list = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
+        list.removeAll { ($0.components(separatedBy: "|").last ?? "") == code }
+        list.append((name.isEmpty ? code : name) + "|" + code)
+        if list.count > 8 { list = Array(list.suffix(8)) }
+        UserDefaults.standard.set(list, forKey: "pg.favs")
     }
 
     private static func formatPg(_ r: [String: Any]) -> String {

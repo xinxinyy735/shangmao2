@@ -36,6 +36,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private static final int REQ_LOGIN = 1002;
     private static final int REQ_LOGO = 1003;
     private static final int REQ_CROP = 1004;
+    private static final int REQ_PG_SCAN = 1005;
 
     private Data data;
     private int week;
@@ -44,6 +45,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private ScheduleView schedule;
     private TextView arrangeTip;
     private boolean arrangeMode;
+    private String pgLastCode = "";
 
     @Override
     protected void onCreate(Bundle b) {
@@ -1268,30 +1270,110 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     // ---------- 洗衣（胖乖） ----------
 
     private void pgDialog() {
-        EditText e = Sheets.input(this, "机器码 / 扫码链接（NQT=…）", "");
-        e.setSingleLine(true);
-        final AlertDialog[] holder = new AlertDialog[1];
-        Button query = Sheets.primary(this, "查这台机器", 0xFFFFFFFF, v -> {
-            String raw = e.getText().toString().trim();
-            if (raw.isEmpty()) { Toast.makeText(this, "先填机器码", Toast.LENGTH_SHORT).show(); return; }
-            Toast.makeText(this, "正在查胖乖…", Toast.LENGTH_SHORT).show();
-            new Thread(() -> {
-                final JSONObject r = PgWash.query(raw);
-                runOnUiThread(() -> {
-                    if (holder[0] != null) holder[0].dismiss();
-                    pgResult(r);
-                });
-            }).start();
-        });
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
+
+        // 常用机器（最近 4 台，点一下直接查）
+        JSONArray favs = pgFavs();
+        if (favs.length() > 0) {
+            TextView lbl = Ui.text(this, 12, Ui.sub(this), true);
+            lbl.setText("常用机器");
+            box.addView(lbl);
+            LinearLayout favRow = Ui.row(this);
+            int shown = 0;
+            for (int k = favs.length() - 1; k >= 0 && shown < 4; k--) {
+                final JSONObject f = favs.optJSONObject(k);
+                if (f == null) continue;
+                final String fcode = f.optString("code", "");
+                String fname = f.optString("name", fcode);
+                TextView chip = Sheets.chip(this, fname, Ui.BLUE);
+                chip.setOnClickListener(v -> queryPg(fcode));
+                if (shown > 0) {
+                    favRow.addView(chip, Ui.margin(new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                            Ui.dp(this, 8), 0, 0, 0));
+                } else {
+                    favRow.addView(chip);
+                }
+                shown++;
+            }
+            box.addView(favRow, Ui.margin(new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 6), 0, 0));
+        }
+
+        final EditText e = Sheets.input(this, "机器码 / 扫码链接（NQT=…）", pgLastCode);
+        e.setSingleLine(true);
         box.addView(e);
-        box.addView(query, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+
+        LinearLayout btns = Ui.row(this);
+        Button query = Sheets.primary(this, "查这台机器", 0xFFFFFFFF,
+                v -> queryPg(e.getText().toString().trim()));
+        Button scan = Sheets.primary(this, "扫码", Ui.text(this), v -> {
+            try {
+                startActivityForResult(new Intent(this, QrScanActivity.class), REQ_PG_SCAN);
+            } catch (Throwable t) {
+                Toast.makeText(this, "扫码页打不开：" + t, Toast.LENGTH_SHORT).show();
+            }
+        });
+        btns.addView(query, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        btns.addView(scan, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
+                Ui.dp(this, 9), 0, 0, 0));
+        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+
         AlertDialog d = new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setView(box)
                 .setNegativeButton("关闭", null).create();
-        holder[0] = d;
         d.show();
+    }
+
+    private AlertDialog[] pgHolder;
+
+    private void queryPg(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            Toast.makeText(this, "先填机器码或扫码", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        pgLastCode = raw.trim();
+        Toast.makeText(this, "正在查胖乖…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final JSONObject r = PgWash.query(pgLastCode);
+            runOnUiThread(() -> {
+                if (pgHolder != null && pgHolder[0] != null) {
+                    try { pgHolder[0].dismiss(); } catch (Throwable ignored) { }
+                }
+                pgResult(r);
+            });
+        }).start();
+    }
+
+    private JSONArray pgFavs() {
+        try {
+            String s = getSharedPreferences("tgu_pg_fav", MODE_PRIVATE).getString("list", "[]");
+            return new JSONArray(s);
+        } catch (Throwable t) {
+            return new JSONArray();
+        }
+    }
+
+    private void pgFavAdd(String code, String name) {
+        if (code == null) return;
+        String c = code.trim();
+        if (c.isEmpty()) return;
+        try {
+            JSONArray old = pgFavs();
+            JSONArray out = new JSONArray();
+            for (int i = 0; i < old.length(); i++) {
+                JSONObject o = old.optJSONObject(i);
+                if (o != null && c.equals(o.optString("code", ""))) continue;
+                if (o != null) out.put(o);
+            }
+            JSONObject n = new JSONObject();
+            n.put("code", c);
+            n.put("name", name == null || name.isEmpty() ? c : name);
+            out.put(n);
+            while (out.length() > 8) out.remove(0);
+            getSharedPreferences("tgu_pg_fav", MODE_PRIVATE).edit().putString("list", out.toString()).apply();
+        } catch (Throwable ignored) { }
     }
 
     private void pgResult(JSONObject r) {
@@ -1322,8 +1404,10 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 }
             }
         }
+        if (r.optBoolean("ok", false)) pgFavAdd(pgLastCode, r.optString("name", ""));
         new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setMessage(sb.toString().trim())
-                .setPositiveButton("好", null).show();
+                .setPositiveButton("刷新状态", (d, w) -> queryPg(pgLastCode))
+                .setNegativeButton("好", null).show();
     }
 
     private static String pgStatusText(String k) {
@@ -1656,6 +1740,11 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         } else if (req == REQ_CROP && res == RESULT_OK) {
             Toast.makeText(this, "Logo 已更新", Toast.LENGTH_SHORT).show();
             buildTab(4);
+        } else if (req == REQ_PG_SCAN && res == RESULT_OK && dataIn != null) {
+            String txt = dataIn.getStringExtra(QrScanActivity.EXTRA_RESULT);
+            if (txt != null && !txt.trim().isEmpty()) {
+                queryPg(txt.trim());
+            }
         }
     }
 
