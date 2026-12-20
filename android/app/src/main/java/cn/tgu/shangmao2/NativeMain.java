@@ -1123,6 +1123,12 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         btns.addView(b3, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
         btns.addView(b4, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
         box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+        LinearLayout btns2 = Ui.row(this);
+        TextView b5 = Sheets.chip(this, "企业微信授权码", Ui.BLUE);
+        TextView b6 = Sheets.chip(this, "刷新 Token", Ui.BLUE);
+        btns2.addView(b5);
+        btns2.addView(b6, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        box.addView(btns2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
         box.addView(out);
 
         final TextView result = out;
@@ -1131,8 +1137,41 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         b2.setOnClickListener(v -> runNct(tokenField, result, "用水码", () -> NctApi.applyWaterCode(this)));
         b3.setOnClickListener(v -> runNct(tokenField, result, "今日记录", () -> NctApi.todayRecord(this)));
         b4.setOnClickListener(v -> runNct(tokenField, result, "我的预约", () -> NctApi.bathRecords(this)));
+        b5.setOnClickListener(v -> showNctAuthQr());
+        b6.setOnClickListener(v -> runNct(tokenField, result, "刷新 Token", () -> NctApi.refreshToken(this)));
 
         Sheets.bottom(this, "宿舍淋浴（nct）", box, null, null);
+    }
+
+    /** 企业微信授权二维码：扫码后在微信/企业微信内置浏览器完成 hostFlag=weCom 的 OAuth */
+    private void showNctAuthQr() {
+        try {
+            String url = "https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/";
+            int size = Ui.dp(this, 260);
+            java.util.EnumMap<com.google.zxing.EncodeHintType, Object> hints = new java.util.EnumMap<>(com.google.zxing.EncodeHintType.class);
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            com.google.zxing.common.BitMatrix bm = new com.google.zxing.qrcode.QRCodeWriter()
+                    .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints);
+            android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(bm.getWidth(), bm.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
+            for (int y = 0; y < bm.getHeight(); y++) {
+                for (int x = 0; x < bm.getWidth(); x++) bmp.setPixel(x, y, bm.get(x, y) ? 0xFF000000 : 0xFFFFFFFF);
+            }
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(bmp);
+            iv.setAdjustViewBounds(true);
+            LinearLayout box = Ui.col(this);
+            box.setPadding(Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 18), Ui.dp(this, 8));
+            box.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.addView(iv, new LinearLayout.LayoutParams(size, size));
+            TextView tip = Ui.text(this, 12.5f, Ui.sub(this), false);
+            tip.setText("用企业微信/微信扫码，完成 hostFlag=weCom 的 OAuth 后，从抓包或 cookie 里复制 jwt 值填到 Token 输入框；之后点「刷新 Token」可续期");
+            tip.setPadding(0, Ui.dp(this, 10), 0, 0);
+            box.addView(tip);
+            new AlertDialog.Builder(this).setTitle("企业微信授权").setView(box)
+                    .setPositiveButton("关闭", null).show();
+        } catch (Throwable t) {
+            Toast.makeText(this, "二维码生成失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
+        }
     }
 
     private interface NctCall { JSONObject call() throws Exception; }

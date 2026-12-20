@@ -19,6 +19,7 @@ struct LifeView: View {
     @State private var showShower = false
     @State private var showerToken = ""
     @State private var showerText = ""
+    @State private var showAuthQr = false
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -129,11 +130,30 @@ struct LifeView: View {
                 }
                 .font(.system(size: 13))
                 .foregroundColor(.tguBlue)
+                HStack(spacing: 10) {
+                    Button("企业微信授权码") { showAuthQr = true }
+                    Button("刷新 Token") { runShower("刷新 Token") { NctApi.refreshToken() } }
+                }
+                .font(.system(size: 13))
+                .foregroundColor(.tguBlue)
                 ScrollView {
                     Text(showerText).font(.system(size: 12)).foregroundColor(.tguInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 Button("关闭") { showShower = false }
+            }
+            .padding(24)
+        }
+        .sheet(isPresented: $showAuthQr) {
+            VStack(spacing: 12) {
+                Text("企业微信授权").font(.system(size: 18, weight: .bold))
+                if let img = LifeView.qrImage(from: "https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/") {
+                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
+                        .frame(width: 250, height: 250)
+                }
+                Text("用企业微信/微信扫码完成授权，之后从抓包或 cookie 里复制 jwt 值填入 Token 输入框；点「刷新 Token」可续期")
+                    .font(.system(size: 12)).foregroundColor(.tguSub).multilineTextAlignment(.center)
+                Button("关闭") { showAuthQr = false }
             }
             .padding(24)
         }

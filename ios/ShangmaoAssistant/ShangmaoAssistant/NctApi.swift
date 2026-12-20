@@ -149,4 +149,11 @@ enum NctApi {
     static func cancelBook(_ bookId: String) -> [String: Any] {
         call("POST", "/api/v1/app/base-bath-room/cancelBook", ["bookId": bookId])
     }
+    static func refreshToken() -> [String: Any] {
+        let r = call("GET", "/api/v1/refresh_token", ["token": token])
+        var nt = r["token"] as? String ?? ""
+        if nt.isEmpty, let d = r["data"] as? [String: Any] { nt = d["token"] as? String ?? "" }
+        if !nt.isEmpty { token = nt }
+        return r
+    }
 }

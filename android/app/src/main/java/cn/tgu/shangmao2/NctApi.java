@@ -206,7 +206,16 @@ final class NctApi {
             }
             c.disconnect();
             try {
-                return new JSONObject(text);
+                JSONObject res = new JSONObject(text);
+                if (res.optInt("code", -1) == 200) {
+                    String nt = res.optString("token", "");
+                    if (nt.isEmpty()) {
+                        JSONObject d = res.optJSONObject("data");
+                        if (d != null) nt = d.optString("token", "");
+                    }
+                    if (!nt.isEmpty()) setToken(ctx, nt);
+                }
+                return res;
             } catch (Throwable t) {
                 out.put("code", -1);
                 out.put("msg", "HTTP " + code + "：" + (text.length() > 120 ? text.substring(0, 120) : text));
@@ -276,5 +285,11 @@ final class NctApi {
 
     static JSONObject userData(Context c) {
         return call(c, "/api/v1/app/base-user/getUserData", "GET", null);
+    }
+
+    static JSONObject refreshToken(Context c) {
+        JSONObject p = new JSONObject();
+        try { p.put("token", token(c)); } catch (Throwable ignored) { }
+        return call(c, "/api/v1/refresh_token", "GET", p);
     }
 }
