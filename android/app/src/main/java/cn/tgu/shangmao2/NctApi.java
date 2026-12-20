@@ -49,7 +49,28 @@ final class NctApi {
         if (c != null) {
             c.getApplicationContext().getSharedPreferences("tgu_nct", Context.MODE_PRIVATE)
                     .edit().putString("token", token).apply();
+            scheduleRefresh(c);
         }
+    }
+
+    private static final int NRQ = 42001;
+
+    /** 每 20 分钟自动续期一次（wakeup 闹钟 → NctRefreshReceiver → refresh_token） */
+    static void scheduleRefresh(Context c) {
+        try {
+            if (c == null) return;
+            ensure(c);
+            android.app.AlarmManager am = (android.app.AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
+            if (am == null) return;
+            android.content.Intent it = new android.content.Intent(c, NctRefreshReceiver.class);
+            int flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT;
+            if (android.os.Build.VERSION.SDK_INT >= 23) flags |= android.app.PendingIntent.FLAG_IMMUTABLE;
+            android.app.PendingIntent pi = android.app.PendingIntent.getBroadcast(c, NRQ, it, flags);
+            if (token.isEmpty()) { am.cancel(pi); return; }
+            long at = System.currentTimeMillis() + 20 * 60 * 1000L;
+            if (android.os.Build.VERSION.SDK_INT >= 23) am.setAndAllowWhileIdle(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+            else am.set(android.app.AlarmManager.RTC_WAKEUP, at, pi);
+        } catch (Throwable ignored) { }
     }
 
     // ---------- 签名 ----------

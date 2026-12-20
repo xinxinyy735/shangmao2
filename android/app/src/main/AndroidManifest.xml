@@ -67,5 +67,6 @@
         </receiver>
 
         <receiver android:name=".AlarmReceiver" android:exported="false" />
+        <receiver android:name=".NctRefreshReceiver" android:exported="false" />
     </application>
 </manifest>

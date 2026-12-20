@@ -149,6 +149,23 @@ enum NctApi {
     static func cancelBook(_ bookId: String) -> [String: Any] {
         call("POST", "/api/v1/app/base-bath-room/cancelBook", ["bookId": bookId])
     }
+    private static var nctTimer: Timer?
+
+    /// App 启动/回前台时调一次，并在前台每 20 分钟续期一次
+    static func refreshIfNeeded() {
+        guard !token.isEmpty else { return }
+        DispatchQueue.global(qos: .utility).async {
+            _ = refreshToken()
+            DispatchQueue.main.async {
+                nctTimer?.invalidate()
+                nctTimer = Timer.scheduledTimer(withTimeInterval: 20 * 60, repeats: true) { _ in
+                    guard !token.isEmpty else { return }
+                    DispatchQueue.global(qos: .utility).async { _ = refreshToken() }
+                }
+            }
+        }
+    }
+
     static func refreshToken() -> [String: Any] {
         let r = call("GET", "/api/v1/refresh_token", ["token": token])
         var nt = r["token"] as? String ?? ""
