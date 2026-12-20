@@ -1126,8 +1126,10 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         LinearLayout btns2 = Ui.row(this);
         TextView b5 = Sheets.chip(this, "企业微信授权码", Ui.BLUE);
         TextView b6 = Sheets.chip(this, "刷新 Token", Ui.BLUE);
+        TextView b7 = Sheets.chip(this, "怎么拿 Token", Ui.BLUE);
         btns2.addView(b5);
         btns2.addView(b6, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        btns2.addView(b7, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
         box.addView(btns2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
         box.addView(out);
 
@@ -1139,8 +1141,19 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         b4.setOnClickListener(v -> runNct(tokenField, result, "我的预约", () -> NctApi.bathRecords(this)));
         b5.setOnClickListener(v -> showNctAuthQr());
         b6.setOnClickListener(v -> runNct(tokenField, result, "刷新 Token", () -> NctApi.refreshToken(this)));
+        b7.setOnClickListener(v -> showNctTokenHelp());
 
         Sheets.bottom(this, "宿舍淋浴（nct）", box, null, null);
+    }
+
+    private void showNctTokenHelp() {
+        new AlertDialog.Builder(this).setTitle("怎么拿 Token")
+                .setMessage("1. 用企业微信/微信扫码进入「校园生活服务」页面（授权后已登录）\n\n"
+                        + "2. 在手机上打开抓包工具（Reqable / HttpCanary），或电脑 mitmproxy + 手机 Wi-Fi 代理\n\n"
+                        + "3. 抓到任意一条 /api/v1/app/ 请求，复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头），或 Set-Cookie 里 jwt=... 的值\n\n"
+                        + "4. 粘到上面的 Token 输入框，点「刷新 Token」即可，之后 App 会自动续期\n\n"
+                        + "提示：直接粘整串「jwt=…; path=/」也可以，App 会自动截出 JWT")
+                .setPositiveButton("知道了", null).show();
     }
 
     /** 企业微信授权二维码：扫码后在微信/企业微信内置浏览器完成 hostFlag=weCom 的 OAuth */

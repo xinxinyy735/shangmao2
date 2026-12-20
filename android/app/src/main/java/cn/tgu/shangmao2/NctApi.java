@@ -43,9 +43,29 @@ final class NctApi {
         return token;
     }
 
+    /** 允许粘贴整串 "jwt=…; path=/"、"Authorization: Bearer …" 或裸 JWT */
+    static String normalizeToken(String raw) {
+        if (raw == null) return "";
+        String s = raw.trim();
+        int b = s.indexOf("Bearer ");
+        if (b >= 0) s = s.substring(b + 7).trim();
+        int j = s.indexOf("jwt=");
+        if (j >= 0) {
+            String t = s.substring(j + 4);
+            int semi = t.indexOf(';');
+            if (semi >= 0) t = t.substring(0, semi);
+            s = t.trim();
+        }
+        int k = s.indexOf("eyJ");
+        if (k > 0) s = s.substring(k);
+        int sp = s.indexOf(' ');
+        if (sp > 0) s = s.substring(0, sp);
+        return s.trim();
+    }
+
     static void setToken(Context c, String t) {
         ensure(c);
-        token = t == null ? "" : t.trim();
+        token = normalizeToken(t);
         if (c != null) {
             c.getApplicationContext().getSharedPreferences("tgu_nct", Context.MODE_PRIVATE)
                     .edit().putString("token", token).apply();

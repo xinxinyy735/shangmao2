@@ -20,6 +20,7 @@ struct LifeView: View {
     @State private var showerToken = ""
     @State private var showerText = ""
     @State private var showAuthQr = false
+    @State private var showTokenHelp = false
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -133,6 +134,7 @@ struct LifeView: View {
                 HStack(spacing: 10) {
                     Button("企业微信授权码") { showAuthQr = true }
                     Button("刷新 Token") { runShower("刷新 Token") { NctApi.refreshToken() } }
+                    Button("怎么拿 Token") { showTokenHelp = true }
                 }
                 .font(.system(size: 13))
                 .foregroundColor(.tguBlue)
@@ -143,6 +145,11 @@ struct LifeView: View {
                 Button("关闭") { showShower = false }
             }
             .padding(24)
+        }
+        .alert("怎么拿 Token", isPresented: $showTokenHelp) {
+            Button("知道了", role: .cancel) { }
+        } message: {
+            Text("1. 企业微信/微信扫码进入「校园生活服务」页面（已授权登录）\n2. 用抓包工具（Reqable/HttpCanary）或电脑 mitmproxy 抓任意 /api/v1/app/ 请求\n3. 复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头）或 Set-Cookie 的 jwt 值\n4. 粘到 Token 输入框点「刷新 Token」，之后自动续期")
         }
         .sheet(isPresented: $showAuthQr) {
             VStack(spacing: 12) {

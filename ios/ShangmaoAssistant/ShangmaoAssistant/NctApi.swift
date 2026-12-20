@@ -6,7 +6,21 @@ enum NctApi {
 
     static var token: String {
         get { UserDefaults.standard.string(forKey: "nct.token") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "nct.token") }
+        set { UserDefaults.standard.set(NctApi.normalizeToken(newValue), forKey: "nct.token") }
+    }
+
+    /// 允许粘贴整串 "jwt=…; path=/"、"Authorization: Bearer …" 或裸 JWT
+    static func normalizeToken(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let r = s.range(of: "Bearer ") { s = String(s[r.upperBound...]).trimmingCharacters(in: .whitespaces) }
+        if let r = s.range(of: "jwt=") {
+            var t = String(s[r.upperBound...])
+            if let semi = t.firstIndex(of: ";") { t = String(t[..<semi]) }
+            s = t.trimmingCharacters(in: .whitespaces)
+        }
+        if let r = s.range(of: "eyJ") { s = String(s[r.lowerBound...]) }
+        if let sp = s.firstIndex(of: " ") { s = String(s[..<sp]) }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     // ---------- SM3 ----------
