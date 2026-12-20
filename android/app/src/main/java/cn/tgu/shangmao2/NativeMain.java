@@ -1127,9 +1127,11 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView b5 = Sheets.chip(this, "企业微信授权码", Ui.BLUE);
         TextView b6 = Sheets.chip(this, "刷新 Token", Ui.BLUE);
         TextView b7 = Sheets.chip(this, "怎么拿 Token", Ui.BLUE);
+        TextView b8 = Sheets.chip(this, "粘贴剪贴板", Ui.BLUE);
         btns2.addView(b5);
         btns2.addView(b6, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
         btns2.addView(b7, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        btns2.addView(b8, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
         box.addView(btns2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
         box.addView(out);
 
@@ -1142,6 +1144,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         b5.setOnClickListener(v -> showNctAuthQr());
         b6.setOnClickListener(v -> runNct(tokenField, result, "刷新 Token", () -> NctApi.refreshToken(this)));
         b7.setOnClickListener(v -> showNctTokenHelp());
+        b8.setOnClickListener(v -> pasteNctTokenFromClipboard(tokenField, result));
 
         Sheets.bottom(this, "宿舍淋浴（nct）", box, null, null);
     }
@@ -1152,8 +1155,27 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                         + "2. 在手机上打开抓包工具（Reqable / HttpCanary），或电脑 mitmproxy + 手机 Wi-Fi 代理\n\n"
                         + "3. 抓到任意一条 /api/v1/app/ 请求，复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头），或 Set-Cookie 里 jwt=... 的值\n\n"
                         + "4. 粘到上面的 Token 输入框，点「刷新 Token」即可，之后 App 会自动续期\n\n"
+                        + "安卓免工具：企业微信里打开 http://debugx5.qq.com 勾「WebView 调试」，电脑 Chrome 开 chrome://inspect/#devices，inspect 到 nct 页面后在 Console 输入 document.cookie 取 jwt=\n\n"
                         + "提示：直接粘整串「jwt=…; path=/」也可以，App 会自动截出 JWT")
                 .setPositiveButton("知道了", null).show();
+    }
+
+    private void pasteNctTokenFromClipboard(EditText tokenField, TextView out) {
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            if (cm == null || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) {
+                out.setText("剪贴板是空的");
+                return;
+            }
+            String raw = String.valueOf(cm.getPrimaryClip().getItemAt(0).getText());
+            String tok = NctApi.normalizeToken(raw);
+            if (tok.isEmpty()) { out.setText("剪贴板里没有 JWT（eyJ 开头）"); return; }
+            tokenField.setText(tok);
+            NctApi.setToken(this, tok);
+            out.setText("已从剪贴板写入 Token（长度 " + tok.length() + "）");
+        } catch (Throwable t) {
+            out.setText("读剪贴板失败：" + t);
+        }
     }
 
     /** 企业微信授权二维码：扫码后在微信/企业微信内置浏览器完成 hostFlag=weCom 的 OAuth */

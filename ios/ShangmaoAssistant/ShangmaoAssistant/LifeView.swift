@@ -135,6 +135,7 @@ struct LifeView: View {
                     Button("企业微信授权码") { showAuthQr = true }
                     Button("刷新 Token") { runShower("刷新 Token") { NctApi.refreshToken() } }
                     Button("怎么拿 Token") { showTokenHelp = true }
+                    Button("粘贴剪贴板") { pasteTokenFromClipboard() }
                 }
                 .font(.system(size: 13))
                 .foregroundColor(.tguBlue)
@@ -149,7 +150,7 @@ struct LifeView: View {
         .alert("怎么拿 Token", isPresented: $showTokenHelp) {
             Button("知道了", role: .cancel) { }
         } message: {
-            Text("1. 企业微信/微信扫码进入「校园生活服务」页面（已授权登录）\n2. 用抓包工具（Reqable/HttpCanary）或电脑 mitmproxy 抓任意 /api/v1/app/ 请求\n3. 复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头）或 Set-Cookie 的 jwt 值\n4. 粘到 Token 输入框点「刷新 Token」，之后自动续期")
+            Text("1. 企业微信/微信扫码进入「校园生活服务」页面（已授权登录）\n2. 用抓包工具（Reqable/Stream/Thor）或电脑 mitmproxy 抓任意 /api/v1/app/ 请求\n3. 复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头）或 Set-Cookie 的 jwt 值\n4. 粘到 Token 输入框点「刷新 Token」，之后自动续期\n\n安卓免工具：企业微信打开 http://debugx5.qq.com 勾「WebView 调试」，电脑 Chrome 开 chrome://inspect/#devices，inspect 到 nct 页面 Console 输入 document.cookie")
         }
         .sheet(isPresented: $showAuthQr) {
             VStack(spacing: 12) {
@@ -164,6 +165,18 @@ struct LifeView: View {
             }
             .padding(24)
         }
+    }
+
+    private func pasteTokenFromClipboard() {
+        let raw = UIPasteboard.general.string ?? ""
+        let tok = NctApi.normalizeToken(raw)
+        if tok.isEmpty {
+            showerText = "剪贴板里没有 JWT（eyJ 开头）"
+            return
+        }
+        showerToken = tok
+        NctApi.token = tok
+        showerText = "已从剪贴板写入 Token（长度 \(tok.count)）"
     }
 
     private func runShower(_ label: String, _ work: @escaping () -> [String: Any]) {
