@@ -16,6 +16,9 @@ struct LifeView: View {
     @State private var pgCode = ""
     @State private var pgText = ""
     @State private var showPg = false
+    @State private var showShower = false
+    @State private var showerToken = ""
+    @State private var showerText = ""
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
@@ -31,6 +34,11 @@ struct LifeView: View {
                             .onTapGesture { fetchDorm() }
                         TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "输机器码查设备状态")
                             .onTapGesture { showPg = true }
+                        TguRow(icon: "🚿", title: "宿舍淋浴", sub: "浴室预约 · 用水码 · nct 接口")
+                            .onTapGesture {
+                                showerToken = NctApi.token
+                                showShower = true
+                            }
                         TguRow(icon: "💳", title: "一卡通", sub: "余额与消费（接口）")
                             .onTapGesture { fetchOnecard() }
                     }
@@ -106,6 +114,53 @@ struct LifeView: View {
             }
             .padding(24)
         }
+        .sheet(isPresented: $showShower) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("宿舍淋浴（nct）").font(.system(size: 18, weight: .bold))
+                TextField("nct JWT Token（企业微信授权后拿到，可留空）", text: $showerToken)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                HStack(spacing: 10) {
+                    Button("浴室列表") { runShower("浴室列表") { NctApi.bathRooms() } }
+                    Button("用水码") { runShower("用水码") { NctApi.applyWaterCode() } }
+                    Button("今日记录") { runShower("今日记录") { NctApi.todayRecord() } }
+                    Button("我的预约") { runShower("我的预约") { NctApi.bathRecords() } }
+                }
+                .font(.system(size: 13))
+                .foregroundColor(.tguBlue)
+                ScrollView {
+                    Text(showerText).font(.system(size: 12)).foregroundColor(.tguInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                Button("关闭") { showShower = false }
+            }
+            .padding(24)
+        }
+    }
+
+    private func runShower(_ label: String, _ work: @escaping () -> [String: Any]) {
+        NctApi.token = showerToken.trimmingCharacters(in: .whitespacesAndNewlines)
+        showerText = "\(label) 查询中…"
+        DispatchQueue.global().async {
+            let r = work()
+            let t = LifeView.nctText(r)
+            DispatchQueue.main.async { showerText = label + "\n" + t }
+        }
+    }
+
+    private static func nctText(_ r: [String: Any]) -> String {
+        let code = r["code"] as? Int ?? -1
+        let msg = r["msg"] as? String ?? ""
+        if code == 401 { return "未登录（JWT 为空）：" + msg }
+        if code != 200 { return "失败(\(code))：" + msg }
+        guard let data = r["data"], !(data is NSNull) else { return "OK" }
+        if JSONSerialization.isValidJSONObject(data),
+           let d = try? JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys]),
+           let s = String(data: d, encoding: .utf8) {
+            return s.count > 1500 ? String(s.prefix(1500)) + "…" : s
+        }
+        return "\(data)"
     }
 
     private static func barcodeImage(from code: String) -> UIImage? {

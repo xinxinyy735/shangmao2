@@ -814,6 +814,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         page.addView(lifeTile("🧹", "宿舍卫生", "接口获取 · 最近检查记录", v -> apiDorm()));
         page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
         page.addView(lifeTile("🧺", "洗衣（胖乖）", "查洗衣机状态 · 输入机器码/扫码链接", v -> pgDialog()));
+        page.addView(lifeTile("🚿", "宿舍淋浴", "浴室预约 · 用水码 · 今日记录（nct 接口）", v -> showerDialog()));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
         sec.setText("取快递");
@@ -1100,6 +1101,94 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                         .setNegativeButton("关闭", null).show();
             });
         }).start();
+    }
+
+    // ---------- 宿舍淋浴（nct） ----------
+
+    private void showerDialog() {
+        LinearLayout box = Ui.col(this);
+        EditText tok = Sheets.input(this, "nct JWT Token（企业微信授权后拿到，可留空）", NctApi.token(this));
+        tok.setSingleLine(true);
+        box.addView(tok);
+        TextView out = Ui.text(this, 13, Ui.text(this), false);
+        out.setText("点下面的按钮查接口；没有 token 时业务接口会返回 401");
+        out.setPadding(0, Ui.dp(this, 12), 0, 0);
+        LinearLayout btns = Ui.row(this);
+        TextView b1 = Sheets.chip(this, "浴室列表", Ui.BLUE);
+        TextView b2 = Sheets.chip(this, "用水码", Ui.BLUE);
+        TextView b3 = Sheets.chip(this, "今日记录", Ui.BLUE);
+        TextView b4 = Sheets.chip(this, "我的预约", Ui.BLUE);
+        btns.addView(b1);
+        btns.addView(b2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        btns.addView(b3, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        btns.addView(b4, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
+        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+        box.addView(out);
+
+        final TextView result = out;
+        final EditText tokenField = tok;
+        b1.setOnClickListener(v -> runNct(tokenField, result, "浴室列表", () -> NctApi.bathRooms(this)));
+        b2.setOnClickListener(v -> runNct(tokenField, result, "用水码", () -> NctApi.applyWaterCode(this)));
+        b3.setOnClickListener(v -> runNct(tokenField, result, "今日记录", () -> NctApi.todayRecord(this)));
+        b4.setOnClickListener(v -> runNct(tokenField, result, "我的预约", () -> NctApi.bathRecords(this)));
+
+        Sheets.bottom(this, "宿舍淋浴（nct）", box, null, null);
+    }
+
+    private interface NctCall { JSONObject call() throws Exception; }
+
+    private void runNct(EditText tokenField, TextView out, String label, NctCall call) {
+        NctApi.setToken(this, tokenField.getText().toString().trim());
+        out.setText(label + " 查询中…");
+        new Thread(() -> {
+            JSONObject r;
+            try { r = call.call(); } catch (Throwable t) { r = null; }
+            final String text = nctText(r);
+            runOnUiThread(() -> out.setText(label + "\n" + text));
+        }).start();
+    }
+
+    private static String nctText(JSONObject r) {
+        if (r == null) return "没返回";
+        int code = r.optInt("code", -1);
+        if (code == 401) return "未登录（JWT 为空）：" + r.optString("msg", "");
+        if (code != 200) return "失败(" + code + ")：" + r.optString("msg", "");
+        String base = "HTTP OK";
+        Object data = r.opt("data");
+        String pretty = data == null ? "" : nctPretty(data, 0);
+        if (pretty.length() > 1200) pretty = pretty.substring(0, 1200) + "…";
+        return pretty.isEmpty() ? base : pretty;
+    }
+
+    private static String nctPretty(Object o, int depth) {
+        StringBuilder sb = new StringBuilder();
+        String pad = "  ";
+        for (int i = 0; i < depth; i++) sb.append(pad);
+        if (o instanceof JSONObject) {
+            JSONObject jo = (JSONObject) o;
+            if (jo.length() == 0) return "{}";
+            sb.append("{\n");
+            java.util.Iterator<String> it = jo.keys();
+            while (it.hasNext()) {
+                String k = it.next();
+                sb.append(pad).append(pad).append(k).append(": ").append(nctPretty(jo.opt(k), depth + 1)).append("\n");
+            }
+            sb.append(pad).append("}");
+            return sb.toString();
+        }
+        if (o instanceof JSONArray) {
+            JSONArray ja = (JSONArray) o;
+            if (ja.length() == 0) return "[]";
+            sb.append("[");
+            for (int i = 0; i < ja.length(); i++) {
+                if (i > 0) sb.append(", ");
+                sb.append(nctPretty(ja.opt(i), depth + 1));
+            }
+            sb.append("]");
+            return sb.toString();
+        }
+        if (o == null || JSONObject.NULL.equals(o)) return "null";
+        return String.valueOf(o);
     }
 
     // ---------- 洗衣（胖乖） ----------
