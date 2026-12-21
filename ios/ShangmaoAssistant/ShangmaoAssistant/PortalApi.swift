@@ -42,67 +42,15 @@ final class PortalApi {
 
     private func raq(_ url: String, method: String = "GET", headers: [String: String] = [:], body: String? = nil) -> Resp {
         guard let u = URL(string: url) else { return Resp(status: 0, headers: [:], text: "") }
-        var r = URLRequest(url: u)
-        r.httpMethod = method
-        r.timeoutInterval = 25
-        r.setValue(ua, forHTTPHeaderField: "User-Agent")
-        r.setValue("zh-CN,zh;q=0.9", forHTTPHeaderField: "Accept-Language")
-        if !jar.isEmpty { r.setValue(cookieHeader(), forHTTPHeaderField: "Cookie") }
-        for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        if let b = body, method != "GET" { r.httpBody = b.data(using: .utf8) }
-
-        let cfg = URLSessionConfiguration.ephemeral
-        // 关掉 URLSession 自带的 cookie 管理：ephemeral 每个请求新建 session，自带 store 永远是空的，
-        // 开着时它还会覆盖手动设置的 Cookie 头 → POST 变成无 cookie → WebVPN 401
-        cfg.httpShouldSetCookies = false
-        cfg.httpCookieStorage = nil
-        let session = URLSession(configuration: cfg, delegate: NoRedirect(), delegateQueue: nil)
-        let sem = DispatchSemaphore(value: 0)
-        var out = Resp(status: 0, headers: [:], text: "")
-        session.dataTask(with: r) { [weak self] data, resp, _ in
-            let http = resp as? HTTPURLResponse
-            var hd: [String: String] = [:]
-            if let all = http?.allHeaderFields {
-                for (k, v) in all { hd[String(describing: k)] = String(describing: v) }
-            }
-            // Set-Cookie 可能被合并成一行；逐个切出来解析，避免丢 cookie 导致后续 SSO/课表 401
-            if let raw = hd.first(where: { $0.key.lowercased() == "set-cookie" })?.value {
-                var pieces: [String] = [raw]
-                if let re = try? NSRegularExpression(pattern: ",\\s*(?=[A-Za-z0-9_\\-]+=)") {
-                    let ns = raw as NSString
-                    var outP: [String] = []
-                    var last = 0
-                    for m in re.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
-                        outP.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
-                        last = m.range.location + m.range.length
-                    }
-                    outP.append(ns.substring(from: last))
-                    pieces = outP
-                }
-                var parsed: [HTTPCookie] = []
-                for piece in pieces {
-                    parsed.append(contentsOf: HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": piece], for: u))
-                }
-                self?.store(parsed)
-            }
-            out = Resp(status: http?.statusCode ?? 0, headers: hd.mapKeys { $0.lowercased() },
-                       text: String(data: data ?? Data(), encoding: .utf8) ?? "")
-            sem.signal()
-        }.resume()
-        _ = sem.wait(timeout: .now() + 30)
-        if out.status == 401 {
-            // URLSession 层仍 401：用手写 HTTP/1.1 (NWConnection) 重发一次，Cookie 头完全由我们控制
-            var rawH = headers
-            rawH["User-Agent"] = ua
-            rawH["Accept-Language"] = "zh-CN,zh;q=0.9"
-            if !jar.isEmpty { rawH["Cookie"] = cookieHeader() }
-            let raw = RawHttp.send(url, method: method, headers: rawH, body: body)
-            if raw.status != 0 && raw.status != 401 {
-                if let sc = raw.headers["set-cookie"] { storeSetCookieValue(sc, u) }
-                return Resp(status: raw.status, headers: raw.headers, text: raw.body)
-            }
-        }
-        return out
+        var hh = headers
+        hh["User-Agent"] = ua
+        hh["Accept-Language"] = "zh-CN,zh;q=0.9"
+        if !jar.isEmpty { hh["Cookie"] = cookieHeader() }
+        // 全部走 RawHttp（NWConnection 手写 HTTP/1.1），与 Android HttpURLConnection + 手动 Cookie 行为一致；
+        // URLSession 曾把 POST 发两次/丢 Cookie，导致 CAS execution 被消耗或 401
+        let raw = RawHttp.send(url, method: method, headers: hh, body: body)
+        if let sc = raw.headers["set-cookie"] { storeSetCookieValue(sc, u) }
+        return Resp(status: raw.status, headers: raw.headers, text: raw.body)
     }
 
     private func storeSetCookieValue(_ raw: String, _ u: URL) {
