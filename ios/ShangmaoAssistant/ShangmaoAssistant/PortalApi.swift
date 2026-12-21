@@ -92,7 +92,11 @@ final class PortalApi {
         _ = sem.wait(timeout: .now() + 30)
         if out.status == 401 {
             // URLSession 层仍 401：用手写 HTTP/1.1 (NWConnection) 重发一次，Cookie 头完全由我们控制
-            let raw = RawHttp.send(url, method: method, headers: headers, body: body)
+            var rawH = headers
+            rawH["User-Agent"] = ua
+            rawH["Accept-Language"] = "zh-CN,zh;q=0.9"
+            if !jar.isEmpty { rawH["Cookie"] = cookieHeader() }
+            let raw = RawHttp.send(url, method: method, headers: rawH, body: body)
             if raw.status != 0 && raw.status != 401 {
                 if let sc = raw.headers["set-cookie"] { storeSetCookieValue(sc, u) }
                 return Resp(status: raw.status, headers: raw.headers, text: raw.body)
