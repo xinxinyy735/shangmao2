@@ -13,13 +13,21 @@ struct StudyView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TguPageHeader(title: "学习", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
-                    .padding(.horizontal, 16)
+                    .padding(.horizontal, 18)
 
                 TguCard {
-                    TguRow(icon: "🏅", title: "成绩查询", sub: "绩点、学分与加权均分")
+                    HStack(spacing: 14) {
+                        Text("🏅").font(.system(size:22)).frame(width:52,height:52).background(Color.tguBlueSoft).clipShape(Circle())
+                        VStack(alignment:.leading,spacing:4) {
+                            Text("成绩查询").bold()
+                            Text("绩点、学分与加权均分").font(.system(size:12)).foregroundColor(.tguSub)
+                        }
+                        Spacer()
+                        Text("›")
+                    }.contentShape(Rectangle())
                         .onTapGesture { showGrades = true }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 TguCard {
                     HStack(spacing: 12) {
@@ -35,7 +43,7 @@ struct StudyView: View {
                     }
                     .padding(.vertical, 4)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 Text("学业工具")
                     .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
@@ -47,9 +55,9 @@ struct StudyView: View {
                     toolTile("📚", "已选课程", "本学期全部课程") { showAll = true }
                     toolTile("🗓️", "考试周", "第 18 周") { showExam = true }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
             }
-            .padding(.bottom, 20)
+            .padding(.bottom, 30)
         }
         .background(Color.tguBg)
         .sheet(isPresented: $showStats) {

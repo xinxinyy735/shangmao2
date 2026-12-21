@@ -24,7 +24,7 @@ struct MeView: View {
                         .foregroundColor(.tguBlue)
                         .padding(.top, 18)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 10) {
@@ -54,7 +54,7 @@ struct MeView: View {
                         .padding(.bottom, 12)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
@@ -94,7 +94,7 @@ struct MeView: View {
                     }
                     .padding(.bottom, 4)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
@@ -103,16 +103,16 @@ struct MeView: View {
                         TguRow(icon: "📅", title: "学期", sub: "2026-2027 学年 第 1 学期 · 开学 2026-09-07 · 共 18 周")
                         TguRow(icon: "ℹ️", title: "版本",
                                sub: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")
-                        Link("开源地址：github.com/xinxinyy735/shangmao",
-                             destination: URL(string: "https://github.com/xinxinyy735/shangmao")!)
+                        Link("开源地址：github.com/xinxinyy735/shangmao2",
+                             destination: URL(string: "https://github.com/xinxinyy735/shangmao2")!)
                             .font(.system(size: 13))
                             .padding(.vertical, 10)
                     }
                     .padding(.bottom, 4)
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
             }
-            .padding(.bottom, 20)
+            .padding(.bottom, 30)
         }
         .background(Color.tguBg)
         .onAppear {

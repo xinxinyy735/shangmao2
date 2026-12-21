@@ -16,7 +16,6 @@ final class PortalApi {
     private let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private var jar: [String: String] = [:]
-    var loginTrace = ""
     private var jsxsdReady = false
 
     private struct Resp { let status: Int; let headers: [String: String]; let text: String }
@@ -155,12 +154,10 @@ final class PortalApi {
         let casURL = client + casPath + "/authserver/login?service=" + svcEnc
         let first = follow(casURL)
         let html = first.text
-        loginTrace = "GET cas \(first.status) len=\(html.count)"
         let execution = pick(html, "name=\"execution\"[^>]*value=\"([^\"]*)\"")
         let lt = pick(html, "name=\"lt\"[^>]*value=\"([^\"]*)\"")
         let salt = pick(html, "id=\"pwdEncryptSalt\"[^>]*value=\"([^\"]+)\"")
         if salt.isEmpty || execution.isEmpty { throw PortalError.message("CAS 登录页解析失败") }
-        loginTrace += " ex=\(execution.count) lt=\(lt.count) salt=\(salt.count) user=\(user)"
         let enc = PortalApi.encryptPassword(pass, salt: salt)
         if enc.isEmpty { throw PortalError.message("密码加密失败") }
         func esc(_ s: String) -> String {
@@ -174,22 +171,17 @@ final class PortalApi {
         let post = follow(casURL, method: "POST",
                    headers: ["Content-Type": "application/x-www-form-urlencoded", "Referer": casURL, "Origin": client],
                    body: body)
-        let pbody = post.text.replacingOccurrences(of: "\n", with: " ").prefix(240)
-        loginTrace += " | POST \(post.status) loc=\(String((post.headers["location"] ?? "").prefix(80))) body=\(pbody)"
         // 抓 CAS 的提示（验证码 / 密码错误 / 锁定 等）
         for kw in ["验证码", "密码错误", "密码不正确", "锁定", "无效", "不存在", "过期"] {
             if let r = post.text.range(of: kw) {
                 let s = post.text[r.lowerBound...].prefix(50).replacingOccurrences(of: "\n", with: " ")
-                loginTrace += " | msg=\(s)"
                 break
             }
         }
         let eh = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
-        loginTrace += " | ehall \(eh.status) loc=\(String((eh.headers["location"] ?? "").prefix(60)))"
         let me = portalJson("/getLoginUser")
         let data = me["data"] as? [String: Any] ?? [:]
         let name = data["userName"] as? String ?? ""
-        loginTrace += " | me code=\(me["code"] ?? "nil") name=\(name) cookie=\(jar.keys.sorted().prefix(6).joined(separator: ","))"
         return name
     }
 

@@ -7,6 +7,7 @@ struct AgendaView: View {
     @AppStorage(Reminders.keyBefore) private var remindBefore = true
     @AppStorage(Reminders.keyAt) private var remindAtStart = true
 
+    @State private var selected: Course?
     var body: some View {
         let today = AppModel.todayWeekday()
         let todayList = model.courses
@@ -19,13 +20,13 @@ struct AgendaView: View {
 
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                TguPageHeader(title: "日程", sub: "周\(weekCN) · \(AppModel.todayText()) · 第 \(model.week) 周")
-                    .padding(.horizontal, 16)
+                TguPageHeader(title: "日程", sub: "\(AppModel.dayLabel) · 第 \(model.week) 周")
+                    .padding(.horizontal, 18)
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
                         if todayList.isEmpty {
-                            Text("今天没有课").foregroundColor(.tguSub).padding(.vertical, 12)
+                            Text("🌤️  今天没课，去图书馆坐坐").foregroundColor(.tguSub).padding(.vertical, 12)
                         }
                         ForEach(todayList) { c in
                             VStack(alignment: .leading, spacing: 2) {
@@ -37,11 +38,11 @@ struct AgendaView: View {
                                 }
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 10)
+                            .padding(.vertical, 10).contentShape(Rectangle()).onTapGesture { selected = c }
                         }
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
@@ -54,7 +55,7 @@ struct AgendaView: View {
                         }
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 Text("上课提醒")
                     .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
@@ -86,14 +87,15 @@ struct AgendaView: View {
                         .padding(.vertical, 6)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
 
                 Text("系统通知提醒，App 退到后台也会响")
                     .font(.system(size: 11.5)).foregroundColor(.tguSub)
                     .frame(maxWidth: .infinity, alignment: .center)
             }
-            .padding(.bottom, 20)
+            .padding(.bottom, 30)
         }
+        .sheet(item: $selected) { CourseEditor(course: $0) }
         .onAppear {
             Reminders.requestAuth()
             Reminders.reschedule(courses: model.courses)

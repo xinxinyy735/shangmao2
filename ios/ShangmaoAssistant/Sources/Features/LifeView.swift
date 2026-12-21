@@ -18,7 +18,7 @@ struct LifeView: View {
     @State private var showQr = false
     @State private var pgCode = ""
     @State private var pgText = ""
-    @State private var showPg = false
+    @EnvironmentObject var model: AppModel
     @State private var showScanner = false
     @State private var pgFavs: [String] = []
     @State private var pgSkus: [[String: Any]] = []
@@ -39,32 +39,25 @@ struct LifeView: View {
 
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
+    @State private var exam = false
+    private func tile(_ icon: String,_ title: String,_ sub: String,_ action: @escaping () -> Void) -> some View {
+        Button(action: action) { TguCard { TguRow(icon: icon,title: title,sub: sub) } }.buttonStyle(.plain).padding(.horizontal,18)
+    }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                TguPageHeader(title: "生活", sub: "宿舍 · 洗衣 · 校园 · 快递")
-                    .padding(.horizontal, 16)
+                TguPageHeader(title: "生活", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
+                    .padding(.horizontal, 18)
 
-                TguCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        TguRow(icon: "🎧", title: "四级倒计时", sub: "2026 年 12 月 · 还剩 \(daysToCet()) 天")
-                        TguRow(icon: "💳", title: "一卡通", sub: "余额与消费记录（接口）")
-                            .onTapGesture { fetchOnecard() }
-                        TguRow(icon: "🧹", title: "宿舍卫生", sub: dormSub)
-                            .onTapGesture { fetchDorm() }
-                        TguRow(icon: "🛠️", title: "我的报修", sub: "接口获取 · 报修记录")
-                            .onTapGesture { fetchRepair() }
-                        TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "输机器码查设备状态")
-                            .onTapGesture { showPg = true }
-                        TguRow(icon: "🚿", title: "宿舍淋浴", sub: "浴室预约 · 用水码 · 今日记录（nct 接口）")
-                            .onTapGesture {
-                                showerToken = NctApi.token
-                                showShower = true
-                            }
-                    }
+                tile("🎧","四级倒计时","2026 年 12 月 · 还剩 \(daysToCet()) 天") { exam = true }
+                tile("💳","一卡通","余额与消费记录（接口）",fetchOnecard)
+                tile("🧹","宿舍卫生",dormSub,fetchDorm)
+                tile("🛠️","我的报修","接口获取 · 报修记录",fetchRepair)
+                TguCard { laundry }.padding(.horizontal,18)
+                tile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录") {
+                    showerToken = NctApi.token
+                    showShower = true
                 }
-                .padding(.horizontal, 16)
-
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
                         Text("快递").font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
@@ -77,15 +70,16 @@ struct LifeView: View {
                         .padding(.bottom, 10)
                     }
                 }
-                .padding(.horizontal, 16)
+                .padding(.horizontal, 18)
             }
-            .padding(.bottom, 20)
+            .padding(.bottom, 30)
         }
         .background(Color.tguBg)
         .onAppear {
             pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
             dormSub = UserDefaults.standard.string(forKey: "dorm.latest") ?? "接口获取 · 最近检查记录"
         }
+        .alert("四级考试：2026-12-19",isPresented: $exam) { Button("好") {} }
         .alert("我的报修", isPresented: $showRepairAlert) {
             Button("好", role: .cancel) { }
         } message: { Text(repairText) }
@@ -124,74 +118,6 @@ struct LifeView: View {
                     .padding(.top, 6)
             }
             .padding(24)
-        }
-        .sheet(isPresented: $showPg) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("洗衣（胖乖）").font(.system(size: 18, weight: .bold))
-                if !pgFavs.isEmpty {
-                    Text("常用机器").font(.system(size: 12, weight: .bold)).foregroundColor(.tguSub)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(pgFavs, id: \.self) { f in
-                                Button(f.components(separatedBy: "|").first ?? f) {
-                                    pgCode = f.components(separatedBy: "|").last ?? f
-                                    queryPg(pgCode)
-                                }
-                                .font(.system(size: 12))
-                                .foregroundColor(.tguBlue)
-                            }
-                        }
-                    }
-                }
-                HStack(spacing: 8) {
-                    TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
-                        .textFieldStyle(.roundedBorder)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    Button("扫码") { showScanner = true }
-                        .font(.system(size: 13))
-                        .foregroundColor(.tguBlue)
-                }
-                HStack(spacing: 14) {
-                    Button("查这台机器") { queryPg(pgCode) }
-                    Button("刷新状态") { queryPg(pgCode) }
-                }
-                .font(.system(size: 13))
-                .foregroundColor(.tguBlue)
-                ScrollView {
-                    Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !pgSkus.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(pgSkus.enumerated()), id: \.offset) { _, sk in
-                            HStack {
-                                Text("\(sk["name"] as? String ?? "套餐")  ¥\(sk["discountPrice"] as? String ?? sk["price"] as? String ?? "")")
-                                    .font(.system(size: 13))
-                                Spacer()
-                                Button("下单") { pgOrder(sk) }
-                                    .font(.system(size: 13)).foregroundColor(.tguBlue)
-                            }
-                        }
-                    }
-                }
-                HStack(spacing: 12) {
-                    Button("登录胖乖") { showPgLogin = true }
-                        .font(.system(size: 13)).foregroundColor(.tguBlue)
-                    Text(PgWash.loggedIn ? "已登录，可下单支付" : "当前 guest（仅查询）")
-                        .font(.system(size: 12)).foregroundColor(.tguSub)
-                }
-                Button("关闭") { showPg = false }
-            }
-            .padding(24)
-            .sheet(isPresented: $showPgLogin) { pgLoginSheet }
-            .sheet(isPresented: $showScanner) {
-                QRScannerView { code in
-                    showScanner = false
-                    pgCode = code
-                    queryPg(code)
-                }
-            }
         }
         .sheet(isPresented: $showShower) {
             VStack(alignment: .leading, spacing: 12) {
@@ -592,4 +518,72 @@ struct LifeView: View {
             UIApplication.shared.open(u)
         }
     }
+    private var laundry: some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("洗衣（胖乖）").font(.system(size: 18, weight: .bold))
+                if !pgFavs.isEmpty {
+                    Text("常用机器").font(.system(size: 12, weight: .bold)).foregroundColor(.tguSub)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(pgFavs, id: \.self) { f in
+                                Button(f.components(separatedBy: "|").first ?? f) {
+                                    pgCode = f.components(separatedBy: "|").last ?? f
+                                    queryPg(pgCode)
+                                }
+                                .font(.system(size: 12))
+                                .foregroundColor(.tguBlue)
+                            }
+                        }
+                    }
+                }
+                HStack(spacing: 8) {
+                    TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
+                        .textFieldStyle(.roundedBorder)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Button("扫码") { showScanner = true }
+                        .font(.system(size: 13))
+                        .foregroundColor(.tguBlue)
+                }
+                HStack(spacing: 14) {
+                    Button("查这台机器") { queryPg(pgCode) }
+                    Button("刷新状态") { queryPg(pgCode) }
+                }
+                .font(.system(size: 13))
+                .foregroundColor(.tguBlue)
+                ScrollView {
+                    Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                if !pgSkus.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(pgSkus.enumerated()), id: \.offset) { _, sk in
+                            HStack {
+                                Text("\(sk["name"] as? String ?? "套餐")  ¥\(sk["discountPrice"] as? String ?? sk["price"] as? String ?? "")")
+                                    .font(.system(size: 13))
+                                Spacer()
+                                Button("下单") { pgOrder(sk) }
+                                    .font(.system(size: 13)).foregroundColor(.tguBlue)
+                            }
+                        }
+                    }
+                }
+                HStack(spacing: 12) {
+                    Button("登录胖乖") { showPgLogin = true }
+                        .font(.system(size: 13)).foregroundColor(.tguBlue)
+                    Text(PgWash.loggedIn ? "已登录，可下单支付" : "当前 guest（仅查询）")
+                        .font(.system(size: 12)).foregroundColor(.tguSub)
+                }
+
+            }
+            
+            .sheet(isPresented: $showPgLogin) { pgLoginSheet }
+            .sheet(isPresented: $showScanner) {
+                QRScannerView { code in
+                    showScanner = false
+                    pgCode = code
+                    queryPg(code)
+                }
+            }
+        }
 }

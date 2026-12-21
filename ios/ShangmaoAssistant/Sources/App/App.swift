@@ -31,7 +31,7 @@ final class AppModel: ObservableObject {
             courses = list
         }
         let w = UserDefaults.standard.integer(forKey: weekKey)
-        week = w > 0 ? w : AppModel.semesterWeek()
+        week = min(AppModel.total,w > 0 ? w : AppModel.semesterWeek())
     }
 
     static var calendar: Calendar {
@@ -43,6 +43,13 @@ final class AppModel: ObservableObject {
 
     /// 2026-09-07（周一）为第一周
     static func semesterStart() -> Date {
+        if let value = UserDefaults.standard.string(forKey: "termStart") {
+            let formatter = DateFormatter()
+            formatter.calendar = calendar
+            formatter.timeZone = calendar.timeZone
+            formatter.dateFormat = "yyyy-MM-dd"
+            if let date = formatter.date(from:value) { return date }
+        }
         var c = DateComponents()
         c.year = 2026
         c.month = 9
@@ -90,7 +97,7 @@ final class AppModel: ObservableObject {
     }
 
     func setWeek(_ w: Int) {
-        week = min(30, max(1, w))
+        week = min(AppModel.total, max(1, w))
         save()
     }
 

@@ -72,6 +72,7 @@ struct LoginScreen: View {
             }
             .padding(22)
         }
+        .disabled(busy).interactiveDismissDisabled(busy)
         .background(Color.tguBg.ignoresSafeArea())
         .onAppear {
             if user.isEmpty { user = model.creds.user(realm: .portal) }
@@ -85,20 +86,21 @@ struct LoginScreen: View {
         msg = ""
         busy = true
         let p = pass
-        model.creds.save(realm: .portal, user: u, pass: p)
+
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 let who = try PortalApi.shared.login(user: u, pass: p)
-                let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
-                let json = PortalApi.shared.coursesJSON(html: html)
-                let n = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["courses"] as? [[String: Any]] ?? []
-                if who.isEmpty && n.isEmpty {
+                guard !who.isEmpty else {
                     DispatchQueue.main.async {
                         busy = false
-                        msg = "登录失败：账号或密码不对（CAS 没返回用户名）\n" + PortalApi.shared.loginTrace
+                        msg = "未获取到登录身份，请检查学校认证状态后重试。"
                     }
                     return
                 }
+                model.creds.save(realm: .portal, user: u, pass: p)
+                let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
+                let json = PortalApi.shared.coursesJSON(html: html)
+                let n = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["courses"] as? [[String: Any]] ?? []
                 if n.isEmpty {
                     DispatchQueue.main.async {
                         busy = false
@@ -108,6 +110,8 @@ struct LoginScreen: View {
                 }
                 DispatchQueue.main.async {
                     model.apply(json: json)
+                    Reminders.reschedule(courses: model.courses)
+                    UserDefaults.standard.set("已同步 " + AppModel.todayText(),forKey:"lastSync")
                     UserDefaults.standard.set(true, forKey: "firstLoginDone")
                     busy = false
                     dismiss()
