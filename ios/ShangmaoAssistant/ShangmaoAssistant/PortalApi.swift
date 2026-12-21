@@ -165,7 +165,10 @@ final class PortalApi {
     func login(user: String, pass: String) throws -> String {
         jar = [:]; jsxsdReady = false
         let service = client + "/enlink/api/client/callback/cas"
-        let casURL = client + casPath + "/authserver/login?service=" + (service.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? service)
+        var unreservedQ = CharacterSet.alphanumerics
+        unreservedQ.insert(charactersIn: "-._*")
+        let svcEnc = service.addingPercentEncoding(withAllowedCharacters: unreservedQ) ?? service
+        let casURL = client + casPath + "/authserver/login?service=" + svcEnc
         let first = follow(casURL)
         let html = first.text
         loginTrace = "GET cas \(first.status) len=\(html.count)"
