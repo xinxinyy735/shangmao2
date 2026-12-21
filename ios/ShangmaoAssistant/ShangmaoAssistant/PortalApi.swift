@@ -173,7 +173,11 @@ final class PortalApi {
         if salt.isEmpty || execution.isEmpty { throw PortalError.message("CAS 登录页解析失败") }
         let enc = PortalApi.encryptPassword(pass, salt: salt)
         if enc.isEmpty { throw PortalError.message("密码加密失败") }
-        func esc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? s }
+        func esc(_ s: String) -> String {
+            var allowed = CharacterSet.alphanumerics
+            allowed.insert(charactersIn: "-._*")
+            return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+        }
         let body = "username=" + esc(user) + "&password=" + esc(enc)
             + "&captcha=&_eventId=submit&cllt=userNameLogin&lt=" + esc(lt)
             + "&execution=" + esc(execution) + "&rmShown=1"
@@ -350,7 +354,9 @@ final class PortalApi {
         let loc = pick(html, "window\\.location\\.href\\s*=\\s*'([^']+)'")
         if !loc.isEmpty, let u = URL(string: loc), let comps = URLComponents(url: u, resolvingAgainstBaseURL: false) {
             if let svc = comps.queryItems?.first(where: { $0.name == "service" })?.value {
-                let enc = svc.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? svc
+                var allowedS = CharacterSet.alphanumerics
+                allowedS.insert(charactersIn: "-._*")
+                let enc = svc.addingPercentEncoding(withAllowedCharacters: allowedS) ?? svc
                 _ = follow(client + casPath + "/authserver/login?service=" + enc)
             }
         }
