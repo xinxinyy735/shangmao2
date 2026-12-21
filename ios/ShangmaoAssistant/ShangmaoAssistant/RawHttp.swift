@@ -16,9 +16,10 @@ final class RawHttp {
         }
         let isTls = url.scheme?.lowercased() == "https"
         let port = UInt16(url.port ?? (isTls ? 443 : 80))
+        let tcpOpts = NWProtocolTCP.Options()
         let params: NWParameters = isTls
-            ? NWParameters(tls: NWProtocolTLS.Options(), tcp: NWProtocolTCP.Options())
-            : NWParameters(tcp: NWProtocolTCP.Options())
+            ? NWParameters(tls: NWProtocolTLS.Options(), tcp: tcpOpts)
+            : NWParameters(tls: nil, tcp: tcpOpts)
         guard let nwPort = NWEndpoint.Port(rawValue: port) else {
             return Result(status: 0, headers: [:], body: "")
         }
