@@ -227,16 +227,103 @@ final class Sheets {
         return row;
     }
 
+    /** 重新绘制的胶囊按钮：固定 46dp 高、文字居中、圆角 14dp，不受父布局测量影响 */
+    static final class PillButton extends Button {
+        private final int fixedH;
+        PillButton(Context c) {
+            super(c);
+            fixedH = Ui.dp(c, 46);
+            setAllCaps(false);
+            setGravity(Gravity.CENTER);
+            setIncludeFontPadding(false);
+            try { setStateListAnimator(null); } catch (Throwable ignored) { }
+            setMinHeight(0);
+            setMinimumHeight(0);
+            setMinWidth(0);
+            setMinimumWidth(0);
+            setPadding(0, 0, 0, 0);
+        }
+        @Override
+        protected void onMeasure(int wSpec, int hSpec) {
+            int mode = MeasureSpec.getMode(hSpec);
+            int use = mode == MeasureSpec.EXACTLY ? MeasureSpec.getSize(hSpec) : fixedH;
+            super.onMeasure(wSpec, MeasureSpec.makeMeasureSpec(use, MeasureSpec.EXACTLY));
+            setMeasuredDimension(getMeasuredWidth(), use);
+        }
+    }
+
+    /** 重新绘制的一行两按钮：直接 Canvas 画圆角块 + 居中字，彻底避开 Button/权重测量问题 */
+    static final class TwoBtn extends android.view.View {
+        private final String lt, rt;
+        private final int lbg, lfg, rbg, rfg;
+        private final Runnable onL, onR;
+        private final android.graphics.Paint bgP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint txP = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF rect = new android.graphics.RectF();
+
+        TwoBtn(android.content.Context c, String lt, int lbg, int lfg, Runnable onL,
+               String rt, int rbg, int rfg, Runnable onR) {
+            super(c);
+            this.lt = lt; this.lbg = lbg; this.lfg = lfg; this.onL = onL;
+            this.rt = rt; this.rbg = rbg; this.rfg = rfg; this.onR = onR;
+            setClickable(true);
+        }
+
+        @Override protected void onMeasure(int wSpec, int hSpec) {
+            int w = MeasureSpec.getSize(wSpec);
+            if (w <= 0) w = Ui.dp(getContext(), 320);
+            setMeasuredDimension(w, Ui.dp(getContext(), 46));
+        }
+
+        private float half() {
+            float w = getWidth();
+            float gap = Ui.dpf(getContext(), 9);
+            return rt == null ? w : (w - gap) / 2f;
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas cv) {
+            float w = getWidth(), h = getHeight();
+            float r = Ui.dpf(getContext(), 14);
+            float gap = rt == null ? 0 : Ui.dpf(getContext(), 9);
+            float half = half();
+            txP.setTextSize(Ui.dpf(getContext(), 15.5f));
+            txP.setTextAlign(android.graphics.Paint.Align.CENTER);
+            android.graphics.Paint.FontMetrics fm = txP.getFontMetrics();
+            float base = h / 2f - (fm.ascent + fm.descent) / 2f;
+
+            rect.set(0, 0, half, h);
+            bgP.setColor(lbg);
+            cv.drawRoundRect(rect, r, r, bgP);
+            txP.setColor(lfg);
+            cv.drawText(lt == null ? "" : lt, half / 2f, base, txP);
+
+            if (rt != null) {
+                rect.set(half + gap, 0, w, h);
+                bgP.setColor(rbg);
+                cv.drawRoundRect(rect, r, r, bgP);
+                txP.setColor(rfg);
+                cv.drawText(rt, half + gap + half / 2f, base, txP);
+            }
+        }
+
+        @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_UP) {
+                float x = e.getX();
+                float half = half();
+                float gap = rt == null ? 0 : Ui.dpf(getContext(), 9);
+                if (x <= half) { if (onL != null) onL.run(); }
+                else if (rt != null && x >= half + gap) { if (onR != null) onR.run(); }
+            }
+            return true;
+        }
+    }
+
     static Button primary(Context c, String text, int color, View.OnClickListener l) {
-        Button b = new Button(c);
+        PillButton b = new PillButton(c);
         b.setText(text);
-        b.setAllCaps(false);
         b.setTextSize(15.5f);
         b.setTextColor(color);
-        b.setBackground(Ui.round(c, color == Color.WHITE ? Ui.BLUE : 0x14000000, 13));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setPadding(0, Ui.dp(c, 11), 0, Ui.dp(c, 11));
+        b.setBackground(Ui.round(c, color == Color.WHITE ? Ui.BLUE : 0x14000000, 14));
         b.setOnClickListener(l);
         return b;
     }
@@ -332,12 +419,16 @@ final class Sheets {
             if (after != null) after.run();
         });
         del.setBackground(Ui.round(ctx, 0x14E0574A, 13));
-        actions.addView(del, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, Ui.dp(ctx, 14), 0, 0));
         if (after != null) {
             Button edit = primary(ctx, "完成", Color.WHITE, v -> { if (holder[0] != null) holder[0].dismiss(); });
-            actions.addView(edit, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(ctx, 9), Ui.dp(ctx, 14), 0, 0));
+            body.addView(new TwoBtn(ctx, "删除这门课", 0x14E0574A, Ui.RED, () -> del.performClick(),
+                    "完成", Ui.BLUE, Color.WHITE, () -> edit.performClick()),
+                    Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 46)), 0, Ui.dp(ctx, 14), 0, 0));
+        } else {
+            body.addView(new TwoBtn(ctx, "删除这门课", 0x14E0574A, Ui.RED, () -> del.performClick(),
+                    null, 0, 0, null),
+                    Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 46)), 0, Ui.dp(ctx, 14), 0, 0));
         }
-        body.addView(actions);
 
         holder[0] = bottom(a, "课程详情", body, null, null);
     }
@@ -404,9 +495,10 @@ final class Sheets {
             if (after != null) after.run();
             Toast.makeText(ctx, "已加入课表", Toast.LENGTH_SHORT).show();
         });
-        bar.addView(cancel, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, Ui.dp(ctx, 14), 0, 0));
-        bar.addView(ok, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(ctx, 9), Ui.dp(ctx, 14), 0, 0));
-        body.addView(bar);
+        int greyBg = Ui.dark(ctx) ? 0x22FFFFFF : 0xFFF1F2F6;
+        body.addView(new TwoBtn(ctx, "取消", greyBg, Ui.text(ctx), () -> cancel.performClick(),
+                "加入课表", Ui.BLUE, Color.WHITE, () -> ok.performClick()),
+                Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 46)), 0, Ui.dp(ctx, 14), 0, 0));
 
         holder[0] = bottom(a, "手动排课", body, null, null);
     }
@@ -660,9 +752,10 @@ final class Sheets {
         Button imp = primary(ctx, "从教务导入", Ui.text(ctx), v ->
                 importGrades(a, data, after));
         imp.setBackground(Ui.round(ctx, Ui.dark(ctx) ? 0x22FFFFFF : 0xFFF1F2F6, 13));
-        bar.addView(add, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), 0, Ui.dp(ctx, 14), 0, 0));
-        bar.addView(imp, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(ctx, 9), Ui.dp(ctx, 14), 0, 0));
-        body.addView(bar);
+        int greyBg2 = Ui.dark(ctx) ? 0x22FFFFFF : 0xFFF1F2F6;
+        body.addView(new TwoBtn(ctx, "＋ 录入", Ui.BLUE, Color.WHITE, () -> add.performClick(),
+                "从教务导入", greyBg2, Ui.text(ctx), () -> imp.performClick()),
+                Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(ctx, 46)), 0, Ui.dp(ctx, 14), 0, 0));
 
         bottom(a, "成绩与绩点", body, null, null);
     }
