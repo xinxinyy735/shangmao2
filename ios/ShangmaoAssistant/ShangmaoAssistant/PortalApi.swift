@@ -90,7 +90,35 @@ final class PortalApi {
             sem.signal()
         }.resume()
         _ = sem.wait(timeout: .now() + 30)
+        if out.status == 401 {
+            // URLSession 层仍 401：用手写 HTTP/1.1 (NWConnection) 重发一次，Cookie 头完全由我们控制
+            let raw = RawHttp.send(url, method: method, headers: headers, body: body)
+            if raw.status != 0 && raw.status != 401 {
+                if let sc = raw.headers["set-cookie"] { storeSetCookieValue(sc, u) }
+                return Resp(status: raw.status, headers: raw.headers, text: raw.body)
+            }
+        }
         return out
+    }
+
+    private func storeSetCookieValue(_ raw: String, _ u: URL) {
+        var pieces: [String] = [raw]
+        if let re = try? NSRegularExpression(pattern: ",\\s*(?=[A-Za-z0-9_\\-]+=)") {
+            let ns = raw as NSString
+            var outP: [String] = []
+            var last = 0
+            for m in re.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
+                outP.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
+                last = m.range.location + m.range.length
+            }
+            outP.append(ns.substring(from: last))
+            pieces = outP
+        }
+        var parsed: [HTTPCookie] = []
+        for piece in pieces {
+            parsed.append(contentsOf: HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": piece], for: u))
+        }
+        store(parsed)
     }
 
     private func rewrite(_ u: String) -> String {
