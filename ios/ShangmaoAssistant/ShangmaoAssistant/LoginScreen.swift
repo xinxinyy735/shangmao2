@@ -95,7 +95,7 @@ struct LoginScreen: View {
                 if who.isEmpty && n.isEmpty {
                     DispatchQueue.main.async {
                         busy = false
-                        msg = "登录失败：账号或密码不对（CAS 没返回用户名）"
+                        msg = "登录失败：账号或密码不对（CAS 没返回用户名）\n" + PortalApi.shared.loginTrace
                     }
                     return
                 }

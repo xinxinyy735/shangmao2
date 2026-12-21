@@ -167,6 +167,7 @@ final class PortalApi {
         let casURL = client + casPath + "/authserver/login?service=" + (service.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? service)
         let first = follow(casURL)
         let html = first.text
+        loginTrace = "GET cas \(first.status) len=\(html.count)"
         let execution = pick(html, "name=\"execution\"[^>]*value=\"([^\"]*)\"")
         let lt = pick(html, "name=\"lt\"[^>]*value=\"([^\"]*)\"")
         let salt = pick(html, "id=\"pwdEncryptSalt\"[^>]*value=\"([^\"]+)\"")
@@ -181,13 +182,16 @@ final class PortalApi {
         let body = "username=" + esc(user) + "&password=" + esc(enc)
             + "&captcha=&_eventId=submit&cllt=userNameLogin&lt=" + esc(lt)
             + "&execution=" + esc(execution) + "&rmShown=1"
-        _ = follow(casURL, method: "POST",
+        let post = follow(casURL, method: "POST",
                    headers: ["Content-Type": "application/x-www-form-urlencoded", "Referer": casURL, "Origin": client],
                    body: body)
-        _ = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
+        loginTrace += " | POST \(post.status) loc=\(String((post.headers["location"] ?? "").prefix(80)))"
+        let eh = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
+        loginTrace += " | ehall \(eh.status) loc=\(String((eh.headers["location"] ?? "").prefix(60)))"
         let me = portalJson("/getLoginUser")
         let data = me["data"] as? [String: Any] ?? [:]
         let name = data["userName"] as? String ?? ""
+        loginTrace += " | me code=\(me["code"] ?? "nil") name=\(name) cookie=\(jar.keys.sorted().prefix(6).joined(separator: ","))"
         return name
     }
 

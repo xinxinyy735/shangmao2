@@ -62,5 +62,7 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>扫码查询胖乖洗衣机的二维码</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Light</string>
 </dict>
 </plist>
