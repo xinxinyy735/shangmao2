@@ -864,9 +864,17 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
         page.addView(lifeTile("💳", "一卡通", "余额与消费记录（接口）",
                 v -> apiOnecard()));
-        page.addView(lifeTile("🧹", "宿舍卫生", "接口获取 · 最近检查记录", v -> apiDorm()));
+        JSONArray dormSaved = data.dorm();
+        String dormSub = "接口获取 · 最近检查记录";
+        if (dormSaved.length() > 0) {
+            JSONObject d0 = dormSaved.optJSONObject(0);
+            if (d0 != null) dormSub = d0.optString("date", "") + " · " + d0.optString("room", "")
+                    + " · " + d0.optDouble("score", 0) + " 分";
+        }
+        page.addView(lifeTile("🧹", "宿舍卫生", dormSub, v -> apiDorm()));
         page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
-        page.addView(lifeTile("🧺", "洗衣（胖乖）", "查洗衣机状态 · 输入机器码/扫码链接", v -> pgDialog()));
+        page.addView(sectionLabel("洗衣（胖乖）"));
+        page.addView(pgInlineCard());
         page.addView(lifeTile("🚿", "宿舍淋浴", "浴室预约 · 用水码 · 今日记录（nct 接口）", v -> showerDialog()));
 
         TextView sec = Ui.text(this, 12, Ui.sub(this), true);
@@ -1326,12 +1334,17 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private String pgPhoneText = "";
     private String pgCodeText = "";
 
-    private void pgDialog() {
+    private View pgInlineCard() {
         PgWash.loadToken(this);
-        pgBox = Ui.col(this);
+        LinearLayout card = Ui.card(this);
+        pgBox = card;
         pgResultBox = null;
-        Sheets.bottom(this, "洗衣（胖乖）", pgBox, null, null);
         pgRender();
+        return card;
+    }
+
+    private void pgDialog() {
+        pgInlineCard();
     }
 
     private void pgRender() {
@@ -1846,7 +1859,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                                 data.root.put("dorm", dorm);
                                 data.save(NativeMain.this);
                                 showDormRecords(dorm);
-                                buildTab(2);
+                                buildTab(3);
                                 Toast.makeText(NativeMain.this, "宿舍卫生已更新：" + dorm.length() + " 条", Toast.LENGTH_SHORT).show();
                             } catch (Throwable t) {
                                 Toast.makeText(NativeMain.this, "宿舍卫生写入失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();

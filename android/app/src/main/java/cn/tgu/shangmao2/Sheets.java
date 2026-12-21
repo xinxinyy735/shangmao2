@@ -114,30 +114,55 @@ final class Sheets {
             } catch (Throwable ignored) { }
         }
         dlg.show();
-        root.post(() -> {
-            int top = 0, bottom = 0;
-            try {
-                android.view.WindowInsets wi = root.getRootWindowInsets();
-                if (wi != null) {
-                    if (android.os.Build.VERSION.SDK_INT >= 30) {
-                        android.graphics.Insets bars = wi.getInsets(android.view.WindowInsets.Type.systemBars());
-                        top = bars.top; bottom = bars.bottom;
-                    } else {
-                        top = wi.getSystemWindowInsetTop();
-                        bottom = wi.getSystemWindowInsetBottom();
+        final int[] tries = {0};
+        final Runnable applyInsets = new Runnable() {
+            @Override public void run() {
+                int top = 0, bottom = 0;
+                try {
+                    android.view.WindowInsets wi = root.getRootWindowInsets();
+                    if (wi != null) {
+                        if (android.os.Build.VERSION.SDK_INT >= 30) {
+                            android.graphics.Insets bars = wi.getInsets(android.view.WindowInsets.Type.systemBars());
+                            top = bars.top; bottom = bars.bottom;
+                        } else {
+                            top = wi.getSystemWindowInsetTop();
+                            bottom = wi.getSystemWindowInsetBottom();
+                        }
                     }
+                } catch (Throwable ignored) { }
+                if (bottom <= 0 && tries[0] < 15) {
+                    tries[0]++;
+                    root.postDelayed(this, 60);
+                    return;
                 }
-            } catch (Throwable ignored) { }
-            if (bottom <= 0) {
-                int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
-                if (id > 0) bottom = c.getResources().getDimensionPixelSize(id);
+                if (bottom <= 0) {
+                    int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                    if (id > 0) bottom = c.getResources().getDimensionPixelSize(id);
+                }
+                if (bottom <= 0) bottom = Ui.dp(c, 24);
+                root.setPadding(0, top, 0, bottom);
+                int screenH = a.getResources().getDisplayMetrics().heightPixels;
+                int avail = screenH - top - bottom;
+                sc.maxH = Integer.MAX_VALUE;
+                try {
+                    android.view.ViewGroup.LayoutParams raw = sheet.getLayoutParams();
+                    if (raw instanceof FrameLayout.LayoutParams) {
+                        FrameLayout.LayoutParams flp2 = (FrameLayout.LayoutParams) raw;
+                        flp2.height = FrameLayout.LayoutParams.MATCH_PARENT;
+                        flp2.topMargin = Ui.dp(c, 120);
+                        sheet.setLayoutParams(flp2);
+                    }
+                    android.view.ViewGroup.LayoutParams slpRaw = sc.getLayoutParams();
+                    if (slpRaw instanceof LinearLayout.LayoutParams) {
+                        LinearLayout.LayoutParams slp2 = (LinearLayout.LayoutParams) slpRaw;
+                        slp2.height = 0;
+                        slp2.weight = 1;
+                        sc.setLayoutParams(slp2);
+                    }
+                } catch (Throwable ignored) { }
             }
-            root.setPadding(0, top, 0, bottom);
-            int screenH = a.getResources().getDisplayMetrics().heightPixels;
-            int avail = screenH - top - bottom;
-            sc.maxH = Math.max(Ui.dp(c, 220), avail - Ui.dp(c, 170));
-            sc.requestLayout();
-        });
+        };
+        root.postDelayed(applyInsets, 60);
         sheet.setTranslationY(Ui.dp(c, 48));
         sheet.setAlpha(0.85f);
         sheet.animate().translationY(0f).alpha(1f).setDuration(230)
@@ -255,8 +280,6 @@ final class Sheets {
         String prog = "共 " + totalW + " 周 · 已过 " + doneW + " 周 · 还剩 " + (totalW - doneW) + " 周";
         prog += (totalW > 0 && doneW >= totalW) ? " · 已结课" : (thisWeek == 1 ? " · 本周有课" : " · 本周没课");
         body.addView(kvRow(ctx, "进度", prog));
-        body.addView(kvRow(ctx, "地点", c.room));
-        body.addView(kvRow(ctx, "教师", c.teacher));
 
         LinearLayout noteBox = Ui.col(ctx);
         noteBox.setPadding(0, Ui.dp(ctx, 14), 0, 0);
