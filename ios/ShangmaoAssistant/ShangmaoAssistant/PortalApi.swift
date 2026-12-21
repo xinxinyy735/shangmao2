@@ -176,6 +176,14 @@ final class PortalApi {
                    body: body)
         let pbody = post.text.replacingOccurrences(of: "\n", with: " ").prefix(240)
         loginTrace += " | POST \(post.status) loc=\(String((post.headers["location"] ?? "").prefix(80))) body=\(pbody)"
+        // 抓 CAS 的提示（验证码 / 密码错误 / 锁定 等）
+        for kw in ["验证码", "密码错误", "密码不正确", "锁定", "无效", "不存在", "过期"] {
+            if let r = post.text.range(of: kw) {
+                let s = post.text[r.lowerBound...].prefix(50).replacingOccurrences(of: "\n", with: " ")
+                loginTrace += " | msg=\(s)"
+                break
+            }
+        }
         let eh = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
         loginTrace += " | ehall \(eh.status) loc=\(String((eh.headers["location"] ?? "").prefix(60)))"
         let me = portalJson("/getLoginUser")
