@@ -9,6 +9,9 @@ struct MeView: View {
     @State private var tip = ""
     @State private var showSettings = false
     @State private var showUpdate = false
+    @AppStorage("nick") private var nick = ""
+    @State private var showRename = false
+    @State private var nameDraft = ""
     @State private var updateText = ""
 
     var body: some View {
@@ -63,6 +66,8 @@ struct MeView: View {
                             Button("+") { model.setWeek(model.week + 1) }
                                 .foregroundColor(.tguBlue)
                         }
+                        TguRow(icon: "✏️", title: "改名字", sub: nick.isEmpty ? "还没设置" : "当前：\(nick)")
+                            .onTapGesture { nameDraft = nick; showRename = true }
                         TguRow(icon: "📤", title: "导出课表", sub: "复制到剪贴板")
                             .onTapGesture {
                                 UIPasteboard.general.string = model.exportJSON()
@@ -119,6 +124,29 @@ struct MeView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(model)
+        }
+        .sheet(isPresented: $showRename) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("改名字").font(.system(size: 20, weight: .bold)).foregroundColor(.tguInk)
+                Text("课表页会这样跟你打招呼：「早上好，小明同学」")
+                    .font(.system(size: 12.5)).foregroundColor(.tguSub)
+                TextField("比如：小明", text: $nameDraft)
+                    .textFieldStyle(.roundedBorder)
+                Button {
+                    let v = nameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+                    if !v.isEmpty { nick = v }
+                    showRename = false
+                } label: {
+                    Text("保存").font(.system(size: 15, weight: .semibold)).foregroundColor(.white)
+                        .frame(maxWidth: .infinity).padding(.vertical, 11)
+                        .background(Color.tguBlue).cornerRadius(14)
+                }
+                .buttonStyle(.plain)
+                Button("关闭") { showRename = false }.foregroundColor(.tguSub)
+                Spacer()
+            }
+            .padding(22)
+            .background(Color.tguBg)
         }
         .alert("检查更新", isPresented: $showUpdate) {
             Button("好", role: .cancel) { }

@@ -8,6 +8,9 @@ struct LifeView: View {
     @State private var showWeb = false
     @State private var dormText = ""
     @State private var showDormAlert = false
+    @State private var dormSub = "接口获取 · 最近检查记录"
+    @State private var repairText = ""
+    @State private var showRepairAlert = false
     @State private var cardText = ""
     @State private var showCardAlert = false
     @State private var qrImage: UIImage?
@@ -44,17 +47,20 @@ struct LifeView: View {
 
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
-                        TguRow(icon: "🧹", title: "宿舍卫生", sub: "接口获取")
+                        TguRow(icon: "🎧", title: "四级倒计时", sub: "2026 年 12 月 · 还剩 \(daysToCet()) 天")
+                        TguRow(icon: "💳", title: "一卡通", sub: "余额与消费记录（接口）")
+                            .onTapGesture { fetchOnecard() }
+                        TguRow(icon: "🧹", title: "宿舍卫生", sub: dormSub)
                             .onTapGesture { fetchDorm() }
+                        TguRow(icon: "🛠️", title: "我的报修", sub: "接口获取 · 报修记录")
+                            .onTapGesture { fetchRepair() }
                         TguRow(icon: "🧺", title: "洗衣（胖乖）", sub: "输机器码查设备状态")
                             .onTapGesture { showPg = true }
-                        TguRow(icon: "🚿", title: "宿舍淋浴", sub: "浴室预约 · 用水码 · nct 接口")
+                        TguRow(icon: "🚿", title: "宿舍淋浴", sub: "浴室预约 · 用水码 · 今日记录（nct 接口）")
                             .onTapGesture {
                                 showerToken = NctApi.token
                                 showShower = true
                             }
-                        TguRow(icon: "💳", title: "一卡通", sub: "余额与消费（接口）")
-                            .onTapGesture { fetchOnecard() }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -78,7 +84,11 @@ struct LifeView: View {
         .background(Color.tguBg)
         .onAppear {
             pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
+            dormSub = UserDefaults.standard.string(forKey: "dorm.latest") ?? "接口获取 · 最近检查记录"
         }
+        .alert("我的报修", isPresented: $showRepairAlert) {
+            Button("好", role: .cancel) { }
+        } message: { Text(repairText) }
         .confirmationDialog("选择支付方式", isPresented: $showPayChoice, titleVisibility: .visible) {
             Button("钱包余额支付") { pgPay(2) }
             Button("支付宝") { pgPay(13) }
@@ -419,6 +429,39 @@ struct LifeView: View {
         .buttonStyle(.plain)
     }
 
+    private func fetchRepair() {
+        let creds = Creds()
+        let u = creds.user(realm: .portal)
+        if u.isEmpty { repairText = "先在「我的」登录教务账号"; showRepairAlert = true; return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            do {
+                _ = try PortalApi.shared.login(user: u, pass: creds.pass(realm: .portal))
+                let rows = PortalApi.shared.repairList(userId: u)
+                let txt = rows.isEmpty ? "暂无报修记录" : rows.prefix(6).map { r -> String in
+                    let t = r["BXRQ"] as? String ?? ""
+                    let k = (r["BXLXMC"] as? String) ?? (r["BXMC"] as? String) ?? ""
+                    let s = (r["BXNR"] as? String) ?? (r["BZ"] as? String) ?? ""
+                    return "\(t) · \(k) · \(s)".trimmingCharacters(in: .whitespaces)
+                }.joined(separator: "\n")
+                DispatchQueue.main.async { repairText = txt; showRepairAlert = true }
+            } catch {
+                DispatchQueue.main.async {
+                    repairText = "报修接口失败：\(error.localizedDescription)"
+                    showRepairAlert = true
+                }
+            }
+        }
+    }
+
+    private func daysToCet() -> Int {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 19
+        guard let exam = cal.date(from: c) else { return 0 }
+        let d = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: exam)).day ?? 0
+        return max(0, d)
+    }
+
     private func fetchDorm() {
         let creds = Creds()
         let u = creds.user(realm: .portal)
@@ -440,6 +483,13 @@ struct LifeView: View {
                 }.joined(separator: "\n")
                 DispatchQueue.main.async {
                     dormText = rows.isEmpty ? "暂无宿舍卫生记录" : "最新 \(rows.count) 条：\n" + top
+                    if let f = rows.first {
+                        let room = "\(f["SSLMC"] as? String ?? "")-\(f["FJH"] as? String ?? "")"
+                        let score = f["FS"] as? Double ?? 0
+                        let date = f["JCRQ"] as? String ?? ""
+                        dormSub = "\(date) · \(room) · \(Int(score)) 分"
+                        UserDefaults.standard.set(dormSub, forKey: "dorm.latest")
+                    }
                     showDormAlert = true
                 }
             } catch {
