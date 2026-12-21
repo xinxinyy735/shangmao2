@@ -171,14 +171,8 @@ final class PortalApi {
         let post = follow(casURL, method: "POST",
                    headers: ["Content-Type": "application/x-www-form-urlencoded", "Referer": casURL, "Origin": client],
                    body: body)
-        // 抓 CAS 的提示（验证码 / 密码错误 / 锁定 等）
-        for kw in ["验证码", "密码错误", "密码不正确", "锁定", "无效", "不存在", "过期"] {
-            if let r = post.text.range(of: kw) {
-                let s = post.text[r.lowerBound...].prefix(50).replacingOccurrences(of: "\n", with: " ")
-                break
-            }
-        }
-        let eh = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
+        if post.status >= 400 { throw PortalError.message("学校认证服务返回 HTTP \(post.status)") }
+        _ = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
         let me = portalJson("/getLoginUser")
         let data = me["data"] as? [String: Any] ?? [:]
         let name = data["userName"] as? String ?? ""

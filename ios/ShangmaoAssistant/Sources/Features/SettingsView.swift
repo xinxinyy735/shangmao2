@@ -150,16 +150,7 @@ struct SettingsView: View {
             Button("保存") {}
             Button("取消", role: .cancel) {}
         }
-        .alert("学业统计", isPresented: $showStats) {
-            Button("好") {}
-        } message: {
-            let total = max(1, Int(termWeeks) ?? 18)
-            Text("学期进度：\(min(100, model.week * 100 / total))%（第 \(model.week) / \(total) 周）\n周课时：\(model.courses.count) 门课已保存\n考试周：第 \(total) 周")
-        }
-        .alert("成绩与绩点", isPresented: $showGrades) {
-            Button("好") {}
-        } message: {
-            Text("当前还没有成绩数据。可手动录入或从教务导入（下一批接入）。")
-        }
+        .sheet(isPresented:$showStats) { AcademicStats() }
+        .sheet(isPresented:$showGrades) { GradeBook() }
     }
 }

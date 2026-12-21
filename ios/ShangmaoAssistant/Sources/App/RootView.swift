@@ -9,6 +9,7 @@ struct RootView: View {
         ZStack {
             Color.tguBg.ignoresSafeArea()
             if ready {
+                ZStack {
                 Group {
                     switch tab {
                     case 0: ScheduleView()
@@ -19,6 +20,7 @@ struct RootView: View {
                     }
                 }.id(tab)
                 .transition(.asymmetric(insertion: .offset(x: direction*18).combined(with: .opacity), removal: .opacity))
+                }.frame(maxWidth:.infinity,maxHeight:.infinity)
                 .safeAreaInset(edge: .bottom,spacing: 0) {
                     Dock(tab: tab) { next in
                         direction = next > tab ? 1 : -1

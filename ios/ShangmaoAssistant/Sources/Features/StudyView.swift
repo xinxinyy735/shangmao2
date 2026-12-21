@@ -51,25 +51,17 @@ struct StudyView: View {
 
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
                     toolTile("📈", "学业统计", "进度 · 课时 · 考试周") { showStats = true }
-                    toolTile("📝", "成绩与绩点", "录入或从教务导入") { showGrades = true }
+                    toolTile("📝", "成绩与绩点", "录入成绩 · 计算绩点") { showGrades = true }
                     toolTile("📚", "已选课程", "本学期全部课程") { showAll = true }
-                    toolTile("🗓️", "考试周", "第 18 周") { showExam = true }
+                    toolTile("🗓️", "考试周", "第 \(AppModel.total) 周") { showExam = true }
                 }
                 .padding(.horizontal, 18)
             }
             .padding(.bottom, 30)
         }
         .background(Color.tguBg)
-        .sheet(isPresented: $showStats) {
-            infoSheet("学业统计", lines: [
-                "当前进度：第 \(model.week) 周 / 共 18 周",
-                "已选课程：\(model.courses.count) 门",
-                "本学期：2026-2027 学年 第 1 学期"
-            ])
-        }
-        .sheet(isPresented: $showGrades) {
-            infoSheet("成绩与绩点", lines: ["还没有成绩，先录一门试试"])
-        }
+        .sheet(isPresented: $showStats) { AcademicStats() }
+        .sheet(isPresented: $showGrades) { GradeBook() }
         .sheet(isPresented: $showAll) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
@@ -87,7 +79,7 @@ struct StudyView: View {
             }
         }
         .sheet(isPresented: $showExam) {
-            infoSheet("考试周", lines: ["第 18 周", "考试周安排以教务通知为准"])
+            infoSheet("考试周", lines: ["第 \(AppModel.total) 周", "考试周安排以教务通知为准"])
         }
     }
 
