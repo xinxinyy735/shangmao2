@@ -173,6 +173,7 @@ final class PortalApi {
         let lt = pick(html, "name=\"lt\"[^>]*value=\"([^\"]*)\"")
         let salt = pick(html, "id=\"pwdEncryptSalt\"[^>]*value=\"([^\"]+)\"")
         if salt.isEmpty || execution.isEmpty { throw PortalError.message("CAS 登录页解析失败") }
+        loginTrace += " ex=\(execution.count) lt=\(lt.count) salt=\(salt.count) user=\(user)"
         let enc = PortalApi.encryptPassword(pass, salt: salt)
         if enc.isEmpty { throw PortalError.message("密码加密失败") }
         func esc(_ s: String) -> String {
@@ -186,7 +187,8 @@ final class PortalApi {
         let post = follow(casURL, method: "POST",
                    headers: ["Content-Type": "application/x-www-form-urlencoded", "Referer": casURL, "Origin": client],
                    body: body)
-        loginTrace += " | POST \(post.status) loc=\(String((post.headers["location"] ?? "").prefix(80)))"
+        let pbody = post.text.replacingOccurrences(of: "\n", with: " ").prefix(240)
+        loginTrace += " | POST \(post.status) loc=\(String((post.headers["location"] ?? "").prefix(80))) body=\(pbody)"
         let eh = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
         loginTrace += " | ehall \(eh.status) loc=\(String((eh.headers["location"] ?? "").prefix(60)))"
         let me = portalJson("/getLoginUser")
