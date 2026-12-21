@@ -8,55 +8,48 @@ struct AgendaView: View {
     @AppStorage(Reminders.keyAt) private var remindAtStart = true
 
     @State private var selected: Course?
+    private func status(_ c:Course) -> some View {
+        let now = SchoolPeriods.nowMinutes()
+        let a = SchoolPeriods.winter.first { $0.index == c.start }.map { SchoolPeriods.minutes($0.start) } ?? 0
+        let b = SchoolPeriods.winter.first { $0.index == c.end }.map { SchoolPeriods.minutes($0.end) } ?? 0
+        let color:Color = now < a ? .tguBlue : now < b ? .tguRed : .tguSub
+        return Text(now < a ? "待上课" : now < b ? "上课中" : "已结束")
+            .font(.system(size:12,weight:.bold)).padding(6).foregroundColor(color).background(color.opacity(0.09)).cornerRadius(9)
+    }
     var body: some View {
         let today = AppModel.todayWeekday()
         let todayList = model.courses
             .filter { $0.day == today && $0.active(in: model.week) }
             .sorted { $0.start < $1.start }
-        let weekList = model.courses
-            .filter { $0.active(in: model.week) }
-            .sorted { ($0.day, $0.start) < ($1.day, $1.start) }
-        let weekCN = ["一", "二", "三", "四", "五", "六", "日"][max(0, today - 1)]
-
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TguPageHeader(title: "日程", sub: "\(AppModel.dayLabel) · 第 \(model.week) 周")
                     .padding(.horizontal, 18)
 
-                TguCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if todayList.isEmpty {
-                            Text("🌤️  今天没课，去图书馆坐坐").foregroundColor(.tguSub).padding(.vertical, 12)
-                        }
-                        ForEach(todayList) { c in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(c.name).font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
-                                Text("\(SchoolPeriods.timeRange(c)) · 第 \(c.start)-\(c.end) 节 · \(c.room)")
-                                    .font(.system(size: 12)).foregroundColor(.tguSub)
-                                if !c.teacher.isEmpty {
-                                    Text(c.teacher).font(.system(size: 12)).foregroundColor(.tguSub)
+                if todayList.isEmpty {
+                    TguCard {
+                        VStack(spacing:6) {
+                            Text("🌤️").font(.system(size:30))
+                            Text("今天没课，去图书馆坐坐").font(.system(size:15,weight:.bold))
+                        }.frame(maxWidth:.infinity)
+                    }.padding(.horizontal,18)
+                }
+                ForEach(todayList) { c in
+                    Button { selected = c } label: {
+                        TguCard {
+                            VStack(alignment:.leading,spacing:4) {
+                                HStack {
+                                    Text(SchoolPeriods.timeRange(c)).bold()
+                                    Spacer()
+                                    status(c)
                                 }
+                                Text(c.name).font(.system(size:16.5,weight:.bold)).padding(.top,4)
+                                Text("\(c.teacher) · \(c.room) · 第 \(c.start)-\(c.end) 节")
+                                    .font(.system(size:12.5)).foregroundColor(.tguSub)
                             }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.vertical, 10).contentShape(Rectangle()).onTapGesture { selected = c }
                         }
-                    }
+                    }.buttonStyle(.plain).padding(.horizontal,18)
                 }
-                .padding(.horizontal, 18)
-
-                TguCard {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("本周全部").font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
-                            .padding(.top, 10)
-                        ForEach(weekList) { c in
-                            Text("周\(c.day) 第\(c.start)-\(c.end)节  \(c.name)  \(c.room)")
-                                .font(.system(size: 12)).foregroundColor(.tguInk)
-                                .padding(.vertical, 5)
-                        }
-                    }
-                }
-                .padding(.horizontal, 18)
-
                 Text("上课提醒")
                     .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
                     .padding(.horizontal, 20)
@@ -97,7 +90,7 @@ struct AgendaView: View {
         }
         .sheet(item: $selected) { CourseEditor(course: $0) }
         .onAppear {
-            Reminders.requestAuth()
+            if remindOn { Reminders.requestAuth() }
             Reminders.reschedule(courses: model.courses)
         }
         .onChange(of: remindOn) { _ in

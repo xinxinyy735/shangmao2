@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "ShangmaoCore", targets: ["ShangmaoCore"])
     ],
     targets: [
-        .target(name: "ShangmaoCore", path: "Sources/ShangmaoCore")
+        .target(name: "ShangmaoCore", path: "Sources/ShangmaoCore"),
+        .testTarget(name:"ShangmaoCoreTests", dependencies:["ShangmaoCore"])
     ]
 )

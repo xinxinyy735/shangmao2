@@ -30,6 +30,14 @@ final class AppModel: ObservableObject {
            let list = try? JSONDecoder().decode([Course].self, from: data) {
             courses = list
         }
+        #if targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-previewTab") {
+            courses = ["大学英语","高等数学","体育","跨境电子商务实务","商务沟通","会计基础","信息技术"].enumerated().map { index, title in
+                let start = (index % 3)*2+1
+                return Course(name:title,teacher:"王老师",room:"A20"+String(index),day:index+1,start:start,end:start+1,ranges:[[1,18]])
+            }
+        }
+        #endif
         let w = UserDefaults.standard.integer(forKey: weekKey)
         week = min(AppModel.total,w > 0 ? w : AppModel.semesterWeek())
     }

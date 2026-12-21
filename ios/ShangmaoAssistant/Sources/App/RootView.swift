@@ -2,7 +2,11 @@ import SwiftUI
 
 struct RootView: View {
     @AppStorage("welcomeDone") private var ready = false
+    #if targetEnvironment(simulator)
+    @State private var tab = UserDefaults.standard.integer(forKey:"previewTab")
+    #else
     @State private var tab = 0
+    #endif
     @State private var direction: CGFloat = 1
     @Environment(\.accessibilityReduceMotion) var reduce
     var body: some View {
