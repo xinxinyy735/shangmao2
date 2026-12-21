@@ -37,7 +37,7 @@ struct TguTabBar: View {
 
     private var glassAlpha: Double { max(0.72, 0.55 + 0.45 * (glass / 100)) }
     private let items: [(String, String)] = [
-        ("课", "课程"), ("日", "日程"), ("学", "学习"), ("生", "生活"), ("我", "我的")
+        ("calendar", "课程"), ("clock", "日程"), ("book", "学习"), ("bag", "生活"), ("person", "我的")
     ]
 
     var body: some View {
@@ -46,24 +46,25 @@ struct TguTabBar: View {
                 Button {
                     tab = i
                 } label: {
-                    VStack(spacing: 2) {
-                        Text(items[i].0)
-                            .font(.system(size: 15, weight: i == tab ? .bold : .regular))
-                            .foregroundColor(i == tab ? .tguBlue : .tguSub)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 2)
-                            .background(i == tab ? Color.tguBlueSoft : Color.clear)
-                            .cornerRadius(14)
+                    HStack(spacing: 3) {
+                        Image(systemName: items[i].0)
+                            .font(.system(size: 15, weight: i == tab ? .semibold : .regular))
                         Text(items[i].1)
-                            .font(.system(size: 10.5))
-                            .foregroundColor(i == tab ? .tguBlue : .tguSub)
+                            .font(.system(size: 11, weight: i == tab ? .semibold : .regular))
                     }
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .foregroundColor(i == tab ? .tguBlue : .tguSub)
+                    .padding(.vertical, 9)
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity)
+                    .background(i == tab ? Color.tguBlueSoft : Color.clear)
+                    .cornerRadius(18)
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 5)
         .padding(.horizontal, 6)
         .background(Color.white.opacity(glassAlpha))
         .cornerRadius(26)

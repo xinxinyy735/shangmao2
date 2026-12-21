@@ -20,7 +20,7 @@ struct ScheduleView: View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 10) {
                     Text("🍃").font(.system(size: 26))
-                    Text("\(greetingText())，\(nick.isEmpty ? "同学" : nick + "同学")")
+                    Text("\(greetingText())，\(nick.isEmpty ? "同学" : (nick == "同学" ? "同学" : nick + "同学"))")
                         .font(.system(size: 26, weight: .bold)).foregroundColor(.tguInk)
                         .lineLimit(1).minimumScaleFactor(0.7)
                 }
