@@ -103,7 +103,8 @@ final class AppModel: ObservableObject {
 
     func importJSON(_ text: String) -> Bool {
         let list = Course.parse(json: text)
-        if list.isEmpty { return false }
+        guard !list.isEmpty, let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String:Any],
+              let rows = object["courses"] as? [[String:Any]], rows.count == list.count else { return false }
         courses = list
         save()
         return true

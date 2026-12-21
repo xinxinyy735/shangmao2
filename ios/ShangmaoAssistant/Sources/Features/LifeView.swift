@@ -45,7 +45,7 @@ struct LifeView: View {
     }
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 10) {
                 TguPageHeader(title: "生活", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
                     .padding(.horizontal, 18)
 

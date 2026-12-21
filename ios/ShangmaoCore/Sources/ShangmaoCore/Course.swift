@@ -28,7 +28,7 @@ public struct Course: Codable, Identifiable, Hashable {
 
     public static func intVal(_ v: Any?) -> Int {
         if let i = v as? Int { return i }
-        if let d = v as? Double { return Int(d) }
+        if let d = v as? Double { return Int(exactly:d) ?? 0 }
         if let n = v as? NSNumber { return n.intValue }
         if let s = v as? String { return Int(s) ?? 0 }
         return 0
@@ -56,6 +56,11 @@ public struct Course: Codable, Identifiable, Hashable {
                 let b = intVal(w[1])
                 if a > 0 && b > 0 { ranges.append([a, b]) }
             }
+            let day = intVal(it["day"])
+            let start = intVal(it["start"])
+            let end = intVal(it["end"])
+            guard (1...7).contains(day), (1...13).contains(start), end >= start, end <= 13,
+                  !ranges.isEmpty, ranges.allSatisfy({ $0[0] <= $0[1] && $0[1] <= 52 }) else { continue }
             out.append(Course(name: name,
                               teacher: (it["teacher"] as? String) ?? "",
                               room: (it["room"] as? String) ?? "",

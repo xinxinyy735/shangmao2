@@ -4,7 +4,7 @@ import ShangmaoCore
 struct ScheduleView: View {
     @EnvironmentObject var model: AppModel
     @AppStorage("nick") var nick = ""
-    @AppStorage("termLabel") var term = "2026-2027 学年 第 1 学期"
+    @AppStorage("termLabel") var term = "2026-2027学年 第1学期"
     @AppStorage("lastSync") var sync = ""
     @State private var arranging = false
     @State private var search = false
@@ -17,7 +17,7 @@ struct ScheduleView: View {
     private var list: [Course] { model.courses.filter { $0.active(in: week) } }
     private var greeting: String {
         let hour = AppModel.calendar.component(.hour, from: Date())
-        return hour < 11 ? "早上好" : hour < 14 ? "中午好" : hour < 18 ? "下午好" : "晚上好"
+        return (5..<9).contains(hour) ? "早上好" : hour < 11 ? "上午好" : hour < 13 ? "中午好" : hour < 18 ? "下午好" : "晚上好"
     }
     var body: some View {
         ScrollView {
@@ -32,7 +32,7 @@ struct ScheduleView: View {
                 TimelineView(.periodic(from: .now, by: 60)) { ctx in
                     TodayCard(date: ctx.date, courses: list)
                 }.padding(.bottom,16)
-                HStack(spacing: 5) {
+                HStack(spacing: 7) {
                     Text("第 \(week) 周").font(.system(size: 15,weight: .bold)).fixedSize()
                     Text(term).font(.system(size: 11.5)).foregroundColor(.tguSub).lineLimit(1).minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
@@ -86,7 +86,7 @@ struct ScheduleView: View {
     }
     private func control(_ title: String,_ label: String,action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size: 20)).frame(width: 31,height: 31).background(Color.white).clipShape(Circle())
+            Text(title).font(.system(size:16)).foregroundColor(.tguInk).frame(width:34,height:34).background(Color.white).cornerRadius(14).overlay(RoundedRectangle(cornerRadius:14).stroke(Color(rgb:0xe0e0e0)))
         }.accessibilityLabel(label)
     }
     private func period(_ y: CGFloat) -> Int { max(1,min(13,1+Int((y-52)/60))) }
@@ -151,7 +151,7 @@ extension Course {
 
 extension AppModel {
     static var dayLabel: String {
-        todayText() + " 星期" + ["一","二","三","四","五","六","日"][todayWeekday()-1]
+        todayText() + " 周" + ["一","二","三","四","五","六","日"][todayWeekday()-1]
     }
     static var total: Int { min(52,max(1,Int(UserDefaults.standard.string(forKey:"termWeeks") ?? "") ?? 18)) }
 }

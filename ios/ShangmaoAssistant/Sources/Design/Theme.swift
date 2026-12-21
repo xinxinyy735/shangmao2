@@ -42,16 +42,16 @@ struct TguRow: View {
     let icon: String
     let title: String
     var sub = ""
+    var life = false
     var body: some View {
-        HStack(spacing: 12) {
-            Text(icon).font(.system(size: 19)).frame(width: 38,height: 38)
-                .background(Color.tguBlueSoft).cornerRadius(12)
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 15,weight: .bold)).foregroundColor(.tguInk)
-                if !sub.isEmpty { Text(sub).font(.system(size: 12)).foregroundColor(.tguSub) }
+        HStack(spacing: 10) {
+            Text(icon).font(.system(size: life ? 20 : 17)).frame(width:24)
+            VStack(alignment:.leading,spacing: 2) {
+                Text(title).font(.system(size: life ? 15.5 : 15,weight:.bold)).foregroundColor(.tguInk)
+                if !sub.isEmpty { Text(sub).font(.system(size: life ? 12 : 11.5)).foregroundColor(.tguSub) }
             }
-            Spacer(minLength: 0)
-            Text("›").foregroundColor(.tguSub)
-        }.padding(.vertical, 6).contentShape(Rectangle())
+            Spacer(minLength:0)
+            if !life { Text("›").font(.system(size:18)).foregroundColor(.tguSub) }
+        }.padding(.vertical,life ? 0 : 11).contentShape(Rectangle())
     }
 }

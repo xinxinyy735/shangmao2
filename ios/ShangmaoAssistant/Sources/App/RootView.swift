@@ -37,7 +37,7 @@ private struct Dock: View {
     let select: (Int) -> Void
     @Environment(\.accessibilityReduceMotion) var reduce
     let labels = ["课程","日程","学习","生活","我的"]
-    let icons = ["calendar","clock","book","bag","person"]
+
     var body: some View {
         GeometryReader { proxy in
             let width = proxy.size.width / 5
@@ -52,7 +52,7 @@ private struct Dock: View {
                     ForEach(0..<5) { i in
                         Button { select(i) } label: {
                             HStack(spacing: 5) {
-                                Image(systemName: icons[i]).font(.system(size: 19)).frame(width: 22)
+                                DockIcon(index:i).stroke(style: StrokeStyle(lineWidth:1.7,lineCap:.round,lineJoin:.round)).frame(width:22,height:22)
                                 Text(labels[i]).font(.system(size: 11.5,weight: tab == i ? .bold : .regular))
                                     .lineLimit(1).minimumScaleFactor(0.75)
                             }.foregroundColor(tab == i ? .tguBlue : .tguSub)

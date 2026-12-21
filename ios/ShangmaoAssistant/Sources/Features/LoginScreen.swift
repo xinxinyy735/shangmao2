@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ShangmaoCore
 
 /// 教务登录：纯接口登录（CAS 纯 HTTP → ehall → jsxsd 课表），不再用 WKWebView / HTML 页面
 struct LoginScreen: View {
@@ -100,7 +101,7 @@ struct LoginScreen: View {
                 model.creds.save(realm: .portal, user: u, pass: p)
                 let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
                 let json = PortalApi.shared.coursesJSON(html: html)
-                let n = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["courses"] as? [[String: Any]] ?? []
+                let n = Course.parse(json:json)
                 if n.isEmpty {
                     DispatchQueue.main.async {
                         busy = false
