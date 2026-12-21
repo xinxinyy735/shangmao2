@@ -2,6 +2,7 @@ import SwiftUI
 import ShangmaoCore
 
 struct ScheduleView: View {
+    @State private var detail: Course?
     @EnvironmentObject var model: AppModel
 
     private let days = ["一", "二", "三", "四", "五", "六", "日"]
@@ -77,6 +78,7 @@ struct ScheduleView: View {
                                            height: CGFloat(max(1, min(c.end, rows) - c.start + 1)) * rowH - 4)
                                     .offset(x: 44 + CGFloat(max(0, c.day - 1)) * colW + 2,
                                             y: CGFloat(max(0, c.start - 1)) * rowH + 2)
+                                    .onTapGesture { detail = c }
                             }
                         }
                         .frame(height: rowH * CGFloat(rows), alignment: .topLeading)
@@ -87,6 +89,9 @@ struct ScheduleView: View {
             }
         }
         .background(Color.tguBg)
+        .sheet(item: $detail) { c in
+            CourseDetailSheet(course: c, currentWeek: model.week)
+        }
     }
 
     @ViewBuilder
@@ -160,5 +165,48 @@ struct CourseTile: View {
         .background(color.opacity(0.18))
         .cornerRadius(9)
         .overlay(RoundedRectangle(cornerRadius: 9).stroke(color.opacity(0.28), lineWidth: 1))
+    }
+}
+
+struct CourseDetailSheet: View {
+    let course: Course
+    let currentWeek: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(course.name).font(.system(size: 20, weight: .bold)).foregroundColor(.tguInk)
+            Text("\(SchoolPeriods.timeRange(course)) · 周\(["一","二","三","四","五","六","日"][max(0, min(6, course.day - 1))]) · 第 \(course.start)-\(course.end) 节")
+                .font(.system(size: 13)).foregroundColor(.tguSub)
+            Text("教师：\(course.teacher)").font(.system(size: 13)).foregroundColor(.tguInk)
+            Text("地点：\(course.room)").font(.system(size: 13)).foregroundColor(.tguInk)
+            Text("周次：\(weekText)").font(.system(size: 13)).foregroundColor(.tguInk)
+            Text("进度：\(progressText)")
+                .font(.system(size: 13, weight: .semibold)).foregroundColor(.tguBlue)
+            Spacer()
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.tguBg)
+    }
+
+    private var weekText: String {
+        let parts = course.ranges.filter { $0.count >= 2 }.map { "第\($0[0])-\($0[1])周" }
+        return parts.isEmpty ? "未标注" : parts.joined(separator: "、")
+    }
+
+    private var progressText: String {
+        var total = 0, done = 0, thisWeek = false
+        for r in course.ranges where r.count >= 2 {
+            let a = r[0], b = max(r[0], r[1])
+            for w in a...b {
+                total += 1
+                if w < currentWeek { done += 1 }
+                if w == currentWeek { thisWeek = true }
+            }
+        }
+        if total == 0 { return "周次未标注" }
+        var s = "共 \(total) 周 · 已过 \(done) 周 · 还剩 \(total - done) 周"
+        s += done >= total ? " · 已结课" : (thisWeek ? " · 本周有课" : " · 本周没课")
+        return s
     }
 }

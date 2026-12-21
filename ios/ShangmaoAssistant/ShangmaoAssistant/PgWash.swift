@@ -8,7 +8,18 @@ enum PgWash {
     private static let channel = "android_app"
     private static let version = "1.151.1"
     private static let ua = "QEUser/1.151.1 (com.qiekj.user; build:402; Android 13; userChannel:android_app; version:1.151.1) OkHttp/4.12.0"
-    static var token = "guest"
+    static var token: String {
+        get { UserDefaults.standard.string(forKey: "pg.token") ?? "guest" }
+        set {
+            let t = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            UserDefaults.standard.set(t.isEmpty ? "guest" : t, forKey: "pg.token")
+        }
+    }
+
+    static var loggedIn: Bool {
+        let t = token
+        return !t.isEmpty && t != "guest"
+    }
 
     private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
 
@@ -112,11 +123,13 @@ enum PgWash {
         else if errCode == "4204" || errCode == "99" { kind = "offline" }
         else if errCode == "-100" || errCode == "4000" || errCode == "4107" || errCode == "5023" { kind = "fault" }
         else { kind = "unknown" }
+        let orgId = (det?["orgId"] as? String) ?? (sd?["orgId"] as? String) ?? ""
         return [
             "ok": true,
             "goodsId": goodsId,
             "name": det?["name"] as? String ?? "",
             "orgName": det?["orgName"] as? String ?? "",
+            "orgId": orgId,
             "status": kind,
             "remain": remain,
             "skus": sku
@@ -133,5 +146,40 @@ enum PgWash {
         case "disabled": return "停用"
         default: return "未知"
         }
+    }
+
+    // ---------- 下单 / 支付 / 订单 ----------
+
+    static func createTrade(goodsId: String, skuId: String, orgId: String) -> [String: Any] {
+        let promotions = "[{\"assetId\":\"0\",\"oldPromotionId\":\"3482\",\"orgId\":\"" + orgId
+            + "\",\"promotionId\":\"0\",\"promotionType\":\"4\"}]"
+        let items = "[{\"amount\":\"1\",\"goodsId\":\"" + goodsId + "\",\"num\":\"1\",\"skuId\":\""
+            + skuId + "\",\"soldType\":\"1\"}]"
+        let r = call("/trade/create", ["promotions": promotions, "items": items])
+        let ok = (r?["code"] as? Int ?? -1) == 0
+        var out: [String: Any] = ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "下单成功" : "下单失败")]
+        if ok, let d = r?["data"] as? [String: Any] { out["orderNo"] = d["orderId"] as? String ?? "" }
+        return out
+    }
+
+    static func prePay(_ orderNo: String, _ payType: Int) -> [String: Any] {
+        let r = call("/pay/unify/prePay", ["orderNo": orderNo, "payType": String(payType)])
+        let ok = (r?["code"] as? Int ?? -1) == 0
+        let d = r?["data"] as? [String: Any]
+        return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "ok" : "取支付串失败"),
+                "prepayParam": d?["prepayParam"] as? String ?? ""]
+    }
+
+    static func walletPay(_ orderNo: String) -> [String: Any] {
+        let r = call("/pay/unify/pay", ["orderNo": orderNo, "payType": "2"])
+        let ok = (r?["code"] as? Int ?? -1) == 0
+        return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "支付成功" : "余额支付失败")]
+    }
+
+    static func payStatus(_ orderNo: String, _ payType: Int) -> [String: Any] {
+        let r = call("/order/pay_status", ["orderNo": orderNo, "payType": String(payType)])
+        let paid = r?["data"] as? Bool ?? false
+        return ["ok": (r?["code"] as? Int ?? -1) == 0, "paid": paid,
+                "msg": (r?["msg"] as? String) ?? (paid ? "已支付" : "未支付")]
     }
 }

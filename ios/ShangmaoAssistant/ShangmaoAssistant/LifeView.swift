@@ -18,6 +18,16 @@ struct LifeView: View {
     @State private var showPg = false
     @State private var showScanner = false
     @State private var pgFavs: [String] = []
+    @State private var pgSkus: [[String: Any]] = []
+    @State private var pgGoodsId = ""
+    @State private var pgOrgId = ""
+    @State private var pgOrderNo = ""
+    @State private var showPgLogin = false
+    @State private var showPayChoice = false
+    @State private var showPgAlert = false
+    @State private var pgAlertText = ""
+    @State private var pgPhone = ""
+    @State private var pgVerify = ""
     @State private var showShower = false
     @State private var showerToken = ""
     @State private var showerText = ""
@@ -69,6 +79,15 @@ struct LifeView: View {
         .onAppear {
             pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
         }
+        .confirmationDialog("选择支付方式", isPresented: $showPayChoice, titleVisibility: .visible) {
+            Button("钱包余额支付") { pgPay(2) }
+            Button("支付宝") { pgPay(13) }
+            Button("微信支付") { pgPay(32) }
+            Button("取消", role: .cancel) { }
+        }
+        .alert("洗衣（胖乖）", isPresented: $showPgAlert) {
+            Button("好", role: .cancel) { }
+        } message: { Text(pgAlertText) }
         .sheet(isPresented: $showWeb) {
             WebSheet(title: webTitle, urlString: webURL)
         }
@@ -133,9 +152,29 @@ struct LifeView: View {
                     Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                if !pgSkus.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(Array(pgSkus.enumerated()), id: \.offset) { _, sk in
+                            HStack {
+                                Text("\(sk["name"] as? String ?? "套餐")  ¥\(sk["discountPrice"] as? String ?? sk["price"] as? String ?? "")")
+                                    .font(.system(size: 13))
+                                Spacer()
+                                Button("下单") { pgOrder(sk) }
+                                    .font(.system(size: 13)).foregroundColor(.tguBlue)
+                            }
+                        }
+                    }
+                }
+                HStack(spacing: 12) {
+                    Button("登录胖乖") { showPgLogin = true }
+                        .font(.system(size: 13)).foregroundColor(.tguBlue)
+                    Text(PgWash.loggedIn ? "已登录，可下单支付" : "当前 guest（仅查询）")
+                        .font(.system(size: 12)).foregroundColor(.tguSub)
+                }
                 Button("关闭") { showPg = false }
             }
             .padding(24)
+            .sheet(isPresented: $showPgLogin) { pgLoginSheet }
             .sheet(isPresented: $showScanner) {
                 QRScannerView { code in
                     showScanner = false
@@ -241,6 +280,76 @@ struct LifeView: View {
         return nil
     }
 
+    private var pgLoginSheet: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("登录胖乖").font(.system(size: 18, weight: .bold))
+            TextField("手机号", text: $pgPhone)
+                .keyboardType(.phonePad).textFieldStyle(.roundedBorder)
+            TextField("短信验证码", text: $pgVerify)
+                .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
+            HStack(spacing: 14) {
+                Button("发验证码") {
+                    let ph = pgPhone
+                    DispatchQueue.global().async {
+                        let r = PgWash.sendCode(ph)
+                        DispatchQueue.main.async {
+                            pgAlertText = r["msg"] as? String ?? ""
+                            showPgAlert = true
+                        }
+                    }
+                }
+                Button("登录") {
+                    let ph = pgPhone, cd = pgVerify
+                    DispatchQueue.global().async {
+                        let r = PgWash.login(ph, cd)
+                        DispatchQueue.main.async {
+                            pgAlertText = r["msg"] as? String ?? ""
+                            showPgAlert = true
+                            if r["ok"] as? Bool ?? false { showPgLogin = false }
+                        }
+                    }
+                }
+            }
+            .font(.system(size: 14)).foregroundColor(.tguBlue)
+            Button("关闭") { showPgLogin = false }
+                .padding(.top, 6)
+        }
+        .padding(24)
+    }
+
+    private func pgOrder(_ sku: [String: Any]) {
+        if !PgWash.loggedIn { showPgLogin = true; return }
+        let skuId = sku["skuId"] as? String ?? ""
+        let gid = pgGoodsId, oid = pgOrgId
+        pgText = "下单中…"
+        DispatchQueue.global().async {
+            let tr = PgWash.createTrade(goodsId: gid, skuId: skuId, orgId: oid)
+            DispatchQueue.main.async {
+                if tr["ok"] as? Bool ?? false {
+                    pgOrderNo = tr["orderNo"] as? String ?? ""
+                    showPayChoice = true
+                } else {
+                    pgAlertText = tr["msg"] as? String ?? "下单失败"
+                    showPgAlert = true
+                }
+            }
+        }
+    }
+
+    private func pgPay(_ payType: Int) {
+        let orderNo = pgOrderNo
+        pgText = "支付中…"
+        DispatchQueue.global().async {
+            let r = payType == 2 ? PgWash.walletPay(orderNo) : PgWash.prePay(orderNo, payType)
+            let extra = r["prepayParam"] as? String ?? ""
+            let msg = (r["msg"] as? String ?? "") + (extra.isEmpty ? "" : "\n" + extra)
+            DispatchQueue.main.async {
+                pgAlertText = msg
+                showPgAlert = true
+            }
+        }
+    }
+
     private func queryPg(_ raw: String) {
         let c = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if c.isEmpty { pgText = "先填机器码或扫码"; return }
@@ -250,9 +359,15 @@ struct LifeView: View {
             let t = LifeView.formatPg(r)
             if r["ok"] as? Bool ?? false {
                 let nm = r["name"] as? String ?? ""
+                let skus = r["skus"] as? [[String: Any]] ?? []
+                let gid = r["goodsId"] as? String ?? ""
+                let oid = r["orgId"] as? String ?? ""
                 DispatchQueue.main.async {
                     LifeView.savePgFav(code: c, name: nm)
                     pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
+                    pgSkus = skus
+                    pgGoodsId = gid
+                    pgOrgId = oid
                     pgText = t
                 }
             } else {
