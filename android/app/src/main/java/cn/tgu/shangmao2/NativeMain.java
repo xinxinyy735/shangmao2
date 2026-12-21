@@ -51,6 +51,18 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         try {
+            if (!getSharedPreferences("tgu", MODE_PRIVATE).getBoolean("welcome_done", false)) {
+                Data tmp = Data.load(this);
+                String nm = tmp.nick();
+                if (nm == null || nm.trim().isEmpty()) {
+                    startActivity(new Intent(this, WelcomeActivity.class));
+                    finish();
+                    return;
+                }
+                getSharedPreferences("tgu", MODE_PRIVATE).edit().putBoolean("welcome_done", true).apply();
+            }
+        } catch (Throwable ignored) { }
+        try {
             android.view.Window win = getWindow();
             win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
             win.setStatusBarColor(0x00000000);
@@ -101,6 +113,10 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         });
         root.requestApplyInsets();
         buildTab(0);
+        String startJson = getIntent() != null ? getIntent().getStringExtra(WebLoginActivity.EXTRA_RESULT) : null;
+        if (startJson != null) {
+            try { mergeFetched(startJson); } catch (Throwable ignored) { }
+        }
         runLog("native start v" + versionName());
 
         // 第一次启动：尝试从旧版 H5 的 localStorage 迁移课表/成绩/宿舍

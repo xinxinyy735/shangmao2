@@ -176,6 +176,20 @@ public class LoginActivity extends Activity {
         }
         if (firstRun) {
             sub.setText("cx".equals(mode) ? "第一次使用学习通：登录一次，之后自动抓取" : "第一次使用：登录一次，之后自动抓取");
+            TextView skip = new TextView(this);
+            skip.setText("先逛逛，稍后在「我的」里登录");
+            skip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            skip.setTextColor(0xFF6A6A75);
+            skip.setGravity(Gravity.CENTER);
+            skip.setPadding(0, dp(16), 0, 0);
+            skip.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setResult(RESULT_OK, new Intent());
+                    finish();
+                }
+            });
+            root.addView(skip);
         }
     }
 

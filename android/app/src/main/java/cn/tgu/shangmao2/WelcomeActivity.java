@@ -128,11 +128,10 @@ public class WelcomeActivity extends Activity {
                 go.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        Intent d = new Intent();
-                        d.putExtra(PREF_NICK, getSharedPreferences("tgu", MODE_PRIVATE)
-                                .getString(PREF_NICK, ""));
-                        setResult(RESULT_OK, d);
-                        finish();
+                        Intent li = new Intent(WelcomeActivity.this, LoginActivity.class);
+                        li.putExtra("first", true);
+                        li.putExtra("mode", "admin");
+                        startActivityForResult(li, 9001);
                     }
                 }, 700);
             }
@@ -151,6 +150,19 @@ public class WelcomeActivity extends Activity {
 
         setContentView(root);
         name.requestFocus();
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == 9001) {
+            Intent m = new Intent(this, NativeMain.class);
+            if (data != null && data.getStringExtra(WebLoginActivity.EXTRA_RESULT) != null) {
+                m.putExtra(WebLoginActivity.EXTRA_RESULT, data.getStringExtra(WebLoginActivity.EXTRA_RESULT));
+            }
+            startActivity(m);
+            finish();
+        }
     }
 
     private int dp(int v) {

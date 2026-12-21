@@ -58,6 +58,17 @@ struct LoginScreen: View {
                 Text("账号密码仅保存在本机（Keychain），登录成功后直接通过接口拉取课表。")
                     .font(.system(size: 12))
                     .foregroundColor(.secondary)
+                Button {
+                    UserDefaults.standard.set(true, forKey: "firstLoginDone")
+                    dismiss()
+                } label: {
+                    Text("先逛逛，稍后在「我的」里登录")
+                        .font(.system(size: 13))
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 6)
             }
             .padding(22)
         }
@@ -82,6 +93,7 @@ struct LoginScreen: View {
                 let json = PortalApi.shared.coursesJSON(html: html)
                 DispatchQueue.main.async {
                     model.apply(json: json)
+                    UserDefaults.standard.set(true, forKey: "firstLoginDone")
                     busy = false
                     dismiss()
                 }
