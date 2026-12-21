@@ -1320,65 +1320,131 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     // ---------- 洗衣（胖乖） ----------
 
+    private LinearLayout pgBox;
+    private LinearLayout pgResultBox;
+    private EditText pgCodeInput;
+    private String pgPhoneText = "";
+    private String pgCodeText = "";
+
     private void pgDialog() {
         PgWash.loadToken(this);
-        LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
+        pgBox = Ui.col(this);
+        pgResultBox = null;
+        Sheets.bottom(this, "洗衣（胖乖）", pgBox, null, null);
+        pgRender();
+    }
 
-        // 常用机器（最近 4 台，点一下直接查）
+    private void pgRender() {
+        pgBox.removeAllViews();
+        if (PgWash.loggedIn()) pgRenderLogged();
+        else pgRenderLogin();
+    }
+
+    private void pgRenderLogin() {
+        TextView desc = Ui.text(this, 13, Ui.sub(this), false);
+        desc.setText("第一次用要绑一次手机号（只用来查设备和下单，不会外传）。");
+        pgBox.addView(desc);
+        final EditText phone = Sheets.input(this, "手机号", pgPhoneText);
+        phone.setSingleLine(true);
+        phone.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        pgBox.addView(phone);
+        LinearLayout codeRow = Ui.row(this);
+        final EditText code = Sheets.input(this, "短信验证码", pgCodeText);
+        code.setSingleLine(true);
+        codeRow.addView(code, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        Button send = Sheets.primary(this, "发验证码", Ui.text(this), v -> {
+            final String ph = phone.getText().toString().trim();
+            pgPhoneText = ph;
+            if (ph.isEmpty()) { Toast.makeText(this, "先填手机号", Toast.LENGTH_SHORT).show(); return; }
+            new Thread(() -> {
+                final JSONObject r = PgWash.sendCode(ph);
+                runOnUiThread(() -> Toast.makeText(this, r.optString("msg", "已发送"), Toast.LENGTH_SHORT).show());
+            }).start();
+        });
+        codeRow.addView(send);
+        pgBox.addView(codeRow, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 9), 0, 0));
+        Button login = Sheets.primary(this, "登录胖乖", 0xFFFFFFFF, v -> {
+            final String ph = phone.getText().toString().trim();
+            final String cd = code.getText().toString().trim();
+            pgPhoneText = ph;
+            pgCodeText = cd;
+            if (ph.isEmpty() || cd.isEmpty()) { Toast.makeText(this, "手机号和验证码都要填", Toast.LENGTH_SHORT).show(); return; }
+            new Thread(() -> {
+                final JSONObject r = PgWash.login(ph, cd);
+                if (r.optBoolean("ok", false)) PgWash.saveToken(this, r.optString("token", ""));
+                runOnUiThread(() -> {
+                    Toast.makeText(this, r.optString("msg", "登录完成"), Toast.LENGTH_SHORT).show();
+                    if (r.optBoolean("ok", false)) pgRender();
+                });
+            }).start();
+        });
+        pgBox.addView(login, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+    }
+
+    private void pgRenderLogged() {
         JSONArray favs = pgFavs();
         if (favs.length() > 0) {
             TextView lbl = Ui.text(this, 12, Ui.sub(this), true);
             lbl.setText("常用机器");
-            box.addView(lbl);
+            pgBox.addView(lbl);
             LinearLayout favRow = Ui.row(this);
             int shown = 0;
             for (int k = favs.length() - 1; k >= 0 && shown < 4; k--) {
-                final JSONObject f = favs.optJSONObject(k);
+                JSONObject f = favs.optJSONObject(k);
                 if (f == null) continue;
                 final String fcode = f.optString("code", "");
-                String fname = f.optString("name", fcode);
-                TextView chip = Sheets.chip(this, fname, Ui.BLUE);
-                chip.setOnClickListener(v -> queryPg(fcode));
-                if (shown > 0) {
-                    favRow.addView(chip, Ui.margin(new LinearLayout.LayoutParams(
-                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
-                            Ui.dp(this, 8), 0, 0, 0));
-                } else {
-                    favRow.addView(chip);
-                }
+                TextView chip = Sheets.chip(this, f.optString("name", fcode), Ui.BLUE);
+                chip.setOnClickListener(v -> {
+                    pgLastCode = fcode;
+                    if (pgCodeInput != null) pgCodeInput.setText(fcode);
+                    queryPg(fcode);
+                });
+                if (shown > 0) favRow.addView(chip, Ui.margin(new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT),
+                        Ui.dp(this, 8), 0, 0, 0));
+                else favRow.addView(chip);
                 shown++;
             }
-            box.addView(favRow, Ui.margin(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 6), 0, 0));
+            pgBox.addView(favRow, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 6), 0, 0));
         }
 
-        final EditText e = Sheets.input(this, "机器码 / 扫码链接（NQT=…）", pgLastCode);
-        e.setSingleLine(true);
-        box.addView(e);
+        pgCodeInput = Sheets.input(this, "粘贴扫码链接 / 机器码", pgLastCode);
+        pgCodeInput.setSingleLine(true);
+        pgBox.addView(pgCodeInput);
 
         LinearLayout btns = Ui.row(this);
-        Button query = Sheets.primary(this, "查这台机器", 0xFFFFFFFF,
-                v -> queryPg(e.getText().toString().trim()));
+        Button q = Sheets.primary(this, "查这台机器", 0xFFFFFFFF, v -> queryPg(pgCodeInput.getText().toString().trim()));
         Button scan = Sheets.primary(this, "扫码", Ui.text(this), v -> {
-            try {
-                startActivityForResult(new Intent(this, QrScanActivity.class), REQ_PG_SCAN);
-            } catch (Throwable t) {
-                Toast.makeText(this, "扫码页打不开：" + t, Toast.LENGTH_SHORT).show();
-            }
+            try { startActivityForResult(new Intent(this, QrScanActivity.class), REQ_PG_SCAN); }
+            catch (Throwable t) { Toast.makeText(this, "扫码页打不开：" + t, Toast.LENGTH_SHORT).show(); }
         });
-        btns.addView(query, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        btns.addView(scan, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
-                Ui.dp(this, 9), 0, 0, 0));
-        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
+        Button clr = Sheets.primary(this, "清空", Ui.text(this), v -> {
+            pgLastCode = "";
+            pgCodeInput.setText("");
+            pgResultBox.removeAllViews();
+        });
+        btns.addView(q, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        btns.addView(scan, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(this, 8), 0, 0, 0));
+        btns.addView(clr, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(this, 8), 0, 0, 0));
+        pgBox.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 10), 0, 0));
 
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setView(box)
-                .setNegativeButton("关闭", null).create();
-        d.show();
+        pgResultBox = Ui.col(this);
+        pgBox.addView(pgResultBox);
+
+        TextView logout = Ui.text(this, 12, Ui.sub(this), false);
+        logout.setText("退出胖乖账号");
+        logout.setPadding(0, Ui.dp(this, 12), 0, 0);
+        logout.setOnClickListener(v -> {
+            PgWash.saveToken(this, "");
+            pgLastCode = "";
+            pgRender();
+        });
+        pgBox.addView(logout);
     }
-
-    private AlertDialog[] pgHolder;
 
     private void queryPg(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
@@ -1390,12 +1456,66 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         new Thread(() -> {
             final JSONObject r = PgWash.query(pgLastCode);
             runOnUiThread(() -> {
-                if (pgHolder != null && pgHolder[0] != null) {
-                    try { pgHolder[0].dismiss(); } catch (Throwable ignored) { }
-                }
-                pgResult(r);
+                if (pgResultBox != null) pgShowResult(r);
             });
         }).start();
+    }
+
+    private void pgShowResult(JSONObject r) {
+        pgResultBox.removeAllViews();
+        if (!r.optBoolean("ok", false)) {
+            TextView err = Ui.text(this, 14, Ui.RED, false);
+            err.setText(r.optString("msg", "查询失败"));
+            pgResultBox.addView(err);
+            return;
+        }
+        pgFavAdd(pgLastCode, r.optString("name", ""));
+        final String goodsId = r.optString("goodsId", "");
+        final String orgId = r.optString("orgId", "");
+
+        StringBuilder head = new StringBuilder();
+        head.append("设备：").append(r.optString("name", "")).append("\n");
+        String org = r.optString("orgName", "");
+        if (!org.isEmpty()) head.append("位置：").append(org).append("\n");
+        String st = pgStatusText(r.optString("status", ""));
+        int remain = r.optInt("remain", 0);
+        head.append("状态：").append(st);
+        if (remain > 0) head.append("（还剩 ").append(remain).append(" 分钟）");
+        String errMsg = r.optString("errMsg", "");
+        if (!errMsg.isEmpty()) head.append("\n设备提示：").append(errMsg);
+        String tel = r.optString("tel", "");
+        if (!tel.isEmpty()) head.append("\n客服：").append(tel);
+        TextView tv = Ui.text(this, 14, Ui.text(this), false);
+        tv.setText(head.toString());
+        tv.setPadding(0, Ui.dp(this, 12), 0, 0);
+        pgResultBox.addView(tv);
+
+        JSONArray skus = r.optJSONArray("skus");
+        if (skus != null && skus.length() > 0) {
+            TextView lbl = Ui.text(this, 12, Ui.sub(this), true);
+            lbl.setText("可选套餐");
+            lbl.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            pgResultBox.addView(lbl);
+            int n = Math.min(6, skus.length());
+            for (int i = 0; i < n; i++) {
+                final JSONObject sk = skus.optJSONObject(i);
+                if (sk == null) continue;
+                LinearLayout row = Ui.row(this);
+                String price = sk.optString("discountPrice", "");
+                if (price.isEmpty()) price = sk.optString("price", "");
+                TextView nm = Ui.text(this, 14, Ui.text(this), false);
+                nm.setText(sk.optString("name", "套餐") + "  ¥" + price);
+                row.addView(nm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                Button buy = Sheets.primary(this, "下单", 0xFFFFFFFF, v -> pgOrder(goodsId, orgId, sk));
+                row.addView(buy);
+                pgResultBox.addView(row, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
+            }
+        }
+
+        Button refresh = Sheets.primary(this, "刷新状态", Ui.BLUE, v -> queryPg(pgLastCode));
+        pgResultBox.addView(refresh, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
     }
 
     private JSONArray pgFavs() {
@@ -1428,110 +1548,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         } catch (Throwable ignored) { }
     }
 
-    private void pgResult(JSONObject r) {
-        if (!r.optBoolean("ok", false)) {
-            new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setMessage(r.optString("msg", "查询失败"))
-                    .setPositiveButton("好", null).show();
-            return;
-        }
-        pgFavAdd(pgLastCode, r.optString("name", ""));
-        final String goodsId = r.optString("goodsId", "");
-        final String orgId = r.optString("orgId", "");
-
-        LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
-        StringBuilder head = new StringBuilder();
-        head.append("设备：").append(r.optString("name", "")).append("\n");
-        String org = r.optString("orgName", "");
-        if (!org.isEmpty()) head.append("位置：").append(org).append("\n");
-        String st = pgStatusText(r.optString("status", ""));
-        int remain = r.optInt("remain", 0);
-        head.append("状态：").append(st);
-        if (remain > 0) head.append("（还剩 ").append(remain).append(" 分钟）");
-        TextView tv = Ui.text(this, 14, Ui.text(this), false);
-        tv.setText(head.toString());
-        box.addView(tv);
-
-        JSONArray skus = r.optJSONArray("skus");
-        if (skus != null && skus.length() > 0) {
-            TextView lbl = Ui.text(this, 12, Ui.sub(this), true);
-            lbl.setText("可选套餐（点「下单」进入支付）");
-            lbl.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
-            box.addView(lbl);
-            int n = Math.min(6, skus.length());
-            for (int i = 0; i < n; i++) {
-                final JSONObject sk = skus.optJSONObject(i);
-                if (sk == null) continue;
-                LinearLayout row = Ui.row(this);
-                String price = sk.optString("discountPrice", "");
-                if (price.isEmpty()) price = sk.optString("price", "");
-                TextView nm = Ui.text(this, 14, Ui.text(this), false);
-                nm.setText(sk.optString("name", "套餐") + "  ¥" + price);
-                row.addView(nm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-                Button buy = Sheets.primary(this, "下单", 0xFFFFFFFF, v -> pgOrder(goodsId, orgId, sk));
-                row.addView(buy);
-                box.addView(row, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
-            }
-        }
-
-        TextView state = Ui.text(this, 12, PgWash.loggedIn() ? Ui.GREEN : Ui.BLUE, false);
-        state.setText(PgWash.loggedIn() ? "已登录胖乖账号，可以下单支付" : "未登录胖乖账号：点这里填手机号+验证码登录后才能下单");
-        state.setPadding(0, Ui.dp(this, 12), 0, 0);
-        state.setOnClickListener(v -> pgLoginDialog());
-        box.addView(state);
-
-        new AlertDialog.Builder(this).setTitle("洗衣（胖乖）")
-                .setView(box)
-                .setPositiveButton("刷新状态", (d, w) -> queryPg(pgLastCode))
-                .setNegativeButton("关闭", null).show();
-    }
-
-    private void pgLoginDialog() {
-        LinearLayout box = Ui.col(this);
-        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
-        final EditText phone = Sheets.input(this, "手机号", "");
-        phone.setSingleLine(true);
-        final EditText code = Sheets.input(this, "短信验证码", "");
-        code.setSingleLine(true);
-        box.addView(phone);
-        box.addView(code);
-        LinearLayout btns = Ui.row(this);
-        Button send = Sheets.primary(this, "发验证码", Ui.text(this), v -> {
-            final String ph = phone.getText().toString().trim();
-            if (ph.isEmpty()) { Toast.makeText(this, "先填手机号", Toast.LENGTH_SHORT).show(); return; }
-            Toast.makeText(this, "正在发验证码…", Toast.LENGTH_SHORT).show();
-            new Thread(() -> {
-                final JSONObject r = PgWash.sendCode(ph);
-                runOnUiThread(() -> Toast.makeText(this, r.optString("msg", "已发送"), Toast.LENGTH_SHORT).show());
-            }).start();
-        });
-        final AlertDialog[] hd = new AlertDialog[1];
-        Button login = Sheets.primary(this, "登录", 0xFFFFFFFF, v -> {
-            final String ph = phone.getText().toString().trim();
-            final String cd = code.getText().toString().trim();
-            if (ph.isEmpty() || cd.isEmpty()) { Toast.makeText(this, "手机号和验证码都要填", Toast.LENGTH_SHORT).show(); return; }
-            new Thread(() -> {
-                final JSONObject r = PgWash.login(ph, cd);
-                if (r.optBoolean("ok", false)) PgWash.saveToken(this, r.optString("token", ""));
-                runOnUiThread(() -> {
-                    Toast.makeText(this, r.optString("msg", "登录完成"), Toast.LENGTH_SHORT).show();
-                    if (r.optBoolean("ok", false) && hd[0] != null) hd[0].dismiss();
-                });
-            }).start();
-        });
-        btns.addView(send, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        btns.addView(login, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(this, 9), 0, 0, 0));
-        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 10), 0, 0));
-        AlertDialog d = new AlertDialog.Builder(this).setTitle("登录胖乖").setView(box)
-                .setNegativeButton("关闭", null).create();
-        hd[0] = d;
-        d.show();
-    }
-
     private void pgOrder(final String goodsId, final String orgId, final JSONObject sku) {
-        if (!PgWash.loggedIn()) { pgLoginDialog(); return; }
+        if (!PgWash.loggedIn()) { pgRender(); return; }
         final String skuId = sku.optString("skuId", "");
         Toast.makeText(this, "正在下单…", Toast.LENGTH_SHORT).show();
         new Thread(() -> {
@@ -1901,7 +1919,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         } else if (req == REQ_PG_SCAN && res == RESULT_OK && dataIn != null) {
             String txt = dataIn.getStringExtra(QrScanActivity.EXTRA_RESULT);
             if (txt != null && !txt.trim().isEmpty()) {
-                queryPg(txt.trim());
+                if (pgResultBox != null) queryPg(txt.trim());
+                else { pgLastCode = txt.trim(); pgRender(); }
             }
         }
     }

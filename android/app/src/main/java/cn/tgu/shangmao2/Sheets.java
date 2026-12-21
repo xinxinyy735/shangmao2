@@ -38,8 +38,8 @@ final class Sheets {
     static Dialog bottom(Activity a, String title, View body, String actionText, final Runnable action) {
         Context c = a;
         Dialog dlg = new Dialog(a, android.R.style.Theme_Translucent_NoTitleBar);
-        LinearLayout root = Ui.col(c);
-        root.setPadding(0, 0, 0, 0);
+        FrameLayout root = new FrameLayout(c);
+        root.setClipToPadding(false);
 
         LinearLayout sheet = Ui.col(c);
         GradientDrawable bg = new GradientDrawable();
@@ -92,27 +92,21 @@ final class Sheets {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(c, 14), 0, 0));
         }
 
-        final int baseBottom = Ui.dp(c, 8);
-        root.setPadding(0, 0, 0, baseBottom);
-        root.setOnApplyWindowInsetsListener((v, insets) -> {
-            v.setPadding(0, 0, 0, baseBottom + insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-        root.addView(sheet, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
+        FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.gravity = Gravity.BOTTOM;
+        root.addView(sheet, slp);
         dlg.setContentView(root);
 
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawableResource(android.R.color.transparent);
-            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setGravity(Gravity.BOTTOM);
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.dimAmount = 0.45f;
             w.setAttributes(lp);
-        }
-        if (w != null) {
             try {
                 if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
                 else w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
@@ -121,20 +115,28 @@ final class Sheets {
         }
         dlg.show();
         root.post(() -> {
-            int bottom = 0;
+            int top = 0, bottom = 0;
             try {
                 android.view.WindowInsets wi = root.getRootWindowInsets();
                 if (wi != null) {
-                    if (android.os.Build.VERSION.SDK_INT >= 30)
-                        bottom = wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
-                    else bottom = wi.getSystemWindowInsetBottom();
+                    if (android.os.Build.VERSION.SDK_INT >= 30) {
+                        android.graphics.Insets bars = wi.getInsets(android.view.WindowInsets.Type.systemBars());
+                        top = bars.top; bottom = bars.bottom;
+                    } else {
+                        top = wi.getSystemWindowInsetTop();
+                        bottom = wi.getSystemWindowInsetBottom();
+                    }
                 }
             } catch (Throwable ignored) { }
             if (bottom <= 0) {
                 int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
                 if (id > 0) bottom = c.getResources().getDimensionPixelSize(id);
             }
-            root.setPadding(0, 0, 0, Ui.dp(c, 8) + bottom);
+            root.setPadding(0, top, 0, bottom);
+            int screenH = a.getResources().getDisplayMetrics().heightPixels;
+            int avail = screenH - top - bottom;
+            sc.maxH = Math.max(Ui.dp(c, 220), avail - Ui.dp(c, 170));
+            sc.requestLayout();
         });
         sheet.setTranslationY(Ui.dp(c, 48));
         sheet.setAlpha(0.85f);
