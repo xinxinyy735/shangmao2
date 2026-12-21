@@ -88,9 +88,24 @@ struct LoginScreen: View {
         model.creds.save(realm: .portal, user: u, pass: p)
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                _ = try PortalApi.shared.login(user: u, pass: p)
+                let who = try PortalApi.shared.login(user: u, pass: p)
                 let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
                 let json = PortalApi.shared.coursesJSON(html: html)
+                let n = (try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])?["courses"] as? [[String: Any]] ?? []
+                if who.isEmpty && n.isEmpty {
+                    DispatchQueue.main.async {
+                        busy = false
+                        msg = "登录失败：账号或密码不对（CAS 没返回用户名）"
+                    }
+                    return
+                }
+                if n.isEmpty {
+                    DispatchQueue.main.async {
+                        busy = false
+                        msg = "登录成功（\(who)）但课表解析到 0 门 · HTML \(html.count) 字节"
+                    }
+                    return
+                }
                 DispatchQueue.main.async {
                     model.apply(json: json)
                     UserDefaults.standard.set(true, forKey: "firstLoginDone")
