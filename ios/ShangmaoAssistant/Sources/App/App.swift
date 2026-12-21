@@ -4,16 +4,9 @@ import ShangmaoCore
 @main
 struct ShangmaoApp: App {
     @StateObject private var model = AppModel()
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
-        WindowGroup {
-            RootView().environmentObject(model)
-                .onAppear { NctApi.refreshIfNeeded() }
-        }
-        .onChange(of: scenePhase) { phase in
-            if phase == .active { NctApi.refreshIfNeeded() }
-        }
+        WindowGroup { RootView().environmentObject(model) }
     }
 }
 

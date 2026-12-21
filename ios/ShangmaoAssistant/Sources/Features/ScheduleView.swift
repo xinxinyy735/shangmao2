@@ -34,7 +34,7 @@ struct ScheduleView: View {
                 }.padding(.bottom,16)
                 HStack(spacing: 7) {
                     Text("第 \(week) 周").font(.system(size: 15,weight: .bold)).fixedSize()
-                    Text(term).font(.system(size: 11.5)).foregroundColor(.tguSub).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(term).font(.system(size: 11.5)).foregroundColor(.tguSub).lineLimit(2).minimumScaleFactor(0.7)
                     Spacer(minLength: 0)
                     control("⌕","搜索课程") { search = true }
                     control(arranging ? "✓" : "＋","排课") { arranging.toggle() }
@@ -93,8 +93,12 @@ struct ScheduleView: View {
     private func grid(_ w: CGFloat) -> some View {
         HStack(alignment: .top,spacing: 0) {
             VStack(spacing: 0) {
-                Text("\(AppModel.calendar.component(.month,from: AppModel.date(week: week,day: 1)))\n月")
-                    .font(.system(size: 13,weight: .bold)).frame(height: 52)
+                VStack(alignment:.leading,spacing:0) {
+                    let month = AppModel.calendar.component(.month,from:AppModel.date(week:week,day:1))
+                    Text("\(month)").font(.system(size:17,weight:.bold)).foregroundColor(.tguInk)
+                    Text(["JAN","FEB","MAR","APR","MAY","JUN","JUL","AUG","SEP","OCT","NOV","DEC"][month-1])
+                        .font(.system(size:8.5))
+                }.frame(height:52)
                 ForEach(SchoolPeriods.winter,id: \.index) { item in
                     VStack(spacing: 2) {
                         Text("\(item.index)").font(.system(size: 12,weight: .bold))
@@ -110,7 +114,7 @@ struct ScheduleView: View {
                     VStack(spacing: 3) {
                         Text(today ? "今" : ["一","二","三","四","五","六","日"][day-1]).font(.system(size: 10.5))
                         Text("\(AppModel.calendar.component(.day,from: date))").font(.system(size: 13,weight: .bold))
-                    }.frame(height: 52).foregroundColor(today ? .tguBlue : .tguInk)
+                    }.frame(height: 52).foregroundColor(today ? .tguRed : .tguInk)
                     ForEach(0..<13) { _ in
                         Rectangle().stroke(Color.black.opacity(0.055),lineWidth: 0.5).frame(width: w,height: 60)
                     }
@@ -178,7 +182,7 @@ struct TodayCard: View {
                     Spacer()
                     Text(next == nil ? (today.isEmpty ? "没有课" : "已上完") : remaining).bold()
                 }.font(.system(size: 12)).foregroundColor(.tguBlue)
-                Text(next?.name ?? (today.isEmpty ? "今天没有课" : "今天的课都上完了")).font(.system(size: 19,weight: .bold)).padding(.top,5)
+                Text(next?.name ?? (today.isEmpty ? "今天没有课" : "今天的课都上完了")).font(.system(size: 17,weight: .bold)).padding(.top,5)
                 Text(next.map { [$0.teacher,$0.room].filter { !$0.isEmpty }.joined(separator:" · ") } ?? ahead.map { "周\($0.day) \($0.name)" } ?? "这一周都没有课，好好休息")
                     .font(.system(size: 12.5)).foregroundColor(.tguSub)
             }

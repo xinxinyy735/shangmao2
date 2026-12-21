@@ -4,6 +4,14 @@ import ShangmaoCore
 /// 学习页：对齐 Android 的 learningTab
 struct StudyView: View {
     @EnvironmentObject var model: AppModel
+    @AppStorage("gradeBook.v1") private var grades = Data()
+    private var summary: String {
+        let items = (try? JSONDecoder().decode([GradeBook.Entry].self,from:grades)) ?? []
+        let credit = items.reduce(0.0) { $0 + $1.credit }
+        guard credit > 0 else { return "绩点、学分与加权均分" }
+        let points = items.reduce(0.0) { $0 + $1.score * $1.credit }
+        return String(format:"已录 %d 门 · 加权 %.1f",items.count,points/credit)
+    }
     @State private var showStats = false
     @State private var showGrades = false
     @State private var showAll = false
@@ -20,7 +28,7 @@ struct StudyView: View {
                         Text("🏅").font(.system(size:22)).frame(width:52,height:52).background(Color.tguBlueSoft).clipShape(Circle())
                         VStack(alignment:.leading,spacing:4) {
                             Text("成绩查询").bold()
-                            Text("绩点、学分与加权均分").font(.system(size:12)).foregroundColor(.tguSub)
+                            Text(summary).font(.system(size:12)).foregroundColor(.tguSub)
                         }
                         Spacer()
                         Text("›")

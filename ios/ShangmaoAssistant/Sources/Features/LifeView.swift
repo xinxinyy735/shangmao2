@@ -26,17 +26,13 @@ struct LifeView: View {
     @State private var pgOrgId = ""
     @State private var pgOrderNo = ""
     @State private var showPgLogin = false
+    @State private var laundryReady = PgWash.loggedIn
+    @State private var sending = false
     @State private var showPayChoice = false
     @State private var showPgAlert = false
     @State private var pgAlertText = ""
     @State private var pgPhone = ""
     @State private var pgVerify = ""
-    @State private var showShower = false
-    @State private var showerToken = ""
-    @State private var showerText = ""
-    @State private var showAuthQr = false
-    @State private var showTokenHelp = false
-
     private let portal = "https://portal.casb.jsbc.edu.cn:5443/"
 
     @State private var exam = false
@@ -53,10 +49,14 @@ struct LifeView: View {
                 tile("💳","一卡通","余额与消费记录（接口）",fetchOnecard)
                 tile("🧹","宿舍卫生",dormSub,fetchDorm)
                 tile("🛠️","我的报修","接口获取 · 报修记录",fetchRepair)
-                TguCard { laundry }.padding(.horizontal,18)
+                VStack(alignment:.leading,spacing:6) {
+                    Text("洗衣（胖乖）").font(.system(size:12,weight:.bold)).foregroundColor(.tguSub)
+                    TguCard {
+                        if laundryReady { laundry } else { pgLoginSheet }
+                    }
+                }.padding(.horizontal,18)
                 tile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录") {
-                    showerToken = NctApi.token
-                    showShower = true
+                    open("宿舍淋浴","https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/")
                 }
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
@@ -119,91 +119,6 @@ struct LifeView: View {
             }
             .padding(24)
         }
-        .sheet(isPresented: $showShower) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("宿舍淋浴（nct）").font(.system(size: 18, weight: .bold))
-                TextField("nct JWT Token（企业微信授权后拿到，可留空）", text: $showerToken)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                HStack(spacing: 10) {
-                    Button("浴室列表") { runShower("浴室列表") { NctApi.bathRooms() } }
-                    Button("用水码") { runShower("用水码") { NctApi.applyWaterCode() } }
-                    Button("今日记录") { runShower("今日记录") { NctApi.todayRecord() } }
-                    Button("我的预约") { runShower("我的预约") { NctApi.bathRecords() } }
-                }
-                .font(.system(size: 13))
-                .foregroundColor(.tguBlue)
-                HStack(spacing: 10) {
-                    Button("企业微信授权码") { showAuthQr = true }
-                    Button("刷新 Token") { runShower("刷新 Token") { NctApi.refreshToken() } }
-                    Button("怎么拿 Token") { showTokenHelp = true }
-                    Button("粘贴剪贴板") { pasteTokenFromClipboard() }
-                }
-                .font(.system(size: 13))
-                .foregroundColor(.tguBlue)
-                ScrollView {
-                    Text(showerText).font(.system(size: 12)).foregroundColor(.tguInk)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Button("关闭") { showShower = false }
-            }
-            .padding(24)
-        }
-        .alert("怎么拿 Token", isPresented: $showTokenHelp) {
-            Button("知道了", role: .cancel) { }
-        } message: {
-            Text("1. 企业微信/微信扫码进入「校园生活服务」页面（已授权登录）\n2. 用抓包工具（Reqable/Stream/Thor）或电脑 mitmproxy 抓任意 /api/v1/app/ 请求\n3. 复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头）或 Set-Cookie 的 jwt 值\n4. 粘到 Token 输入框点「刷新 Token」，之后自动续期\n\n安卓免工具：企业微信打开 http://debugx5.qq.com 勾「WebView 调试」，电脑 Chrome 开 chrome://inspect/#devices，inspect 到 nct 页面 Console 输入 document.cookie")
-        }
-        .sheet(isPresented: $showAuthQr) {
-            VStack(spacing: 12) {
-                Text("企业微信授权").font(.system(size: 18, weight: .bold))
-                if let img = LifeView.qrImage(from: "https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/") {
-                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 250, height: 250)
-                }
-                Text("用企业微信/微信扫码完成授权，之后从抓包或 cookie 里复制 jwt 值填入 Token 输入框；点「刷新 Token」可续期")
-                    .font(.system(size: 12)).foregroundColor(.tguSub).multilineTextAlignment(.center)
-                Button("关闭") { showAuthQr = false }
-            }
-            .padding(24)
-        }
-    }
-
-    private func pasteTokenFromClipboard() {
-        let raw = UIPasteboard.general.string ?? ""
-        let tok = NctApi.normalizeToken(raw)
-        if tok.isEmpty {
-            showerText = "剪贴板里没有 JWT（eyJ 开头）"
-            return
-        }
-        showerToken = tok
-        NctApi.token = tok
-        showerText = "已从剪贴板写入 Token（长度 \(tok.count)）"
-    }
-
-    private func runShower(_ label: String, _ work: @escaping () -> [String: Any]) {
-        NctApi.token = showerToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        showerText = "\(label) 查询中…"
-        DispatchQueue.global().async {
-            let r = work()
-            let t = LifeView.nctText(r)
-            DispatchQueue.main.async { showerText = label + "\n" + t }
-        }
-    }
-
-    private static func nctText(_ r: [String: Any]) -> String {
-        let code = r["code"] as? Int ?? -1
-        let msg = r["msg"] as? String ?? ""
-        if code == 401 { return "未登录（JWT 为空）：" + msg }
-        if code != 200 { return "失败(\(code))：" + msg }
-        guard let data = r["data"], !(data is NSNull) else { return "OK" }
-        if JSONSerialization.isValidJSONObject(data),
-           let d = try? JSONSerialization.data(withJSONObject: data, options: [.prettyPrinted, .sortedKeys]),
-           let s = String(data: d, encoding: .utf8) {
-            return s.count > 1500 ? String(s.prefix(1500)) + "…" : s
-        }
-        return "\(data)"
     }
 
     private static func barcodeImage(from code: String) -> UIImage? {
@@ -217,40 +132,43 @@ struct LifeView: View {
     }
 
     private var pgLoginSheet: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("登录胖乖").font(.system(size: 18, weight: .bold))
-            TextField("手机号", text: $pgPhone)
-                .keyboardType(.phonePad).textFieldStyle(.roundedBorder)
-            TextField("短信验证码", text: $pgVerify)
-                .keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-            HStack(spacing: 14) {
-                Button("发验证码") {
-                    let ph = pgPhone
-                    DispatchQueue.global().async {
-                        let r = PgWash.sendCode(ph)
-                        DispatchQueue.main.async {
-                            pgAlertText = r["msg"] as? String ?? ""
-                            showPgAlert = true
-                        }
-                    }
-                }
-                Button("登录") {
-                    let ph = pgPhone, cd = pgVerify
-                    DispatchQueue.global().async {
-                        let r = PgWash.login(ph, cd)
-                        DispatchQueue.main.async {
-                            pgAlertText = r["msg"] as? String ?? ""
-                            showPgAlert = true
-                            if r["ok"] as? Bool ?? false { showPgLogin = false }
-                        }
-                    }
+        VStack(alignment:.leading,spacing:10) {
+            Text("首次使用请绑定手机号，用于查询洗衣设备和下单。")
+                .font(.system(size:13)).foregroundColor(.tguSub)
+            TextField("手机号",text:$pgPhone).keyboardType(.phonePad)
+                .padding(.horizontal,14).frame(height:42).background(Color.tguCard2).cornerRadius(14)
+            HStack(spacing:8) {
+                TextField("短信验证码",text:$pgVerify).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    .padding(.horizontal,14).frame(height:42).background(Color.tguCard2).cornerRadius(14)
+                Button("发送验证码") { authenticateLaundry(sendCode:true) }
+                    .foregroundColor(.tguInk).font(.system(size:14,weight:.bold))
+                    .padding(.horizontal,12).frame(height:42).background(Color.tguCard2).cornerRadius(14)
+            }
+            Button { authenticateLaundry(sendCode:false) } label: {
+                Text(sending ? "处理中…" : "登录胖乖").font(.system(size:16,weight:.bold))
+                    .foregroundColor(.white).frame(maxWidth:.infinity,minHeight:46).background(Color.tguBlue).cornerRadius(14)
+            }
+        }.disabled(sending)
+    }
+    private func authenticateLaundry(sendCode:Bool) {
+        let phone = pgPhone.trimmingCharacters(in:.whitespaces)
+        let code = pgVerify
+        guard !phone.isEmpty, sendCode || !code.isEmpty else { pgAlertText = "请填写手机号和验证码"; showPgAlert = true; return }
+        sending = true
+        DispatchQueue.global().async {
+            let response = sendCode ? PgWash.sendCode(phone) : PgWash.login(phone,code)
+            DispatchQueue.main.async {
+                sending = false
+                if !sendCode && response["ok"] as? Bool == true {
+                    laundryReady = true
+                    pgVerify = ""
+                    showPgLogin = false
+                } else {
+                    pgAlertText = response["msg"] as? String ?? "请稍后再试"
+                    showPgAlert = true
                 }
             }
-            .font(.system(size: 14)).foregroundColor(.tguBlue)
-            Button("关闭") { showPgLogin = false }
-                .padding(.top, 6)
         }
-        .padding(24)
     }
 
     private func pgOrder(_ sku: [String: Any]) {
@@ -520,7 +438,7 @@ struct LifeView: View {
     }
     private var laundry: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Text("洗衣（胖乖）").font(.system(size: 18, weight: .bold))
+                Text("查询洗衣机").font(.system(size: 16, weight: .bold))
                 if !pgFavs.isEmpty {
                     Text("常用机器").font(.system(size: 12, weight: .bold)).foregroundColor(.tguSub)
                     ScrollView(.horizontal, showsIndicators: false) {
@@ -577,7 +495,7 @@ struct LifeView: View {
 
             }
             
-            .sheet(isPresented: $showPgLogin) { pgLoginSheet }
+            .sheet(isPresented: $showPgLogin) { pgLoginSheet.padding(20) }
             .sheet(isPresented: $showScanner) {
                 QRScannerView { code in
                     showScanner = false
