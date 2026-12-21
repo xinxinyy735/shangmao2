@@ -4,6 +4,7 @@ import ShangmaoCore
 struct ScheduleView: View {
     @State private var detail: Course?
     @EnvironmentObject var model: AppModel
+    @AppStorage("nick") private var nick = ""
 
     private let days = ["一", "二", "三", "四", "五", "六", "日"]
     private let rowH: CGFloat = 62
@@ -16,15 +17,50 @@ struct ScheduleView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            TguPageHeader(title: "课程表", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
-                .padding(.horizontal, 16)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 10) {
+                    Text("🍃").font(.system(size: 26))
+                    Text("\(greetingText())，\(nick.isEmpty ? "同学" : nick + "同学")")
+                        .font(.system(size: 26, weight: .bold)).foregroundColor(.tguInk)
+                        .lineLimit(1).minimumScaleFactor(0.7)
+                }
+                Text("\(dateText()) · 南通市").font(.system(size: 13)).foregroundColor(.tguSub)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
 
-            HStack {
-                Button { model.setWeek(model.week - 1) } label: { Image(systemName: "chevron.left") }
-                Text("第 \(model.week) 周").font(.headline).foregroundColor(.tguInk)
-                Button { model.setWeek(model.week + 1) } label: { Image(systemName: "chevron.right") }
+            TguCard {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text("今天").font(.system(size: 12, weight: .semibold)).foregroundColor(.tguBlue)
+                            .padding(.horizontal, 8).padding(.vertical, 3)
+                            .background(Color.tguBlueSoft).cornerRadius(8)
+                        Text("今天 \(todayCourses.count) 节").font(.system(size: 12)).foregroundColor(.tguSub)
+                        Spacer()
+                        Text(todayCourses.isEmpty ? "没有课" : "").font(.system(size: 12)).foregroundColor(.tguSub)
+                    }
+                    Text(todayCourses.isEmpty ? "今天没有课" : "今天有 \(todayCourses.count) 节课")
+                        .font(.system(size: 20, weight: .bold)).foregroundColor(.tguInk)
+                    if let nx = tomorrowFirst {
+                        Text("明天 \(nx.name)").font(.system(size: 13)).foregroundColor(.tguSub)
+                    }
+                }
+                .padding(.vertical, 8)
+            }
+            .padding(.horizontal, 16)
+
+            HStack(spacing: 8) {
+                Text("第 \(model.week) 周").font(.system(size: 20, weight: .bold)).foregroundColor(.tguInk)
+                Text("2026-2027学年 第1学期").font(.system(size: 11.5)).foregroundColor(.tguSub)
+                    .lineLimit(1).minimumScaleFactor(0.7)
                 Spacer()
-                Button("本周") { model.setWeek(AppModel.semesterWeek()) }
+                Button { model.setWeek(model.week - 1) } label: { Image(systemName: "chevron.left") }
+                    .foregroundColor(.tguInk)
+                Button { model.setWeek(model.week + 1) } label: { Image(systemName: "chevron.right") }
+                    .foregroundColor(.tguInk)
+                Button("今") { model.setWeek(AppModel.semesterWeek()) }
+                    .font(.system(size: 12)).foregroundColor(.tguBlue)
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 4)
@@ -92,6 +128,29 @@ struct ScheduleView: View {
         .sheet(item: $detail) { c in
             CourseDetailSheet(course: c, currentWeek: model.week)
         }
+    }
+
+    private var tomorrowFirst: Course? {
+        let d = AppModel.todayWeekday() % 7 + 1
+        return model.courses.filter { $0.day == d && $0.active(in: model.week) }
+            .sorted { $0.start < $1.start }.first
+    }
+
+    private func greetingText() -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let h = cal.component(.hour, from: Date())
+        if h < 11 { return "早上好" } else if h < 13 { return "上午好" } else if h < 18 { return "下午好" } else { return "晚上好" }
+    }
+
+    private func dateText() -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "zh_CN")
+        f.timeZone = cal.timeZone
+        f.dateFormat = "M月d日 EEEE"
+        return f.string(from: Date())
     }
 
     @ViewBuilder

@@ -1,87 +1,122 @@
 import SwiftUI
+import ShangmaoCore
 
+/// 学习页：对齐 Android 的 learningTab
 struct StudyView: View {
-    @State private var user = CxClient.shared.user
-    @State private var pass = CxClient.shared.pass
-    @State private var status = ""
-    @State private var courses: [CxCourse] = []
-    @State private var busy = false
+    @EnvironmentObject var model: AppModel
+    @State private var showStats = false
+    @State private var showGrades = false
+    @State private var showAll = false
+    @State private var showExam = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                TguPageHeader(title: "学习", sub: "学习通 · 课程与通知")
+                TguPageHeader(title: "学习", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
                     .padding(.horizontal, 16)
 
                 TguCard {
-                    VStack(alignment: .leading, spacing: 10) {
-                        TextField("手机号 / 账号", text: $user)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .textFieldStyle(.roundedBorder)
-                        SecureField("密码", text: $pass)
-                            .textFieldStyle(.roundedBorder)
-                        HStack {
-                            Button("登录") { Task { await doLogin() } }.disabled(busy)
-                                .foregroundColor(.tguBlue)
-                            Spacer()
-                            Button("刷新课程") { Task { await refresh() } }.disabled(busy)
-                                .foregroundColor(.tguBlue)
-                        }
-                        if !status.isEmpty {
-                            Text(status).font(.system(size: 12)).foregroundColor(.tguSub)
-                        }
-                    }
-                    .padding(.vertical, 12)
+                    TguRow(icon: "🏅", title: "成绩查询", sub: "绩点、学分与加权均分")
+                        .onTapGesture { showGrades = true }
                 }
                 .padding(.horizontal, 16)
 
-                if !courses.isEmpty {
-                    TguCard {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("我的课程（\(courses.count)）")
-                                .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
-                            ForEach(courses) { c in
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(c.name).font(.system(size: 14.5, weight: .semibold)).foregroundColor(.tguInk)
-                                    if !c.teacher.isEmpty {
-                                        Text(c.teacher).font(.system(size: 11.5)).foregroundColor(.tguSub)
-                                    }
-                                }
-                            }
+                TguCard {
+                    HStack(spacing: 12) {
+                        Text("🎧").font(.system(size: 24))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("四级倒计时").font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
+                            Text("2026-12-19 · 还剩 \(daysToCet()) 天")
+                                .font(.system(size: 12)).foregroundColor(.tguSub)
                         }
-                        .padding(.vertical, 12)
+                        Spacer()
+                        Text("\(daysToCet())")
+                            .font(.system(size: 22, weight: .heavy)).foregroundColor(.tguBlue)
                     }
-                    .padding(.horizontal, 16)
+                    .padding(.vertical, 4)
                 }
+                .padding(.horizontal, 16)
+
+                Text("学业工具")
+                    .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
+                    .padding(.horizontal, 20)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    toolTile("📈", "学业统计", "进度 · 课时 · 考试周") { showStats = true }
+                    toolTile("📝", "成绩与绩点", "录入或从教务导入") { showGrades = true }
+                    toolTile("📚", "已选课程", "本学期全部课程") { showAll = true }
+                    toolTile("🗓️", "考试周", "第 18 周") { showExam = true }
+                }
+                .padding(.horizontal, 16)
             }
             .padding(.bottom, 20)
         }
         .background(Color.tguBg)
-    }
-
-    private func doLogin() async {
-        let u = user.trimmingCharacters(in: .whitespaces)
-        if u.isEmpty || pass.isEmpty { status = "先填账号和密码"; return }
-        busy = true
-        status = "登录中…"
-        let r = await CxClient.shared.login(account: u, password: pass)
-        if r.ok {
-            let list = await CxClient.shared.courses()
-            courses = list
-            status = "登录成功" + (list.isEmpty ? "" : " · 课程 \(list.count) 门")
-        } else {
-            status = r.msg
+        .sheet(isPresented: $showStats) {
+            infoSheet("学业统计", lines: [
+                "当前进度：第 \(model.week) 周 / 共 18 周",
+                "已选课程：\(model.courses.count) 门",
+                "本学期：2026-2027 学年 第 1 学期"
+            ])
         }
-        busy = false
+        .sheet(isPresented: $showGrades) {
+            infoSheet("成绩与绩点", lines: ["还没有成绩，先录一门试试"])
+        }
+        .sheet(isPresented: $showAll) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("已选课程（\(model.courses.count)）").font(.system(size: 18, weight: .bold))
+                    ForEach(model.courses) { c in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(c.name).font(.system(size: 14.5, weight: .semibold)).foregroundColor(.tguInk)
+                            Text("周\(c.day) 第 \(c.start)-\(c.end) 节 · \(c.teacher) · \(c.room)")
+                                .font(.system(size: 12)).foregroundColor(.tguSub)
+                        }
+                        Divider()
+                    }
+                }
+                .padding(20)
+            }
+        }
+        .sheet(isPresented: $showExam) {
+            infoSheet("考试周", lines: ["第 18 周", "考试周安排以教务通知为准"])
+        }
     }
 
-    private func refresh() async {
-        busy = true
-        status = "刷新中…"
-        let list = await CxClient.shared.courses()
-        courses = list
-        status = "已刷新：课程 \(list.count) 门"
-        busy = false
+    private func toolTile(_ icon: String, _ title: String, _ sub: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(icon).font(.system(size: 24))
+                Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
+                Text(sub).font(.system(size: 11.5)).foregroundColor(.tguSub)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(14)
+            .background(Color.tguCard2)
+            .cornerRadius(18)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func infoSheet(_ title: String, lines: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.system(size: 18, weight: .bold)).foregroundColor(.tguInk)
+            ForEach(lines, id: \.self) { l in
+                Text(l).font(.system(size: 14)).foregroundColor(.tguSub)
+            }
+            Spacer()
+        }
+        .padding(22)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.tguBg)
+    }
+
+    private func daysToCet() -> Int {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        var c = DateComponents(); c.year = 2026; c.month = 12; c.day = 19
+        guard let exam = cal.date(from: c) else { return 0 }
+        let d = cal.dateComponents([.day], from: cal.startOfDay(for: Date()), to: cal.startOfDay(for: exam)).day ?? 0
+        return max(0, d)
     }
 }
