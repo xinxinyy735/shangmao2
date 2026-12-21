@@ -247,8 +247,17 @@ final class ScheduleView extends View {
 
         float lineH = nameSize + Ui.dpf(getContext(), 2.8f);
         float avail = r.height() - Ui.dpf(getContext(), 8) - subH;
-        int maxLines = Math.max(1, Math.min(4, (int) (avail / lineH)));
+        int maxLines = Math.max(1, Math.min(6, (int) (avail / lineH)));
         List<String> lines = wrap(c.name, boldPaint, maxW, maxLines);
+        // 名字太长被省略号截断时自动缩字号，尽量少截字
+        for (int attempt = 0; attempt < 4 && !lines.isEmpty()
+                && lines.get(lines.size() - 1).endsWith("…") && nameSize > Ui.dpf(getContext(), 8f); attempt++) {
+            nameSize *= 0.88f;
+            boldPaint.setTextSize(nameSize);
+            lineH = nameSize + Ui.dpf(getContext(), 2.8f);
+            maxLines = Math.max(1, Math.min(6, (int) (avail / lineH)));
+            lines = wrap(c.name, boldPaint, maxW, maxLines);
+        }
         float y = r.top + nameSize + Ui.dpf(getContext(), 3.5f);
         for (String ln : lines) {
             canvas.drawText(ln, r.centerX(), y, boldPaint);

@@ -197,8 +197,8 @@ struct CourseTile: View {
 
     var body: some View {
         VStack(alignment: .center, spacing: 1) {
-            Text(course.name).font(.system(size: 11, weight: .semibold)).lineLimit(2)
-                .minimumScaleFactor(0.75)
+            Text(course.name).font(.system(size: 11, weight: .semibold)).lineLimit(3)
+                .minimumScaleFactor(0.6)
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: .infinity, alignment: .top)
                 .foregroundColor(.tguInk)
