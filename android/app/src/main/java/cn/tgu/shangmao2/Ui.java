@@ -72,6 +72,7 @@ final class Ui {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.HORIZONTAL);
         l.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        l.setBaselineAligned(false);
         return l;
     }
 

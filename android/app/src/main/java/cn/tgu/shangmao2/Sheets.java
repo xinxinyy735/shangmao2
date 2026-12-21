@@ -108,9 +108,23 @@ final class Sheets {
             lp.dimAmount = 0.45f;
             w.setAttributes(lp);
             try {
-                if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
-                else w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
-                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+                w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+                w.setStatusBarColor(0x00000000);
+                w.setNavigationBarColor(0x00000000);
+                if (android.os.Build.VERSION.SDK_INT >= 30) {
+                    w.setDecorFitsSystemWindows(false);
+                    android.view.WindowInsetsController ctl = w.getInsetsController();
+                    if (ctl != null) {
+                        int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                        if (Ui.dark(c)) ctl.setSystemBarsAppearance(0, mask);
+                        else ctl.setSystemBarsAppearance(mask, mask);
+                    }
+                } else {
+                    int f = android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION;
+                    if (!Ui.dark(c) && android.os.Build.VERSION.SDK_INT >= 26) f |= android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                    w.getDecorView().setSystemUiVisibility(f);
+                }
             } catch (Throwable ignored) { }
         }
         dlg.show();
@@ -140,7 +154,8 @@ final class Sheets {
                     if (id > 0) bottom = c.getResources().getDimensionPixelSize(id);
                 }
                 if (bottom <= 0) bottom = Ui.dp(c, 24);
-                root.setPadding(0, top, 0, bottom);
+                root.setPadding(0, 0, 0, 0);
+                sheet.setPadding(Ui.dp(c, 18), Ui.dp(c, 10), Ui.dp(c, 18), Ui.dp(c, 18) + bottom);
                 int screenH = a.getResources().getDisplayMetrics().heightPixels;
                 int avail = screenH - top - bottom;
                 try {
