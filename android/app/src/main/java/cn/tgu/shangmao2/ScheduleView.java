@@ -243,7 +243,7 @@ final class ScheduleView extends View {
         boldPaint.setTextSize(nameSize);
         boldPaint.setColor(colors[1]);
         boldPaint.setTypeface(Typeface.DEFAULT_BOLD);
-        boldPaint.setTextAlign(Paint.Align.LEFT);
+        boldPaint.setTextAlign(Paint.Align.CENTER);
 
         float lineH = nameSize + Ui.dpf(getContext(), 2.8f);
         float avail = r.height() - Ui.dpf(getContext(), 8) - subH;
@@ -251,7 +251,7 @@ final class ScheduleView extends View {
         List<String> lines = wrap(c.name, boldPaint, maxW, maxLines);
         float y = r.top + nameSize + Ui.dpf(getContext(), 3.5f);
         for (String ln : lines) {
-            canvas.drawText(ln, x, y, boldPaint);
+            canvas.drawText(ln, r.centerX(), y, boldPaint);
             y += lineH;
         }
 

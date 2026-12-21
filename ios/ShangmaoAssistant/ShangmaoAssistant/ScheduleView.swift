@@ -137,9 +137,11 @@ struct CourseTile: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .center, spacing: 1) {
             Text(course.name).font(.system(size: 11, weight: .semibold)).lineLimit(2)
                 .minimumScaleFactor(0.75)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity, alignment: .top)
                 .foregroundColor(.tguInk)
             Spacer(minLength: 0)
             if !course.teacher.isEmpty || !course.room.isEmpty {
