@@ -52,6 +52,10 @@ final class PortalApi {
         if let b = body, method != "GET" { r.httpBody = b.data(using: .utf8) }
 
         let cfg = URLSessionConfiguration.ephemeral
+        // 关掉 URLSession 自带的 cookie 管理：ephemeral 每个请求新建 session，自带 store 永远是空的，
+        // 开着时它还会覆盖手动设置的 Cookie 头 → POST 变成无 cookie → WebVPN 401
+        cfg.httpShouldSetCookies = false
+        cfg.httpCookieStorage = nil
         let session = URLSession(configuration: cfg, delegate: NoRedirect(), delegateQueue: nil)
         let sem = DispatchSemaphore(value: 0)
         var out = Resp(status: 0, headers: [:], text: "")
