@@ -40,6 +40,7 @@ final class Sheets {
         Dialog dlg = new Dialog(a, android.R.style.Theme_Translucent_NoTitleBar);
         FrameLayout root = new FrameLayout(c);
         root.setClipToPadding(false);
+        root.setBackgroundColor(0x73000000); // 自带全屏遮罩，盖住状态栏/小白条区域
 
         LinearLayout sheet = Ui.col(c);
         GradientDrawable bg = new GradientDrawable();
@@ -103,9 +104,8 @@ final class Sheets {
             w.setBackgroundDrawableResource(android.R.color.transparent);
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
             w.setGravity(Gravity.BOTTOM);
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.45f;
+            lp.dimAmount = 0f;
             w.setAttributes(lp);
             try {
                 w.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
