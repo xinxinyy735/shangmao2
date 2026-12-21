@@ -38,6 +38,26 @@ final class PgWash {
         if (t != null && !t.trim().isEmpty()) token = t.trim();
     }
 
+    static void loadToken(android.content.Context ctx) {
+        try {
+            String t = ctx.getSharedPreferences("tgu_pg", android.content.Context.MODE_PRIVATE).getString("token", "");
+            if (t != null && !t.trim().isEmpty()) token = t.trim();
+        } catch (Throwable ignored) { }
+    }
+
+    static void saveToken(android.content.Context ctx, String t) {
+        if (t == null) return;
+        token = t.trim();
+        try {
+            ctx.getSharedPreferences("tgu_pg", android.content.Context.MODE_PRIVATE)
+                    .edit().putString("token", token).apply();
+        } catch (Throwable ignored) { }
+    }
+
+    static boolean loggedIn() {
+        return token != null && !token.trim().isEmpty() && !"guest".equals(token.trim());
+    }
+
     static String sha256(String s) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
@@ -222,11 +242,96 @@ final class PgWash {
             out.put("goodsId", goodsId);
             out.put("name", dd == null ? "" : dd.optString("name", ""));
             out.put("orgName", dd == null ? "" : dd.optString("orgName", ""));
+            out.put("orgId", dd == null ? "" : dd.optString("orgId", sd == null ? "" : sd.optString("orgId", "")));
             out.put("category", sd == null ? "" : sd.optString("categoryName", "洗衣机"));
             out.put("status", kind);
             out.put("remain", remain);
             out.put("tel", dd == null ? "" : dd.optString("tel", ""));
             out.put("skus", skus == null ? new JSONArray() : skus);
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("msg", "查询失败：" + t); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    // ---------- 下单 / 支付 / 订单 ----------
+
+    static JSONObject createTrade(android.content.Context ctx, String goodsId, String skuId, String orgId) {
+        JSONObject out = new JSONObject();
+        try {
+            String promotions = "[{\"assetId\":\"0\",\"oldPromotionId\":\"3482\",\"orgId\":\"" + orgId
+                    + "\",\"promotionId\":\"0\",\"promotionType\":\"4\"}]";
+            String items = "[{\"amount\":\"1\",\"goodsId\":\"" + goodsId + "\",\"num\":\"1\",\"skuId\":\""
+                    + skuId + "\",\"soldType\":\"1\"}]";
+            Map<String, String> f = new LinkedHashMap<>();
+            f.put("promotions", promotions);
+            f.put("items", items);
+            JSONObject r = call("/trade/create", f);
+            boolean ok = r != null && r.optInt("code", -1) == 0;
+            out.put("ok", ok);
+            out.put("msg", r == null ? "没返回" : r.optString("msg", ok ? "下单成功" : "下单失败"));
+            if (ok) {
+                JSONObject d = r.optJSONObject("data");
+                out.put("orderNo", d == null ? "" : d.optString("orderId", ""));
+            } else if (r != null) {
+                JSONObject d = r.optJSONObject("data");
+                if (d != null) out.put("incompleteOrderId", d.optString("incompleteOrderId", ""));
+                out.put("code", r.optInt("code", -1));
+            }
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("msg", "下单失败：" + t); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    /** 取支付串：payType 13=支付宝，32=微信，2=钱包 */
+    static JSONObject prePay(android.content.Context ctx, String orderNo, int payType) {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String, String> f = new LinkedHashMap<>();
+            f.put("orderNo", orderNo);
+            f.put("payType", String.valueOf(payType));
+            JSONObject r = call("/pay/unify/prePay", f);
+            boolean ok = r != null && r.optInt("code", -1) == 0;
+            JSONObject d = r == null ? null : r.optJSONObject("data");
+            String param = d == null ? "" : d.optString("prepayParam", "");
+            out.put("ok", ok);
+            out.put("msg", r == null ? "没返回" : r.optString("msg", ok ? "ok" : "取支付串失败"));
+            out.put("prepayParam", param);
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("msg", "支付失败：" + t); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    /** 钱包余额支付（payType 恒为 2） */
+    static JSONObject walletPay(android.content.Context ctx, String orderNo) {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String, String> f = new LinkedHashMap<>();
+            f.put("orderNo", orderNo);
+            f.put("payType", "2");
+            JSONObject r = call("/pay/unify/pay", f);
+            boolean ok = r != null && r.optInt("code", -1) == 0;
+            out.put("ok", ok);
+            out.put("msg", r == null ? "没返回" : r.optString("msg", ok ? "支付成功" : "余额支付失败"));
+        } catch (Throwable t) {
+            try { out.put("ok", false); out.put("msg", "余额支付失败：" + t); } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    static JSONObject payStatus(android.content.Context ctx, String orderNo, int payType) {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String, String> f = new LinkedHashMap<>();
+            f.put("orderNo", orderNo);
+            f.put("payType", String.valueOf(payType));
+            JSONObject r = call("/order/pay_status", f);
+            boolean paid = r != null && r.optBoolean("data", false);
+            out.put("ok", r != null && r.optInt("code", -1) == 0);
+            out.put("paid", paid);
+            out.put("msg", r == null ? "没返回" : r.optString("msg", paid ? "已支付" : "未支付"));
         } catch (Throwable t) {
             try { out.put("ok", false); out.put("msg", "查询失败：" + t); } catch (Throwable ignored) { }
         }

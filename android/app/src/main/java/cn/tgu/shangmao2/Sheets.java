@@ -72,7 +72,7 @@ final class Sheets {
 
         MaxScroll sc = new MaxScroll(c);
         sc.setVerticalScrollBarEnabled(false);
-        sc.maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.58f);
+        sc.maxH = (int) (a.getResources().getDisplayMetrics().heightPixels * 0.50f);
         sc.addView(body);
         sheet.addView(sc, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(c, 10), 0, 0));
@@ -112,7 +112,30 @@ final class Sheets {
             lp.dimAmount = 0.45f;
             w.setAttributes(lp);
         }
+        if (w != null) {
+            try {
+                if (android.os.Build.VERSION.SDK_INT >= 30) w.setDecorFitsSystemWindows(false);
+                else w.getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
+            } catch (Throwable ignored) { }
+        }
         dlg.show();
+        root.post(() -> {
+            int bottom = 0;
+            try {
+                android.view.WindowInsets wi = root.getRootWindowInsets();
+                if (wi != null) {
+                    if (android.os.Build.VERSION.SDK_INT >= 30)
+                        bottom = wi.getInsets(android.view.WindowInsets.Type.navigationBars()).bottom;
+                    else bottom = wi.getSystemWindowInsetBottom();
+                }
+            } catch (Throwable ignored) { }
+            if (bottom <= 0) {
+                int id = c.getResources().getIdentifier("navigation_bar_height", "dimen", "android");
+                if (id > 0) bottom = c.getResources().getDimensionPixelSize(id);
+            }
+            root.setPadding(0, 0, 0, Ui.dp(c, 8) + bottom);
+        });
         sheet.setTranslationY(Ui.dp(c, 48));
         sheet.setAlpha(0.85f);
         sheet.animate().translationY(0f).alpha(1f).setDuration(230)
@@ -210,6 +233,26 @@ final class Sheets {
 
         body.addView(kvRow(ctx, "时间", "周" + "一二三四五六日".charAt(c.day - 1) + " · 第 " + c.start + (c.end > c.start ? "-" + c.end : "") + " 节"));
         body.addView(kvRow(ctx, "周次", "第 " + c.w0 + "-" + c.w1 + " 周"));
+        int cw = data.currentWeek();
+        int totalW = 0, doneW = 0, thisWeek = 0;
+        if (c.ranges != null && c.ranges.length > 0) {
+            for (int[] rg : c.ranges) {
+                for (int w2 = rg[0]; w2 <= rg[1]; w2++) {
+                    totalW++;
+                    if (w2 < cw) doneW++;
+                    if (w2 == cw) thisWeek = 1;
+                }
+            }
+        } else {
+            for (int w2 = c.w0; w2 <= c.w1; w2++) {
+                totalW++;
+                if (w2 < cw) doneW++;
+                if (w2 == cw) thisWeek = 1;
+            }
+        }
+        String prog = "共 " + totalW + " 周 · 已过 " + doneW + " 周 · 还剩 " + (totalW - doneW) + " 周";
+        prog += (totalW > 0 && doneW >= totalW) ? " · 已结课" : (thisWeek == 1 ? " · 本周有课" : " · 本周没课");
+        body.addView(kvRow(ctx, "进度", prog));
         body.addView(kvRow(ctx, "地点", c.room));
         body.addView(kvRow(ctx, "教师", c.teacher));
 

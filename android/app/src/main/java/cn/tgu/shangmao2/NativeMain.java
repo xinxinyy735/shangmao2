@@ -50,6 +50,29 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        try {
+            android.view.Window win = getWindow();
+            win.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS);
+            win.setStatusBarColor(0x00000000);
+            win.setNavigationBarColor(0x00000000);
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                win.setDecorFitsSystemWindows(false);
+                android.view.WindowInsetsController ctl = win.getInsetsController();
+                if (ctl != null) {
+                    int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    if (Ui.dark(this)) ctl.setSystemBarsAppearance(0, mask);
+                    else ctl.setSystemBarsAppearance(mask, mask);
+                }
+            } else {
+                int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                        | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN;
+                if (!Ui.dark(this) && android.os.Build.VERSION.SDK_INT >= 23) flags |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+                if (!Ui.dark(this) && android.os.Build.VERSION.SDK_INT >= 26) flags |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                win.getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (Throwable ignored) { }
         data = Data.load(this);
         week = data.currentWeek();
 
@@ -64,6 +87,19 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         root.addView(nav, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
+        root.setOnApplyWindowInsetsListener((v, insets) -> {
+            int top, bottom;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+                top = bars.top; bottom = bars.bottom;
+            } else {
+                top = insets.getSystemWindowInsetTop();
+                bottom = insets.getSystemWindowInsetBottom();
+            }
+            v.setPadding(0, top, 0, bottom);
+            return insets;
+        });
+        root.requestApplyInsets();
         buildTab(0);
         runLog("native start v" + versionName());
 
@@ -433,6 +469,21 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         addReminderSection(page);
         rescheduleAlarms();
         return scroll(page);
+    }
+
+    private void showDormRecords(JSONArray dorm) {
+        StringBuilder sb = new StringBuilder();
+        int n = Math.min(dorm.length(), 15);
+        for (int i = 0; i < n; i++) {
+            JSONObject o = dorm.optJSONObject(i);
+            if (o == null) continue;
+            sb.append(o.optString("date", "")).append("   ")
+                    .append(o.optString("room", "")).append("   ")
+                    .append(o.optDouble("score", 0)).append(" 分\n");
+        }
+        if (sb.length() == 0) sb.append("暂无宿舍卫生记录");
+        new AlertDialog.Builder(this).setTitle("宿舍卫生（最近 " + dorm.length() + " 条）")
+                .setMessage(sb.toString().trim()).setPositiveButton("好", null).show();
     }
 
     // ---------- 上课提醒（参考 1.0） ----------
@@ -1270,6 +1321,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     // ---------- 洗衣（胖乖） ----------
 
     private void pgDialog() {
+        PgWash.loadToken(this);
         LinearLayout box = Ui.col(this);
         box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
 
@@ -1377,37 +1429,142 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     }
 
     private void pgResult(JSONObject r) {
-        StringBuilder sb = new StringBuilder();
         if (!r.optBoolean("ok", false)) {
-            sb.append(r.optString("msg", "查询失败"));
-        } else {
-            String st = pgStatusText(r.optString("status", ""));
-            sb.append("设备：").append(r.optString("name", "")).append("\n");
-            String org = r.optString("orgName", "");
-            if (!org.isEmpty()) sb.append("位置：").append(org).append("\n");
-            sb.append("状态：").append(st);
-            int remain = r.optInt("remain", 0);
-            if (remain > 0) sb.append("（还剩 ").append(remain).append(" 分钟）");
-            sb.append("\n");
-            JSONArray skus = r.optJSONArray("skus");
-            if (skus != null && skus.length() > 0) {
-                sb.append("\n可选套餐：\n");
-                for (int i = 0; i < skus.length() && i < 6; i++) {
-                    JSONObject sk = skus.optJSONObject(i);
-                    if (sk == null) continue;
-                    String price = sk.optString("discountPrice", "");
-                    if (price.isEmpty()) price = sk.optString("price", "");
-                    sb.append("· ").append(sk.optString("name", "套餐")).append("  ¥").append(price);
-                    String f = sk.optString("feature", "");
-                    if (!f.isEmpty()) sb.append("（").append(f).append("）");
-                    sb.append("\n");
-                }
+            new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setMessage(r.optString("msg", "查询失败"))
+                    .setPositiveButton("好", null).show();
+            return;
+        }
+        pgFavAdd(pgLastCode, r.optString("name", ""));
+        final String goodsId = r.optString("goodsId", "");
+        final String orgId = r.optString("orgId", "");
+
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
+        StringBuilder head = new StringBuilder();
+        head.append("设备：").append(r.optString("name", "")).append("\n");
+        String org = r.optString("orgName", "");
+        if (!org.isEmpty()) head.append("位置：").append(org).append("\n");
+        String st = pgStatusText(r.optString("status", ""));
+        int remain = r.optInt("remain", 0);
+        head.append("状态：").append(st);
+        if (remain > 0) head.append("（还剩 ").append(remain).append(" 分钟）");
+        TextView tv = Ui.text(this, 14, Ui.text(this), false);
+        tv.setText(head.toString());
+        box.addView(tv);
+
+        JSONArray skus = r.optJSONArray("skus");
+        if (skus != null && skus.length() > 0) {
+            TextView lbl = Ui.text(this, 12, Ui.sub(this), true);
+            lbl.setText("可选套餐（点「下单」进入支付）");
+            lbl.setPadding(0, Ui.dp(this, 12), 0, Ui.dp(this, 4));
+            box.addView(lbl);
+            int n = Math.min(6, skus.length());
+            for (int i = 0; i < n; i++) {
+                final JSONObject sk = skus.optJSONObject(i);
+                if (sk == null) continue;
+                LinearLayout row = Ui.row(this);
+                String price = sk.optString("discountPrice", "");
+                if (price.isEmpty()) price = sk.optString("price", "");
+                TextView nm = Ui.text(this, 14, Ui.text(this), false);
+                nm.setText(sk.optString("name", "套餐") + "  ¥" + price);
+                row.addView(nm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                Button buy = Sheets.primary(this, "下单", 0xFFFFFFFF, v -> pgOrder(goodsId, orgId, sk));
+                row.addView(buy);
+                box.addView(row, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
             }
         }
-        if (r.optBoolean("ok", false)) pgFavAdd(pgLastCode, r.optString("name", ""));
-        new AlertDialog.Builder(this).setTitle("洗衣（胖乖）").setMessage(sb.toString().trim())
+
+        TextView state = Ui.text(this, 12, PgWash.loggedIn() ? Ui.GREEN : Ui.BLUE, false);
+        state.setText(PgWash.loggedIn() ? "已登录胖乖账号，可以下单支付" : "未登录胖乖账号：点这里填手机号+验证码登录后才能下单");
+        state.setPadding(0, Ui.dp(this, 12), 0, 0);
+        state.setOnClickListener(v -> pgLoginDialog());
+        box.addView(state);
+
+        new AlertDialog.Builder(this).setTitle("洗衣（胖乖）")
+                .setView(box)
                 .setPositiveButton("刷新状态", (d, w) -> queryPg(pgLastCode))
-                .setNegativeButton("好", null).show();
+                .setNegativeButton("关闭", null).show();
+    }
+
+    private void pgLoginDialog() {
+        LinearLayout box = Ui.col(this);
+        box.setPadding(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), 0);
+        final EditText phone = Sheets.input(this, "手机号", "");
+        phone.setSingleLine(true);
+        final EditText code = Sheets.input(this, "短信验证码", "");
+        code.setSingleLine(true);
+        box.addView(phone);
+        box.addView(code);
+        LinearLayout btns = Ui.row(this);
+        Button send = Sheets.primary(this, "发验证码", Ui.text(this), v -> {
+            final String ph = phone.getText().toString().trim();
+            if (ph.isEmpty()) { Toast.makeText(this, "先填手机号", Toast.LENGTH_SHORT).show(); return; }
+            Toast.makeText(this, "正在发验证码…", Toast.LENGTH_SHORT).show();
+            new Thread(() -> {
+                final JSONObject r = PgWash.sendCode(ph);
+                runOnUiThread(() -> Toast.makeText(this, r.optString("msg", "已发送"), Toast.LENGTH_SHORT).show());
+            }).start();
+        });
+        final AlertDialog[] hd = new AlertDialog[1];
+        Button login = Sheets.primary(this, "登录", 0xFFFFFFFF, v -> {
+            final String ph = phone.getText().toString().trim();
+            final String cd = code.getText().toString().trim();
+            if (ph.isEmpty() || cd.isEmpty()) { Toast.makeText(this, "手机号和验证码都要填", Toast.LENGTH_SHORT).show(); return; }
+            new Thread(() -> {
+                final JSONObject r = PgWash.login(ph, cd);
+                if (r.optBoolean("ok", false)) PgWash.saveToken(this, r.optString("token", ""));
+                runOnUiThread(() -> {
+                    Toast.makeText(this, r.optString("msg", "登录完成"), Toast.LENGTH_SHORT).show();
+                    if (r.optBoolean("ok", false) && hd[0] != null) hd[0].dismiss();
+                });
+            }).start();
+        });
+        btns.addView(send, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        btns.addView(login, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1), Ui.dp(this, 9), 0, 0, 0));
+        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 10), 0, 0));
+        AlertDialog d = new AlertDialog.Builder(this).setTitle("登录胖乖").setView(box)
+                .setNegativeButton("关闭", null).create();
+        hd[0] = d;
+        d.show();
+    }
+
+    private void pgOrder(final String goodsId, final String orgId, final JSONObject sku) {
+        if (!PgWash.loggedIn()) { pgLoginDialog(); return; }
+        final String skuId = sku.optString("skuId", "");
+        Toast.makeText(this, "正在下单…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final JSONObject tr = PgWash.createTrade(this, goodsId, skuId, orgId);
+            runOnUiThread(() -> {
+                if (!tr.optBoolean("ok", false)) {
+                    new AlertDialog.Builder(this).setTitle("下单失败").setMessage(tr.optString("msg", ""))
+                            .setPositiveButton("好", null).show();
+                    return;
+                }
+                final String orderNo = tr.optString("orderNo", "");
+                new AlertDialog.Builder(this).setTitle("选择支付方式")
+                        .setItems(new String[]{"钱包余额支付", "支付宝", "微信支付"}, (d, which) -> {
+                            int payType = which == 0 ? 2 : (which == 1 ? 13 : 32);
+                            pgPay(orderNo, payType);
+                        })
+                        .setNegativeButton("取消", null).show();
+            });
+        }).start();
+    }
+
+    private void pgPay(final String orderNo, final int payType) {
+        Toast.makeText(this, "正在支付…", Toast.LENGTH_SHORT).show();
+        new Thread(() -> {
+            final JSONObject r = payType == 2 ? PgWash.walletPay(this, orderNo)
+                    : PgWash.prePay(this, orderNo, payType);
+            runOnUiThread(() -> {
+                String extra = r.optString("prepayParam", "");
+                String msg = r.optString("msg", "") + (extra.isEmpty() ? "" : "\n" + extra);
+                new AlertDialog.Builder(this).setTitle(r.optBoolean("ok", false) ? "支付请求已提交" : "支付失败")
+                        .setMessage(msg).setPositiveButton("好", null).show();
+            });
+        }).start();
     }
 
     private static String pgStatusText(String k) {
@@ -1670,6 +1827,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                                 }
                                 data.root.put("dorm", dorm);
                                 data.save(NativeMain.this);
+                                showDormRecords(dorm);
                                 buildTab(2);
                                 Toast.makeText(NativeMain.this, "宿舍卫生已更新：" + dorm.length() + " 条", Toast.LENGTH_SHORT).show();
                             } catch (Throwable t) {
