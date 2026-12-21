@@ -4,16 +4,9 @@ struct RootView: View {
     @EnvironmentObject var model: AppModel
     @State private var tab = 0
     @AppStorage("welcomeDone") private var welcomeDone = false
-    @AppStorage("firstLoginDone") private var firstLoginDone = false
 
     var body: some View {
-        if !welcomeDone {
-            WelcomeView()
-        } else if !firstLoginDone && model.creds.user(realm: .portal).isEmpty {
-            LoginScreen().environmentObject(model)
-        } else {
-            main
-        }
+        if welcomeDone { main } else { WelcomeView() }
     }
 
     private var main: some View {
