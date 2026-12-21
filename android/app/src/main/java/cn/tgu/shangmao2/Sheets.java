@@ -143,21 +143,26 @@ final class Sheets {
                 root.setPadding(0, top, 0, bottom);
                 int screenH = a.getResources().getDisplayMetrics().heightPixels;
                 int avail = screenH - top - bottom;
-                sc.maxH = Integer.MAX_VALUE;
                 try {
                     android.view.ViewGroup.LayoutParams raw = sheet.getLayoutParams();
                     if (raw instanceof FrameLayout.LayoutParams) {
                         FrameLayout.LayoutParams flp2 = (FrameLayout.LayoutParams) raw;
-                        flp2.height = FrameLayout.LayoutParams.MATCH_PARENT;
-                        flp2.topMargin = Ui.dp(c, 120);
+                        flp2.height = FrameLayout.LayoutParams.WRAP_CONTENT;
+                        flp2.topMargin = 0;
                         sheet.setLayoutParams(flp2);
                     }
                     android.view.ViewGroup.LayoutParams slpRaw = sc.getLayoutParams();
                     if (slpRaw instanceof LinearLayout.LayoutParams) {
                         LinearLayout.LayoutParams slp2 = (LinearLayout.LayoutParams) slpRaw;
-                        slp2.height = 0;
-                        slp2.weight = 1;
+                        slp2.height = LinearLayout.LayoutParams.WRAP_CONTENT;
+                        slp2.weight = 0;
                         sc.setLayoutParams(slp2);
+                    }
+                    sc.maxH = Math.max(Ui.dp(c, 220), avail - Ui.dp(c, 180));
+                    sc.requestLayout();
+                    if (body.getPaddingBottom() < Ui.dp(c, 16)) {
+                        body.setPadding(body.getPaddingLeft(), body.getPaddingTop(),
+                                body.getPaddingRight(), Ui.dp(c, 16));
                     }
                 } catch (Throwable ignored) { }
             }
