@@ -52,13 +52,7 @@ final class LifeCampusCard extends LinearLayout {
         box.addView(row,Ui.margin(Ui.lp(-1,-2),0,dp(4),0,0));
         status = label("",12,Ui.sub(screen),false);
         box.addView(status,Ui.margin(Ui.lp(-1,-2),0,gap,0,gap));
-        LinearLayout actions = Ui.row(screen);
-        TextView topUp = action("充值",false);
-        topUp.setOnClickListener(v -> topUpSheet());
-        actions.addView(topUp,Ui.lp(0,dp(44),1));
-        TextView pay = action("付款码",true);
-        pay.setOnClickListener(v -> payment.run());
-        actions.addView(pay,Ui.margin(Ui.lp(0,dp(44),1),gap,0,0,0));
+        LinearLayout actions = Ui.lifeActions(screen, "充值", this::topUpSheet, "付款码", payment);
         box.addView(actions,Ui.lp(-1,-2));
     }
 
@@ -67,12 +61,6 @@ final class LifeCampusCard extends LinearLayout {
         TextView t = Ui.text(screen,size,color,bold);
         t.setText(value);
         t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-        return t;
-    }
-    private TextView action(String value,boolean primary) {
-        TextView t = label(value,15,primary ? 0xffffffff : accent,true);
-        t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.round(screen,primary ? Ui.BLUE : soft,22));
         return t;
     }
     private TextView addAmount(LinearLayout row,String name) {
@@ -151,7 +139,7 @@ final class LifeCampusCard extends LinearLayout {
         scroll.addView(body);
         Ui.pad(body,dp(20),dp(14),dp(20),dp(8));
         body.addView(label("充值金额",15,Ui.text(screen),true));
-        final TextView summary = action("",false);
+        final TextView summary = Ui.lifeAction(screen, "",false);
         final String[] choice = {"10","支付宝"};
         Runnable update = () -> summary.setText(choice[1]+" · ¥"+choice[0]+".00");
         choices(body,new String[]{"10","50","100"},0,choice,update);
@@ -242,7 +230,7 @@ final class LifeCampusCard extends LinearLayout {
         LinearLayout row = Ui.row(screen);
         parent.addView(row,Ui.margin(Ui.lp(-1,-2),0,gap,0,dp(18)));
         for (String item:items) {
-            TextView option = action(index == 0 ? item+" 元" : item,false);
+            TextView option = Ui.lifeAction(screen, index == 0 ? item+" 元" : item,false);
             row.addView(option,Ui.margin(Ui.lp(0,dp(48),1),row.getChildCount()==0 ? 0 : dp(7),0,0,0));
             option.setOnClickListener(v -> {
                 choice[index] = item;
