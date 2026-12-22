@@ -308,7 +308,7 @@ final class PortalApi {
                  "Authorization": "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0",
                  "synAccessSource": "h5"]
         let tr = raq(client + onePath + "/berserker-auth/oauth/token?enlink-vpn", method: "POST", headers: h, body: body)
-        cardFailure = tr.status == 0 ? "一卡通授权服务连接失败。" : "一卡通授权服务未返回有效结果（HTTP \(tr.status)）。"
+        cardFailure = CardServiceError.message(status:tr.status,body:tr.text)
         guard (200..<300).contains(tr.status) else { return }
         if let d = tr.text.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             oneToken = j["access_token"] as? String ?? ""
