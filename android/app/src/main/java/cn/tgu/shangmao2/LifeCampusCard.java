@@ -1,0 +1,184 @@
+package cn.tgu.shangmao2;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.view.Gravity;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import org.json.JSONObject;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
+
+final class LifeCampusCard extends LinearLayout {
+    private final Activity screen;
+    private final TextView refresh, card, wallet, status;
+    private String stamp = "", owner = "";
+    private int generation;
+    private boolean busy;
+    private final int soft, accent;
+    private final int gap;
+
+    LifeCampusCard(Activity screen, Runnable history, Runnable payment) {
+        super(screen);
+        this.screen = screen;
+        gap = Ui.dp(screen,10);
+        soft = Ui.dark(screen) ? Ui.BRAND_SOFT_DARK : Ui.BRAND_SOFT_LIGHT;
+        accent = Ui.dark(screen) ? 0xffaacfff : Ui.BLUE;
+        setOrientation(VERTICAL);
+        setLayoutParams(Ui.margin(Ui.lp(-1,-2),0,0,0,gap));
+        LinearLayout box = Ui.card(screen);
+        addView(box,Ui.lp(-1,-2));
+        LinearLayout head = Ui.row(screen);
+        head.addView(label("💳  一卡通",16,Ui.text(screen),true),Ui.lp(0,-2,1));
+        TextView log = label("消费记录",13,accent,false);
+        log.setOnClickListener(v -> history.run());
+        head.addView(log,Ui.lp(-2,dp(40)));
+        refresh = label("↻ 刷新",13,accent,false);
+        refresh.setContentDescription("刷新余额");
+        refresh.setOnClickListener(v -> refresh());
+        head.addView(refresh,Ui.margin(Ui.lp(-2,dp(40)),gap,0,0,0));
+        box.addView(head,Ui.lp(-1,-2));
+        LinearLayout row = Ui.row(screen);
+        card = addAmount(row,"校园卡余额");
+        View rule = new View(screen);
+        rule.setBackgroundColor(Ui.line(screen));
+        row.addView(rule,Ui.margin(Ui.lp(Math.max(1,dp(1)),dp(38)),gap,0,gap,0));
+        wallet = addAmount(row,"电子账户");
+        box.addView(row,Ui.margin(Ui.lp(-1,-2),0,dp(4),0,0));
+        status = label("",12,Ui.sub(screen),false);
+        box.addView(status,Ui.margin(Ui.lp(-1,-2),0,gap,0,gap));
+        LinearLayout actions = Ui.row(screen);
+        TextView topUp = action("充值",false);
+        topUp.setOnClickListener(v -> topUpSheet());
+        actions.addView(topUp,Ui.lp(0,dp(44),1));
+        TextView pay = action("付款码",true);
+        pay.setOnClickListener(v -> payment.run());
+        actions.addView(pay,Ui.margin(Ui.lp(0,dp(44),1),gap,0,0,0));
+        box.addView(actions,Ui.lp(-1,-2));
+    }
+
+    private int dp(int n) { return Ui.dp(screen,n); }
+    private TextView label(String value,float size,int color,boolean bold) {
+        TextView t = Ui.text(screen,size,color,bold);
+        t.setText(value);
+        t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        return t;
+    }
+    private TextView action(String value,boolean primary) {
+        TextView t = label(value,15,primary ? 0xffffffff : accent,true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.round(screen,primary ? Ui.BLUE : soft,22));
+        return t;
+    }
+    private TextView addAmount(LinearLayout row,String name) {
+        LinearLayout column = Ui.col(screen);
+        column.addView(label(name,13,Ui.sub(screen),false));
+        TextView text = label("—",23,Ui.text(screen),true);
+        column.addView(text,Ui.margin(Ui.lp(-1,-2),0,dp(4),0,0));
+        row.addView(column,Ui.lp(0,-2,1));
+        return text;
+    }
+
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        refresh();
+    }
+    @Override protected void onDetachedFromWindow() {
+        generation++;
+        busy = false;
+        super.onDetachedFromWindow();
+    }
+    private void clearBalance() {
+        card.setText("—");
+        wallet.setText("—");
+        stamp = "";
+    }
+    private void refresh() {
+        if (busy) return;
+        final String user = Creds.user(screen,Creds.PORTAL);
+        final String password = Creds.pass(screen,Creds.PORTAL);
+        if (!owner.equals(user)) clearBalance();
+        if (user == null || user.isEmpty() || password == null || password.isEmpty()) {
+            clearBalance();
+            status.setText("请先在「我的」登录融合门户");
+            return;
+        }
+        owner = user;
+        final int request = ++generation;
+        busy = true;
+        refresh.setEnabled(false);
+        status.setText("正在更新余额…");
+        new Thread(() -> {
+            CardBalances result = null;
+            try {
+                PortalApi api = new PortalApi();
+                JSONObject identity = api.login(user,password).optJSONObject("data");
+                if (identity != null && !identity.optString("userName","").isEmpty()) {
+                    result = CardBalances.parse(api.oneGet(
+                        "/berserker-app/ykt/tsm/queryCard?scene=recharge&synAccessSource=h5&enlink-vpn"));
+                }
+            } catch (Exception ignored) { /* retain last known amounts */ }
+            final CardBalances value = result;
+            screen.runOnUiThread(() -> {
+                if (request != generation || screen.isFinishing() || screen.isDestroyed()) return;
+                busy = false;
+                refresh.setEnabled(true);
+                if (!user.equals(Creds.user(screen,Creds.PORTAL))) {
+                    clearBalance();
+                    status.setText("账号已变更，请刷新");
+                    return;
+                }
+                if (value == null) {
+                    status.setText(stamp.isEmpty() ? "未能获取余额，请重试" : "刷新失败 · 上次更新于 " + stamp);
+                    return;
+                }
+                card.setText(value.card == null ? "—" : "¥ " + value.card);
+                wallet.setText(value.electronic == null ? "—" : "¥ " + value.electronic);
+                stamp = new SimpleDateFormat("HH:mm",Locale.CHINA).format(new Date());
+                status.setText("更新于 " + stamp);
+            });
+        },"card-balance").start();
+    }
+
+    private void topUpSheet() {
+        ScrollView scroll = new ScrollView(screen);
+        LinearLayout body = Ui.col(screen);
+        scroll.addView(body);
+        Ui.pad(body,dp(20),dp(14),dp(20),dp(8));
+        body.addView(label("充值金额",15,Ui.text(screen),true));
+        TextView summary = action("",false);
+        String[] choice = {"10","支付宝"};
+        Runnable update = () -> summary.setText(choice[1]+" · ¥"+choice[0]+".00");
+        choices(body,new String[]{"10","50","100"},0,choice,update);
+        body.addView(label("支付方式",15,Ui.text(screen),true));
+        choices(body,new String[]{"支付宝","微信支付"},1,choice,update);
+        body.addView(label("暂未接通学校的 App 支付服务。当前只能选择金额和支付方式，不会创建订单或扣款。",13,Ui.sub(screen),false));
+        body.addView(summary,Ui.margin(Ui.lp(-1,dp(46)),0,dp(16),0,0));
+        update.run();
+        new AlertDialog.Builder(screen).setTitle("校园卡充值").setView(scroll)
+                .setPositiveButton("关闭",null).show();
+    }
+    private void choices(LinearLayout parent,String[] items,int index,String[] choice,Runnable update) {
+        LinearLayout row = Ui.row(screen);
+        parent.addView(row,Ui.margin(Ui.lp(-1,-2),0,gap,0,dp(18)));
+        for (String item:items) {
+            TextView option = action(index == 0 ? item+" 元" : item,false);
+            row.addView(option,Ui.margin(Ui.lp(0,dp(48),1),row.getChildCount()==0 ? 0 : dp(7),0,0,0));
+            option.setOnClickListener(v -> {
+                choice[index] = item;
+                for (int i=0;i<row.getChildCount();i++) {
+                    TextView t = (TextView)row.getChildAt(i);
+                    boolean on = t == option;
+                    t.setSelected(on);
+                    t.setTextColor(on ? 0xffffffff : accent);
+                    t.setBackground(Ui.round(screen,on ? Ui.BLUE : soft,14));
+                }
+                update.run();
+            });
+        }
+        row.getChildAt(0).performClick();
+    }
+}

@@ -892,8 +892,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         page.addView(lifeTile("🎧", "四级倒计时", "2026 年 12 月 · 还剩 " + daysToCet() + " 天",
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
-        page.addView(lifeTile("💳", "一卡通", "余额与消费记录（接口）",
-                v -> apiOnecard()));
+        page.addView(new LifeCampusCard(this, this::apiOnecard, this::apiOnecardQr));
         page.addView(lifeTile("🧹", "宿舍卫生", dormSummary(savedDorm()), v -> {
             JSONArray cached = savedDorm();
             if (cached.length() > 0) showDormRecords(cached);
@@ -1738,7 +1737,14 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             public void run() {
                 try {
                     PortalApi.get().login(u, p);
-                    final JSONObject sum = PortalApi.get().onecardSummary("2026-12-01", "2026-12-31");
+                    java.util.TimeZone zone = java.util.TimeZone.getTimeZone("Asia/Shanghai");
+                    Calendar now = Calendar.getInstance(zone);
+                    java.text.SimpleDateFormat date = new java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US);
+                    date.setTimeZone(zone);
+                    now.set(Calendar.DAY_OF_MONTH, 1);
+                    String start = date.format(now.getTime());
+                    now.set(Calendar.DAY_OF_MONTH, now.getActualMaximum(Calendar.DAY_OF_MONTH));
+                    final JSONObject sum = PortalApi.get().onecardSummary(start, date.format(now.getTime()));
                     runOnUiThread(new Runnable() {
                         public void run() {
                             JSONArray recs = sum.optJSONArray("records");
