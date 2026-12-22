@@ -4,6 +4,8 @@ import ShangmaoCore
 
 /// 教务登录：纯接口登录（CAS 纯 HTTP → ehall → jsxsd 课表），不再用 WKWebView / HTML 页面
 struct LoginScreen: View {
+    var syncOnOpen = false
+    @State private var started = false
     @EnvironmentObject var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @State private var user = ""
@@ -43,9 +45,6 @@ struct LoginScreen: View {
 
                 if !msg.isEmpty {
                     Text(msg).font(.system(size: 13)).foregroundColor(.red)
-                    if authenticated {
-                        Button("从已保存的教务课表文件导入") { settings = true }
-                    }
                 }
 
                 Button {
@@ -54,7 +53,7 @@ struct LoginScreen: View {
                     HStack {
                         Spacer()
                         if busy { ProgressView().tint(.white) }
-                        Text(busy ? "正在同步…" : authenticated ? "重新同步课表" : "登录并同步课表")
+                        Text(busy ? (authenticated ? "正在获取课表…" : "正在登录…") : authenticated ? "重新同步课表" : "登录并同步课表")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(.white)
                         Spacer()
@@ -86,8 +85,11 @@ struct LoginScreen: View {
         .background(Color.tguBg.ignoresSafeArea())
         .sheet(isPresented:$settings) { SettingsView() }
         .onAppear {
+            guard !started else { return }
+            started = true
             if user.isEmpty { user = model.creds.user(realm: .portal) }
             if pass.isEmpty { pass = model.creds.pass(realm: .portal) }
+            if syncOnOpen && !user.isEmpty && !pass.isEmpty { go() }
         }
     }
 
@@ -102,7 +104,8 @@ struct LoginScreen: View {
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let who = try PortalApi.shared.login(user: u, pass: p)
+                let api = PortalApi(forTimetable:true)
+                let who = try api.login(user: u, pass: p)
                 guard !who.isEmpty else {
                     DispatchQueue.main.async {
                         busy = false
@@ -113,7 +116,7 @@ struct LoginScreen: View {
                 model.creds.save(realm: .portal, user: u, pass: p)
                 DispatchQueue.main.async { authenticated = true }
                 let html: String
-                do { html = try PortalApi.shared.timetableHtml(term:requestedTerm) }
+                do { html = try api.timetableHtml(term:requestedTerm) }
                 catch {
                     DispatchQueue.main.async {
                         busy = false

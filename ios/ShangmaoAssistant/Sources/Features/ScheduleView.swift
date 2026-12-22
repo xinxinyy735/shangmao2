@@ -81,7 +81,7 @@ struct ScheduleView: View {
         .sheet(item: $selected) { CourseEditor(course: $0) }
         .sheet(item: $draft) { CourseEditor(course: $0) }
         .sheet(isPresented:$settings) { SettingsView() }
-        .sheet(isPresented: $login) { LoginScreen() }
+        .sheet(isPresented: $login) { LoginScreen(syncOnOpen:true) }
         .sheet(isPresented: $search) {
             NavigationView {
                 List(model.courses.filter { query.isEmpty || [$0.name,$0.teacher,$0.room].joined().localizedCaseInsensitiveContains(query) }) { c in

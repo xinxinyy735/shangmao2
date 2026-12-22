@@ -51,7 +51,7 @@ struct MeView: View {
         }
         .sheet(item:$panel) { item in
             switch item {
-            case .login: LoginScreen()
+            case .login: LoginScreen(syncOnOpen:true)
             case .settings: SettingsView()
             case .profile: AvatarPicker(data:$image)
             case .stats: AcademicStats()

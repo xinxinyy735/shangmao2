@@ -31,6 +31,54 @@ final class PortalApi {
         }
     }
 
+    // A sync owns one ephemeral session. Keep it independent of campus service requests.
+    private let timetableSession: URLSession?
+    init(forTimetable: Bool = false) {
+        if forTimetable {
+            let config = URLSessionConfiguration.ephemeral
+            config.urlCache = nil
+            config.requestCachePolicy = .reloadIgnoringLocalCacheData
+            config.timeoutIntervalForRequest = 25
+            config.timeoutIntervalForResource = 45
+            config.httpShouldSetCookies = true
+            timetableSession = URLSession(configuration:config,delegate:NoRedirect(),delegateQueue:nil)
+        } else {
+            timetableSession = nil
+        }
+    }
+    deinit { timetableSession?.invalidateAndCancel() }
+
+    private final class ResponseBox: @unchecked Sendable {
+        var value = Resp(status:0,headers:[:],text:"")
+        let ready = DispatchSemaphore(value:0)
+    }
+
+    // Called only on the background sync worker. Foundation handles content encoding,
+    // response framing and scoped cookies, including on intermediate redirects.
+    private func send(_ session:URLSession, _ url:URL, _ method:String,
+                      _ headers:[String:String], _ body:String?) -> Resp {
+        let result = ResponseBox()
+        guard url.absoluteString.hasPrefix(client + "/") else { return result.value }
+        var request = URLRequest(url:url)
+        request.httpMethod = method
+        request.httpShouldHandleCookies = true
+        for (key,value) in headers { request.setValue(value,forHTTPHeaderField:key) }
+        if let body = body, method != "GET" { request.httpBody = Data(body.utf8) }
+        let task = session.dataTask(with:request) { data,response,error in
+            defer { result.ready.signal() }
+            guard error == nil, let http = response as? HTTPURLResponse else { return }
+            var fields:[String:String] = [:]
+            if let location = http.value(forHTTPHeaderField:"Location") { fields["location"] = location }
+            result.value = Resp(status:http.statusCode,headers:fields,text:TimetableParser.decode(data ?? Data()))
+        }
+        task.resume()
+        guard result.ready.wait(timeout:.now()+50) == .success else {
+            task.cancel()
+            return Resp(status:0,headers:[:],text:"")
+        }
+        return result.value
+    }
+
     private func cookieHeader() -> String {
         jar.map { "\($0.key)=\($0.value)" }.joined(separator: "; ")
     }
@@ -44,6 +92,7 @@ final class PortalApi {
         var hh = headers
         hh["User-Agent"] = ua
         hh["Accept-Language"] = "zh-CN,zh;q=0.9"
+        if let session = timetableSession { return send(session,u,method,hh,body) }
         if !jar.isEmpty { hh["Cookie"] = cookieHeader() }
         // 全部走 RawHttp（NWConnection 手写 HTTP/1.1），与 Android HttpURLConnection + 手动 Cookie 行为一致；
         // URLSession 曾把 POST 发两次/丢 Cookie，导致 CAS execution 被消耗或 401
@@ -81,8 +130,9 @@ final class PortalApi {
         else if host == "xgxt.jsbc.edu.cn" { prefix = xgPath }
         else if host == "onecard.jsbc.edu.cn" { prefix = onePath }
         if prefix.isEmpty { return u }
-        let q = url.query.map { "?" + $0 } ?? ""
-        return client + prefix + url.path + q
+        guard let parts = URLComponents(url:url,resolvingAgainstBaseURL:true) else { return u }
+        let q = parts.percentEncodedQuery.map { "?" + $0 } ?? ""
+        return client + prefix + parts.percentEncodedPath + q
     }
 
     private func follow(_ url: String, method: String = "GET", headers: [String: String] = [:], body: String? = nil, max: Int = 20) -> Resp {
@@ -177,6 +227,7 @@ final class PortalApi {
         let post = follow(casURL, method: "POST",
                    headers: ["Content-Type": "application/x-www-form-urlencoded", "Referer": casURL, "Origin": client],
                    body: body)
+        if post.status == 0 { throw PortalError.message("统一认证连接失败") }
         if post.status >= 400 { throw PortalError.message("学校认证服务返回 HTTP \(post.status)") }
         _ = follow(client + casPath + "/authserver/login?service=" + esc("https://ehall.jsbc.edu.cn/login"))
         let me = portalJson("/getLoginUser")
@@ -340,50 +391,15 @@ final class PortalApi {
         return m["rows"] as? [[String: Any]] ?? []
     }
 
-    private func check(_ response: Resp, stage: String) throws {
-        guard response.status > 0 else { throw PortalError.message(stage + "未收到有效响应，请检查网络并重试。") }
-        guard (200..<300).contains(response.status) else {
-            throw PortalError.message("\(stage)返回 HTTP \(response.status)，请稍后重试。")
-        }
-    }
-
     func timetableHtml(term: String) throws -> String {
-        let root = client + jxsPath + "/jsxsd"
-        let target = "/xskb/xskb_list.do"
-        let entry = follow(root + "/sso.jsp?jumpUrl=" + TimetableParser.queryValue(target))
-        try check(entry,stage:"教务入口")
-        let loc = pick(entry.text, #"(?i)(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"#)
-        if !loc.isEmpty {
-            let normalized = loc.replacingOccurrences(of:"&amp;",with:"&")
-            if let service = URLComponents(string:normalized)?.queryItems?.first(where: { $0.name == "service" })?.value,
-               !service.isEmpty {
-                let result = follow(client + casPath + "/authserver/login?service=" + TimetableParser.queryValue(service))
-                try check(result,stage:"教务授权")
-            }
-        }
-        let form = "xnxq01id=" + TimetableParser.queryValue(term)
-            + "&zc=&kbjcmsid=A86BE84C51154F1A871A5D3E80EF2AB2&sfFD=1&wkbkc=1"
-        let headers = ["Content-Type":"application/x-www-form-urlencoded",
-                       "Referer":root + "/framework/xsMainV.htmlx?jumpUrl=" + target,
-                       "Origin":client]
-        var result = follow(root + target,method:"POST",headers:headers,body:form)
-        let firstPage = TimetableParser.pageDescription(result.text)
-        if result.status == 0 || result.status == 204 ||
-            (result.status == 200 && !TimetableParser.containsTable(result.text)
-                && firstPage != "登录页" && firstPage != "权限提示页") {
-            let second = follow(root + target + "?" + form,headers:["Referer":headers["Referer"] ?? root])
-            if TimetableParser.containsTable(second.text) || result.status == 0 || result.text.isEmpty {
-                result = second
-            } else {
-                throw PortalError.message("查询返回\(firstPage)（\(result.status)，\(result.text.utf8.count) 字节），复查为\(TimetableParser.pageDescription(second.text))（\(second.status)）。")
-            }
-        }
-        try check(result,stage:"课表查询")
-        guard TimetableParser.containsTable(result.text) else {
-            let page = TimetableParser.pageDescription(result.text)
-            throw PortalError.message("教务返回\(page)（HTTP \(result.status)，\(result.text.utf8.count) 字节）。")
-        }
-        return result.text
+        let sync = AcademicSync(origin:client,academicPath:jxsPath,casPath:casPath)
+        return try sync.load(term:term,get:{ address in
+            let response = self.follow(address)
+            return .init(response.status,response.text)
+        },post:{ address,headers,form in
+            let response = self.raq(address,method:"POST",headers:headers,body:form)
+            return .init(response.status,response.text)
+        })
     }
 
     /// 返回所有匹配（不取分组）；full: true 时用 group(1)+"\u{2}"+group(2)
