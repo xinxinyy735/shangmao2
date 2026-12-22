@@ -5,6 +5,7 @@ import ShangmaoCore
 struct CampusCardView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
+    var startWithPayment = false
     @State private var presenting = false
     @State private var cardClient: (owner:String, api:PortalApi)?
     @State private var busy = false
@@ -39,7 +40,7 @@ struct CampusCardView: View {
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { Button("关闭") { dismiss() } }
         }.navigationViewStyle(.stack)
-        .onAppear { load(false) }
+        .onAppear { load(startWithPayment) }
         .onDisappear { cardClient = nil; requestID = UUID(); code = "" }
         .onChange(of:phase) { state in
             if state == .background { cardClient = nil }

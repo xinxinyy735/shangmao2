@@ -2,6 +2,7 @@ import Foundation
 
 // Paths checked against both campus catalogs. No host, account or session data here.
 public enum CardResource: String, CaseIterable {
+    case balance = "/berserker-app/ykt/tsm/queryCard"
     case profile = "/berserker-base/user"
     case payment = "/berserker-app/ykt/tsm/batchGetBarCodeGet"
     case transactions = "/berserker-search/search/personal/turnover"

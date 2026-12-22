@@ -349,6 +349,11 @@ final class PortalApi {
         })
     }
 
+    func currentCardBalances() -> CardBalances? {
+        let reply = oneGet(.balance, query:"scene=recharge&synAccessSource=h5&enlink-vpn")
+        return CardBalances(reply)
+    }
+
     /// 一卡通：最近消费 + 当月收支
     func onecardSummary(from: String, to: String) -> [String: Any] {
         var out: [String: Any] = [:]

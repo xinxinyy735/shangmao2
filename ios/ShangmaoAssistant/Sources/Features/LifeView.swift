@@ -17,7 +17,6 @@ struct LifeView: View {
     }
     @State private var repairText = ""
     @State private var showRepairAlert = false
-    @State private var showCampusCard = false
     @EnvironmentObject var checkout:WashCheckout
     @State private var selectedPlan:WashPlan?
     @State private var confirmingPlan = false
@@ -53,7 +52,7 @@ struct LifeView: View {
                     .padding(.horizontal, 18)
 
                 tile("🎧","四级倒计时","2026 年 12 月 · 还剩 \(daysToCet()) 天") { exam = true }
-                tile("💳","一卡通","余额 · 消费记录 · 付款码") { showCampusCard = true }
+                LifeCampusCard().padding(.horizontal,18)
                 tile("🧹","宿舍卫生",dormSub) {
                     if dormRows.isEmpty { fetchDorm() }
                     else { dormText = ""; showDormAlert = true }
@@ -132,7 +131,6 @@ struct LifeView: View {
                 }
             }.navigationViewStyle(.stack)
         }
-        .sheet(isPresented:$showCampusCard) { CampusCardView() }
     }
 
     private var pgLoginSheet: some View {

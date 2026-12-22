@@ -3,7 +3,7 @@ import XCTest
 
 final class CampusCardDataTests: XCTestCase {
     func testDistinctResources() {
-        XCTAssertEqual(Set(CardResource.allCases.map(\.rawValue)).count, 4)
+        XCTAssertEqual(Set(CardResource.allCases.map(\.rawValue)).count, 5)
         XCTAssertTrue(CardResource.allCases.allSatisfy {
             $0.rawValue.hasPrefix("/") && !$0.rawValue.contains("?") && !$0.rawValue.contains("://")
         })
