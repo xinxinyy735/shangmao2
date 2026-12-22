@@ -62,6 +62,12 @@
             android:theme="@android:style/Theme.Material.NoActionBar" />
 
         <activity
+            android:name=".PayWebActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar" />
+
+        <activity
             android:name=".CropActivity"
             android:exported="false"
             android:theme="@android:style/Theme.Material.NoActionBar" />

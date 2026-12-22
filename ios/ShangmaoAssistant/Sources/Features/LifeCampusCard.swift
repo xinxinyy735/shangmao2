@@ -47,7 +47,7 @@ struct LifeCampusCard: View {
             switch view {
             case .history: CampusCardView()
             case .payment: CampusCardView(startWithPayment:true)
-            case .recharge: CardTopUpSheet()
+            case .recharge: CardTopUpSheet(onDone: { refresh() })
             }
         }
     }
@@ -105,8 +105,14 @@ struct LifeCampusCard: View {
 
 private struct CardTopUpSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var amount = 10
-    @State private var method = "支付宝"
+    var onDone: () -> Void = {}
+    @State private var amounts: [Int] = TopUpChoice.amounts
+    @State private var amount = TopUpChoice.amounts.first ?? 10
+    @State private var method = TopUpChoice.channels.first ?? "支付宝"
+    @State private var busy = false
+    @State private var status = ""
+    @State private var pay: PayRequest?
+    @State private var requestID = UUID()
 
     var body: some View {
         NavigationView {
@@ -114,14 +120,16 @@ private struct CardTopUpSheet: View {
                 VStack(alignment:.leading,spacing:18) {
                     Text("充值金额").font(.headline)
                     HStack(spacing:10) {
-                        ForEach(TopUpChoice.amounts,id:\.self) { value in
+                        ForEach(amounts,id:\.self) { value in
                             Button { amount = value } label: {
                                 Text("\(value) 元").font(.system(size:16,weight:.semibold))
                                     .frame(maxWidth:.infinity,minHeight:54)
                                     .foregroundColor(value == amount ? .white : .tguBlue)
                                     .background(value == amount ? Color.tguBlue : Color.tguBlueSoft)
                                     .cornerRadius(14)
-                            }.accessibilityAddTraits(amount == value ? .isSelected : [])
+                            }.buttonStyle(.plain)
+                            .accessibilityAddTraits(amount == value ? .isSelected : [])
+                            .disabled(busy)
                         }
                     }
                     Text("支付方式").font(.headline)
@@ -135,20 +143,94 @@ private struct CardTopUpSheet: View {
                                         Image(systemName:method == name ? "checkmark.circle.fill" : "circle")
                                             .foregroundColor(method == name ? .tguBlue : .tguSub)
                                     }.frame(minHeight:44).contentShape(Rectangle())
-                                }.accessibilityAddTraits(method == name ? .isSelected : [])
+                                }.buttonStyle(.plain)
+                                .accessibilityAddTraits(method == name ? .isSelected : [])
+                                .disabled(busy)
                             }
                         }
                     }
-                    Text("暂未接通学校的 App 支付服务。当前只能选择金额和支付方式，不会创建订单或扣款。")
+                    Text("充值金额将进入校园卡账户，支付由支付宝 / 微信完成。")
                         .font(.footnote).foregroundColor(.tguSub)
-                    Text("\(method) · ¥\(amount).00").font(.headline)
-                        .frame(maxWidth:.infinity,minHeight:48).foregroundColor(.tguSub)
-                        .background(Color.tguBlueSoft).clipShape(Capsule())
+                    if !status.isEmpty {
+                        Text(status).font(.system(size:13)).foregroundColor(.tguSub)
+                            .frame(maxWidth:.infinity,alignment:.leading)
+                    }
+                    Button { start() } label: {
+                        HStack {
+                            Spacer()
+                            if busy { ProgressView().tint(.white) }
+                            Text(busy ? "正在创建充值订单…" : "确认充值 ¥\(amount).00")
+                                .font(.system(size:16,weight:.semibold)).foregroundColor(.white)
+                            Spacer()
+                        }
+                        .frame(minHeight:50)
+                        .background(busy ? Color.tguSub : Color.tguBlue)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(busy)
                 }.padding(20)
             }
             .background(Color.tguBg)
             .navigationTitle("校园卡充值").navigationBarTitleDisplayMode(.inline)
             .toolbar { Button("关闭") { dismiss() } }
         }.navigationViewStyle(.stack)
+        .onAppear { loadFee() }
+        .onDisappear { requestID = UUID(); busy = false }
+        .sheet(item:$pay, onDismiss: { onDone() }) { request in
+            PaymentWebSheet(urlString: request.url, html: request.html)
+        }
     }
+
+    private func loadFee() {
+        let creds = Creds()
+        let user = creds.user(realm:.portal), pass = creds.pass(realm:.portal)
+        guard !user.isEmpty, !pass.isEmpty else { status = "请先在「我的」登录融合门户"; return }
+        DispatchQueue.global(qos:.userInitiated).async {
+            let api = try? PortalApi.signedInPortal(user:user, pass:pass)
+            let fee = api?.rechargeFee()
+            DispatchQueue.main.async {
+                if let fee = fee, !fee.amounts.isEmpty {
+                    amounts = fee.amounts
+                    if !fee.amounts.contains(amount) { amount = fee.amounts[0] }
+                }
+            }
+        }
+    }
+
+    private func start() {
+        guard !busy else { return }
+        let creds = Creds()
+        let user = creds.user(realm:.portal), pass = creds.pass(realm:.portal)
+        guard !user.isEmpty, !pass.isEmpty else { status = "请先在「我的」登录融合门户"; return }
+        let id = UUID()
+        requestID = id
+        busy = true
+        status = "正在创建充值订单…"
+        let chosen = amount, channel = method
+        DispatchQueue.global(qos:.userInitiated).async {
+            do {
+                let api = try PortalApi.signedInPortal(user:user, pass:pass)
+                let result = try api.startRecharge(amount:chosen, method:channel)
+                DispatchQueue.main.async {
+                    guard id == requestID else { return }
+                    busy = false
+                    status = ""
+                    pay = PayRequest(url: result.webUrl, html: result.paysubmit)
+                }
+            } catch {
+                DispatchQueue.main.async {
+                    guard id == requestID else { return }
+                    busy = false
+                    status = error.localizedDescription
+                }
+            }
+        }
+    }
+}
+
+private struct PayRequest: Identifiable {
+    let id = UUID()
+    let url: String?
+    let html: String?
 }

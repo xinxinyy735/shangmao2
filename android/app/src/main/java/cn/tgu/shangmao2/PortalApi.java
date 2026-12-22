@@ -394,6 +394,125 @@ final class PortalApi {
                 + "&payacc=" + payacc + "&paytype=" + paytype + "&synAccessSource=h5&enlink-vpn");
     }
 
+    // ---------- 一卡通充值（卡片充值 feeitemid=410） ----------
+
+    static final String CHARGE_SECRET = "0osTIhce7uPvDKHz6aa67bhCukaKoYl4";
+    static final String CHARGE_APPID = "56321";
+
+    private static String chargeSign(Map<String, String> params) throws Exception {
+        List<String> keys = new ArrayList<>(params.keySet());
+        java.util.Collections.sort(keys);
+        StringBuilder raw = new StringBuilder();
+        for (String k : keys) {
+            if ("SIGN".equals(k) || "SECRET_KEY".equals(k)) continue;
+            String v = params.get(k);
+            if (v == null || v.isEmpty()) continue;
+            raw.append(k).append('=').append(v).append('&');
+        }
+        raw.append("SECRET_KEY=").append(CHARGE_SECRET);
+        java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+        byte[] digest = md.digest(raw.toString().getBytes("UTF-8"));
+        StringBuilder hex = new StringBuilder();
+        for (byte b : digest) hex.append(String.format("%02X", b));
+        return hex.toString();
+    }
+
+    private static Map<String, String> chargeSigned(Map<String, String> params) throws Exception {
+        Map<String, String> p = new LinkedHashMap<>(params);
+        p.put("APP_ID", CHARGE_APPID);
+        p.put("TIMESTAMP", new java.text.SimpleDateFormat("yyyyMMddHHmmss", java.util.Locale.US).format(new java.util.Date()));
+        p.put("SIGN_TYPE", "SHA256");
+        String chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+        java.util.Random rnd = new java.util.Random();
+        StringBuilder nonce = new StringBuilder();
+        for (int i = 0; i < 32; i++) nonce.append(chars.charAt(rnd.nextInt(chars.length())));
+        p.put("NONCE", nonce.toString());
+        p.put("SIGN", chargeSign(p));
+        return p;
+    }
+
+    private static String chargeFormEncode(Map<String, String> params) throws Exception {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> e : params.entrySet()) {
+            if (sb.length() > 0) sb.append('&');
+            sb.append(URLEncoder.encode(e.getKey(), "UTF-8")).append('=')
+              .append(URLEncoder.encode(e.getValue() == null ? "" : e.getValue(), "UTF-8"));
+        }
+        return sb.toString();
+    }
+
+    private Resp chargePost(String path, boolean vpnQuery, Map<String, String> params) throws Exception {
+        if (oneToken.isEmpty()) oneLogin();
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+        h.put("X-Requested-With", "XMLHttpRequest");
+        h.put("synAccessSource", "h5");
+        if (!oneToken.isEmpty()) h.put("synjones-auth", "bearer " + oneToken);
+        String url = CLIENT + ONE + path + (vpnQuery ? "?enlink-vpn" : "");
+        Resp r = raq(url, "POST", h, chargeFormEncode(chargeSigned(params)));
+        if (r.status == 401) {
+            oneToken = "";
+            oneLogin();
+            h.put("synjones-auth", "bearer " + oneToken);
+            r = raq(url, "POST", h, chargeFormEncode(chargeSigned(params)));
+        }
+        return r;
+    }
+
+    /** 充值项目（金额档位 layout / appid chargeunit） */
+    JSONObject oneFeeitem() throws Exception {
+        return oneGet("/charge/feeitem/singleFeeitem?feeitemid=410&synAccessSource=h5&enlink-vpn");
+    }
+
+    /** 充值下单（yktcard=校园卡账号），返回 orderid（从 302 Location 解析） */
+    String oneChargeOrder(String yktcard, int amount, String appid) throws Exception {
+        if (oneToken.isEmpty()) oneLogin();
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("feeitemid", "410");
+        p.put("appid", appid == null || appid.isEmpty() ? CHARGE_APPID : appid);
+        p.put("tranamt", String.valueOf(amount));
+        p.put("source", "app");
+        p.put("yktcard", yktcard);
+        p.put("synAccessSource", "h5");
+        p.put("abstracts", "{\"type\":\"recharge\"}");
+        p.put("synjones-auth", "bearer " + oneToken);
+        Resp r = chargePost("/charge/order/thirdOrder", false, p);
+        String loc = r.headers.get("location");
+        String orderid = "";
+        if (loc != null) {
+            int i = loc.indexOf("orderid=");
+            if (i >= 0) {
+                String rest = loc.substring(i + 8);
+                int amp = rest.indexOf('&');
+                orderid = amp >= 0 ? rest.substring(0, amp) : rest;
+            }
+        }
+        if (orderid.isEmpty()) {
+            String msg = "";
+            try { msg = new JSONObject(r.text == null ? "{}" : r.text).optString("msg", ""); } catch (Throwable ignored) { }
+            throw new Exception(msg.isEmpty() ? "创建充值订单失败（HTTP " + r.status + "）" : msg);
+        }
+        return orderid;
+    }
+
+    JSONObject onePayInfo(String orderid) throws Exception {
+        return oneGet("/charge/pay/getpayinfo?orderid=" + orderid + "&userAgent=h5&synAccessSource=h5&enlink-vpn");
+    }
+
+    JSONObject oneBladePay(String orderid, String payid, String paytype) throws Exception {
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("opAppId", "");
+        p.put("paytypeid", payid);
+        p.put("paytype", paytype == null || paytype.isEmpty() ? "CAMPUSCARD" : paytype);
+        p.put("paystep", "2");
+        p.put("orderid", orderid);
+        p.put("redirect_url", "http://onecard.jsbc.edu.cn:28992/payment/?name=result");
+        p.put("userAgent", "h5");
+        p.put("synAccessSource", "h5");
+        Resp r = chargePost("/blade-pay/pay", true, p);
+        try { return new JSONObject(r.text == null ? "{}" : r.text); } catch (Throwable t) { return new JSONObject(); }
+    }
+
     /** 一卡通：最近消费 + 当月收支 */
     JSONObject onecardSummary(String monthFrom, String monthTo) throws Exception {
         JSONObject out = new JSONObject();

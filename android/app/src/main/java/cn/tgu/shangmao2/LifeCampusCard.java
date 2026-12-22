@@ -2,11 +2,13 @@ package cn.tgu.shangmao2;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.Intent;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -149,17 +151,89 @@ final class LifeCampusCard extends LinearLayout {
         scroll.addView(body);
         Ui.pad(body,dp(20),dp(14),dp(20),dp(8));
         body.addView(label("充值金额",15,Ui.text(screen),true));
-        TextView summary = action("",false);
-        String[] choice = {"10","支付宝"};
+        final TextView summary = action("",false);
+        final String[] choice = {"10","支付宝"};
         Runnable update = () -> summary.setText(choice[1]+" · ¥"+choice[0]+".00");
         choices(body,new String[]{"10","50","100"},0,choice,update);
         body.addView(label("支付方式",15,Ui.text(screen),true));
         choices(body,new String[]{"支付宝","微信支付"},1,choice,update);
-        body.addView(label("暂未接通学校的 App 支付服务。当前只能选择金额和支付方式，不会创建订单或扣款。",13,Ui.sub(screen),false));
+        body.addView(label("充值金额将进入校园卡账户，支付由支付宝 / 微信完成。",13,Ui.sub(screen),false));
         body.addView(summary,Ui.margin(Ui.lp(-1,dp(46)),0,dp(16),0,0));
         update.run();
-        new AlertDialog.Builder(screen).setTitle("校园卡充值").setView(scroll)
-                .setPositiveButton("关闭",null).show();
+        final AlertDialog dialog = new AlertDialog.Builder(screen).setTitle("校园卡充值").setView(scroll)
+                .setNegativeButton("关闭",null).setPositiveButton("确认充值",null).create();
+        dialog.setOnShowListener(dd -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
+                .setOnClickListener(v -> startTopUp(choice[0], choice[1], summary)));
+        dialog.show();
+    }
+
+    private void startTopUp(final String amountText, final String method, final TextView summary) {
+        final String user = Creds.user(screen, Creds.PORTAL);
+        final String password = Creds.pass(screen, Creds.PORTAL);
+        if (user == null || user.isEmpty() || password == null || password.isEmpty()) {
+            summary.setText("请先在「我的」登录融合门户");
+            return;
+        }
+        int amount = 10;
+        try { amount = Integer.parseInt(amountText.trim()); } catch (Throwable ignored) { }
+        final int chargeAmount = amount;
+        summary.setText("正在创建充值订单…");
+        new Thread(() -> {
+            String url = "", html = "", error = "";
+            try {
+                PortalApi api = new PortalApi();
+                JSONObject identity = api.login(user, password).optJSONObject("data");
+                if (identity == null || identity.optString("userName", "").isEmpty())
+                    throw new Exception("融合门户登录失败，请重新登录");
+                String appid = PortalApi.CHARGE_APPID;
+                JSONObject fi = api.oneFeeitem().optJSONObject("feeitem");
+                if (fi != null && !fi.optString("chargeunit", "").isEmpty()) appid = fi.optString("chargeunit");
+                JSONObject ud = api.oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn").optJSONObject("data");
+                String card = ud != null ? ud.optString("cardAccount", "") : "";
+                if (card.isEmpty()) throw new Exception("未获取到一卡通卡号，请刷新余额后重试。");
+                String orderid = api.oneChargeOrder(card, chargeAmount, appid);
+                JSONObject info = api.onePayInfo(orderid);
+                JSONArray list = info.optJSONArray("payList");
+                JSONObject picked = null;
+                boolean wx = method != null && method.contains("微信");
+                if (list != null) {
+                    for (int i = 0; i < list.length(); i++) {
+                        JSONObject it = list.optJSONObject(i);
+                        if (it == null) continue;
+                        String remark = it.optString("remark", "").toLowerCase();
+                        String name = it.optString("name", "");
+                        boolean match = wx ? (remark.equals("weixin") || remark.equals("wechat") || name.contains("微信"))
+                                           : (remark.equals("alipay") || name.contains("支付宝"));
+                        if (match) { picked = it; break; }
+                    }
+                }
+                if (picked == null) throw new Exception("未找到可用的支付方式，请稍后重试。");
+                JSONObject pay = api.oneBladePay(orderid, picked.optString("payid", ""), picked.optString("code", "CAMPUSCARD"));
+                JSONObject data = pay.optJSONObject("data");
+                if (data != null) {
+                    url = data.optString("webUrl", "");
+                    html = data.optString("paysubmit", "");
+                }
+                if (url.isEmpty() && html.isEmpty()) {
+                    String msg = pay.optString("msg", "");
+                    throw new Exception(msg.isEmpty() ? "发起支付失败，请稍后重试。" : msg);
+                }
+            } catch (Throwable t) {
+                error = t.getMessage() == null ? "充值失败，请稍后重试。" : t.getMessage();
+            }
+            final String fUrl = url, fHtml = html, fErr = error;
+            screen.runOnUiThread(() -> {
+                if (screen.isFinishing() || screen.isDestroyed()) return;
+                if (!fErr.isEmpty()) {
+                    summary.setText(fErr);
+                    return;
+                }
+                Intent i = new Intent(screen, PayWebActivity.class);
+                if (!fUrl.isEmpty()) i.putExtra("url", fUrl);
+                if (!fHtml.isEmpty()) i.putExtra("html", fHtml);
+                screen.startActivity(i);
+            });
+        }, "card-recharge").start();
     }
     private void choices(LinearLayout parent,String[] items,int index,String[] choice,Runnable update) {
         LinearLayout row = Ui.row(screen);

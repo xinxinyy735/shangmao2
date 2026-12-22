@@ -1,6 +1,7 @@
 import Foundation
 import ShangmaoCore
 import CommonCrypto
+import CryptoKit
 
 /// 学校融合门户接口层（纯 HTTP，WKWebView / HTML 都不参与）
 /// CAS 登录（AES-128-CBC）→ WebVPN → ehall → 门户 JSON → 教务 jsxsd
@@ -384,6 +385,172 @@ final class PortalApi {
             throw PortalError.message("一卡通未返回可用付款码，请刷新重试。")
         }
         return code
+    }
+
+    // MARK: - 一卡通充值（卡片充值 feeitemid=410）
+
+    private static let chargeSecret = "0osTIhce7uPvDKHz6aa67bhCukaKoYl4"
+    private static let chargeAppId = "56321"
+    private static let chargeFeeItemId = "410"
+
+    struct RechargePayment {
+        let orderid: String
+        let webUrl: String?
+        let paysubmit: String?
+    }
+
+    private static let formCharset: CharacterSet = {
+        var c = CharacterSet.alphanumerics
+        c.insert(charactersIn: "-._~")
+        return c
+    }()
+
+    private static func formBody(_ params: [String: String]) -> String {
+        params.keys.sorted().map { k in
+            k + "=" + ((params[k] ?? "").addingPercentEncoding(withAllowedCharacters: formCharset) ?? "")
+        }.joined(separator: "&")
+    }
+
+    private static func sha256Upper(_ text: String) -> String {
+        SHA256.hash(data: Data(text.utf8)).map { String(format: "%02X", $0) }.joined()
+    }
+
+    /// 与支付页 JS 相同：按 key ASCII 升序拼非空 key=value&，末尾追加 SECRET_KEY，SHA256 大写
+    private static func signedChargeParams(_ params: [String: String]) -> [String: String] {
+        var p = params
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone.current
+        fmt.dateFormat = "yyyyMMddHHmmss"
+        p["APP_ID"] = chargeAppId
+        p["TIMESTAMP"] = fmt.string(from: Date())
+        p["SIGN_TYPE"] = "SHA256"
+        let chars = Array("abcdefghijklmnopqrstuvwxyz0123456789")
+        p["NONCE"] = String((0..<32).map { _ in chars[Int.random(in: 0..<chars.count)] })
+        var raw = ""
+        for k in p.keys.sorted() where k != "SIGN" && k != "SECRET_KEY" {
+            let v = p[k] ?? ""
+            if !v.isEmpty { raw += k + "=" + v + "&" }
+        }
+        raw += "SECRET_KEY=" + chargeSecret
+        p["SIGN"] = sha256Upper(raw)
+        return p
+    }
+
+    private func chargeHeaders() -> [String: String] {
+        ["synjones-auth": "bearer " + oneToken,
+         "synAccessSource": "h5",
+         "X-Requested-With": "XMLHttpRequest"]
+    }
+
+    private func chargeGet(_ path: String, _ query: String) -> [String: Any] {
+        if oneToken.isEmpty { oneLogin() }
+        guard !oneToken.isEmpty else { return [:] }
+        let url = client + onePath + path + "?" + query
+        var r = raq(url, method: "GET", headers: chargeHeaders(), body: nil)
+        if r.status == 401 {
+            oneLogin()
+            guard !oneToken.isEmpty else { return [:] }
+            r = raq(url, method: "GET", headers: chargeHeaders(), body: nil)
+        }
+        guard (200..<300).contains(r.status), let d = r.text.data(using: .utf8),
+              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
+        return j
+    }
+
+    private func chargePost(_ path: String, _ query: String, _ params: [String: String], signed: Bool) -> (status: Int, location: String, json: [String: Any]) {
+        if oneToken.isEmpty { oneLogin() }
+        var h = chargeHeaders()
+        h["Content-Type"] = "application/x-www-form-urlencoded; charset=UTF-8"
+        let body = PortalApi.formBody(signed ? PortalApi.signedChargeParams(params) : params)
+        let url = client + onePath + path + (query.isEmpty ? "" : "?" + query)
+        var r = raq(url, method: "POST", headers: h, body: body)
+        if r.status == 401 {
+            oneLogin()
+            r = raq(url, method: "POST", headers: h, body: body)
+        }
+        var j: [String: Any] = [:]
+        if let d = r.text.data(using: .utf8), let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { j = o }
+        return (r.status, r.headers["location"] ?? r.headers["Location"] ?? "", j)
+    }
+
+    /// 充值项目：金额档位（layout: 10,50,100）与支付 appid（chargeunit: 56321）
+    func rechargeFee() -> (amounts: [Int], appid: String) {
+        let j = chargeGet("/charge/feeitem/singleFeeitem", "feeitemid=" + PortalApi.chargeFeeItemId + "&synAccessSource=h5&enlink-vpn")
+        let f = j["feeitem"] as? [String: Any] ?? [:]
+        let amounts = CampusValue.text(f["layout"]).split(separator: ",").compactMap { Int($0.trimmingCharacters(in: .whitespaces)) }.filter { $0 > 0 }
+        let appid = CampusValue.text(f["chargeunit"])
+        return (amounts.isEmpty ? [10, 50, 100] : amounts, appid.isEmpty ? PortalApi.chargeAppId : appid)
+    }
+
+    private func rechargeCardAccount() -> String {
+        let profile = chargeGet("/berserker-base/user", "synAccessSource=h5&enlink-vpn")
+        let acc = CampusValue.text((profile["data"] as? [String: Any])?["cardAccount"])
+        if !acc.isEmpty { return acc }
+        let q = chargeGet("/berserker-app/ykt/tsm/queryCard", "scene=recharge&synAccessSource=h5&enlink-vpn")
+        let cards = (q["data"] as? [String: Any])?["card"] as? [[String: Any]] ?? []
+        return CampusValue.text(cards.first?["account"])
+    }
+
+    /// 一卡通充值：下单（yktcard=校园卡账号）→ 取支付方式 → 发起支付；返回支付宝 webUrl 或微信 paysubmit HTML
+    func startRecharge(amount: Int, method: String) throws -> RechargePayment {
+        if oneToken.isEmpty { oneLogin() }
+        guard !oneToken.isEmpty else { throw PortalError.message(cardFailure) }
+        let card = rechargeCardAccount()
+        guard !card.isEmpty else { throw PortalError.message("未获取到一卡通卡号，请刷新余额后重试。") }
+        let fee = rechargeFee()
+        let order = chargePost("/charge/order/thirdOrder", "", [
+            "feeitemid": PortalApi.chargeFeeItemId,
+            "appid": fee.appid,
+            "tranamt": String(amount),
+            "source": "app",
+            "yktcard": card,
+            "synAccessSource": "h5",
+            "abstracts": "{\"type\":\"recharge\"}",
+            "synjones-auth": "bearer " + oneToken
+        ], signed: true)
+        var orderid = ""
+        if let rng = order.location.range(of: "orderid=") {
+            let rest = order.location[rng.upperBound...]
+            orderid = String(rest.prefix { $0 != "&" })
+        }
+        guard !orderid.isEmpty else {
+            let msg = CampusValue.text(order.json["msg"])
+            throw PortalError.message(msg.isEmpty ? "创建充值订单失败，请稍后重试。" : msg)
+        }
+        let info = chargeGet("/charge/pay/getpayinfo", "orderid=" + orderid + "&userAgent=h5&synAccessSource=h5&enlink-vpn")
+        let payList = info["payList"] as? [[String: Any]] ?? []
+        let wechat = method.contains("微信")
+        let wantRemark = wechat ? "weixin" : "alipay"
+        let wantName = wechat ? "微信" : "支付宝"
+        let hit = payList.first { item in
+            let remark = CampusValue.text(item["remark"]).lowercased()
+            let name = CampusValue.text(item["name"])
+            return remark == wantRemark || remark == (wechat ? "wechat" : "") || name.contains(wantName)
+        }
+        guard let picked = hit else {
+            throw PortalError.message(payList.isEmpty ? "未获取到支付方式，请稍后重试。" : "校园卡暂不支持所选支付方式。")
+        }
+        let payid = CampusValue.text(picked["payid"])
+        let paycode = CampusValue.text(picked["code"])
+        let pay = chargePost("/blade-pay/pay", "enlink-vpn", [
+            "opAppId": "",
+            "paytypeid": payid,
+            "paytype": paycode.isEmpty ? "CAMPUSCARD" : paycode,
+            "paystep": "2",
+            "orderid": orderid,
+            "redirect_url": "http://onecard.jsbc.edu.cn:28992/payment/?name=result",
+            "userAgent": "h5",
+            "synAccessSource": "h5"
+        ], signed: true)
+        let data = pay.json["data"] as? [String: Any] ?? [:]
+        let webUrl = CampusValue.text(data["webUrl"])
+        let paysubmit = CampusValue.text(data["paysubmit"])
+        if !webUrl.isEmpty || !paysubmit.isEmpty {
+            return RechargePayment(orderid: orderid, webUrl: webUrl.isEmpty ? nil : webUrl, paysubmit: paysubmit.isEmpty ? nil : paysubmit)
+        }
+        let msg = CampusValue.text(pay.json["msg"])
+        throw PortalError.message(msg.isEmpty ? "发起支付失败，请稍后重试。" : msg)
     }
 
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修
