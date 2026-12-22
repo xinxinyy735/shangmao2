@@ -147,7 +147,7 @@ final class PortalApi {
 
     /// 纯 HTTP 登录：返回姓名
     func login(user: String, pass: String) throws -> String {
-        jar = [:]; jsxsdReady = false
+        jar = [:]; jsxsdReady = false; oneToken = ""
         let service = client + "/enlink/api/client/callback/cas"
         var unreservedQ = CharacterSet.alphanumerics
         unreservedQ.insert(charactersIn: "-._*")
@@ -228,10 +228,12 @@ final class PortalApi {
     private var oneToken = ""
 
     func oneLogin() {
+        oneToken = ""
         var url = client + onePath + "/berserker-auth/cas/login/wisedu"
         var ticket = ""
         for _ in 0..<20 {
-            let r = follow(url)
+            // 必须用 raq 单步走：follow() 会把 302 链一次吞完，拿不到中途的 ticket=
+            let r = raq(url, method: "GET", headers: [:], body: nil)
             guard let loc = r.headers["location"] ?? r.headers["Location"],
                   [301, 302, 303, 307, 308].contains(r.status) else { break }
             let base = URL(string: url)
@@ -286,8 +288,11 @@ final class PortalApi {
         let acc = d["cardAccount"] as? String ?? ""
         let j = oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
         let jd = j["data"] as? [String: Any] ?? [:]
-        let arr = jd["barcode"] as? [String] ?? []
-        return arr.first ?? ""
+        if let arr = jd["barcode"] as? [String], let c = arr.first, !c.isEmpty { return c }
+        if let arr2 = jd["barcode"] as? [[String: Any]] {
+            return (arr2.first?["barcode"] as? String) ?? (arr2.first?["code"] as? String) ?? ""
+        }
+        return ""
     }
 
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修

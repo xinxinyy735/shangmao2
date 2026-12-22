@@ -120,8 +120,9 @@ struct LifeView: View {
                         .frame(width: 280, height: 72)
                 }
                 Text(qrCode).font(.system(size: 13)).foregroundColor(.tguSub)
-                Button("关闭") { showQr = false }
+                Button("刷新付款码") { fetchBarcode() }
                     .padding(.top, 6)
+                Button("关闭") { showQr = false }
             }
             .padding(24)
         }
@@ -505,19 +506,34 @@ struct LifeView: View {
         let creds = Creds()
         let u = creds.user(realm: .portal)
         let p = creds.pass(realm: .portal)
-        if u.isEmpty || p.isEmpty { return }
+        if u.isEmpty || p.isEmpty {
+            cardText = "先在「我的」登录教务账号"
+            showCardAlert = true
+            return
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             do {
                 _ = try PortalApi.shared.login(user: u, pass: p)
                 let code = PortalApi.shared.oneBarcode()
-                if code.isEmpty { return }
+                if code.isEmpty {
+                    DispatchQueue.main.async {
+                        cardText = "付款码为空（一卡通接口没返回条码）"
+                        showCardAlert = true
+                    }
+                    return
+                }
                 let img = LifeView.qrImage(from: code)
                 DispatchQueue.main.async {
                     qrCode = code
                     qrImage = img
                     showQr = true
                 }
-            } catch { }
+            } catch {
+                DispatchQueue.main.async {
+                    cardText = "付款码失败：\(error.localizedDescription)"
+                    showCardAlert = true
+                }
+            }
         }
     }
 
