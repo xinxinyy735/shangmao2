@@ -104,15 +104,7 @@ struct LoginScreen: View {
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
-                let api = PortalApi(forTimetable:true)
-                let who = try api.login(user: u, pass: p)
-                guard !who.isEmpty else {
-                    DispatchQueue.main.async {
-                        busy = false
-                        msg = "未获取到登录身份，请检查学校认证状态后重试。"
-                    }
-                    return
-                }
+                let api = try PortalApi.signedInPortal(user:u, pass:p)
                 model.creds.save(realm: .portal, user: u, pass: p)
                 DispatchQueue.main.async { authenticated = true }
                 let html: String

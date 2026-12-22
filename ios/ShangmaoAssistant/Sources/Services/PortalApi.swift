@@ -201,6 +201,21 @@ final class PortalApi {
     }
 
     /// 纯 HTTP 登录：返回姓名
+    /// New per-operation portal session. Only a verified portal identity can
+    /// enter either the academic service or campus card view.
+    static func signedInPortal(user: String, pass: String) throws -> PortalApi {
+        let account = user.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !account.isEmpty, !pass.isEmpty else {
+            throw PortalError.message("请先登录融合门户。")
+        }
+        let api = PortalApi(forTimetable:true)
+        let name = try api.login(user:account,pass:pass).trimmingCharacters(in:.whitespacesAndNewlines)
+        guard !name.isEmpty else {
+            throw PortalError.message("未获取到登录身份，请检查学校认证状态后重试。")
+        }
+        return api
+    }
+
     func login(user: String, pass: String) throws -> String {
         jar = [:]
         let service = client + "/enlink/api/client/callback/cas"
@@ -315,27 +330,40 @@ final class PortalApi {
         }
     }
 
-    func oneGet(_ path: String) -> [String: Any] {
+    private func oneGet(_ resource: CardResource, query: String) -> [String: Any] {
         if oneToken.isEmpty { oneLogin() }
         guard !oneToken.isEmpty else { return [:] }
         let h = ["synjones-auth": "bearer " + oneToken,
                  "synAccessSource": "h5",
                  "X-Requested-With": "XMLHttpRequest"]
-        let r = raq(client + onePath + path, method: "GET", headers: h, body: nil)
-        guard let d = r.text.data(using: .utf8),
-              let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
-        return j
+        let r = raq(client + onePath + resource.rawValue + "?" + query, method: "GET", headers: h, body: nil)
+        return CampusCardData.response(status:r.status,text:r.text) ?? [:]
+    }
+
+    /// The portal's own read-only card information service has no payment capability.
+    func portalCardBalance(user: String) -> String? {
+        let root = client + portalPath
+        return CampusCardData.readBalance(user:user,open:{ path in
+            let page = self.follow(root + path)
+            return (page.status,page.text)
+        },post:{ path in
+            let headers = ["Content-Type":"application/x-www-form-urlencoded; charset=UTF-8",
+                           "Accept":"application/json", "X-Requested-With":"XMLHttpRequest",
+                           "Referer":root + CampusCardData.mobileEntry]
+            let data = self.raq(root + path,method:"POST",headers:headers,body:"")
+            return (data.status,data.text)
+        })
     }
 
     /// 一卡通：最近消费 + 当月收支
     func onecardSummary(from: String, to: String) -> [String: Any] {
         var out: [String: Any] = [:]
-        let t = oneGet("/berserker-search/search/personal/turnover?size=8&current=1&synAccessSource=h5&enlink-vpn")
+        let t = oneGet(.transactions, query:"size=8&current=1&synAccessSource=h5&enlink-vpn")
         guard cardReady else { return ["failure":cardFailure] }
         let d = t["data"] as? [String: Any] ?? [:]
         out["available"] = d["records"] is [[String:Any]]
         out["records"] = d["records"] as? [[String: Any]] ?? []
-        let c = oneGet("/berserker-search/statistics/turnover/count?timeFrom=" + from + "&timeTo=" + to + "&synAccessSource=h5&enlink-vpn")
+        let c = oneGet(.totals, query:"timeFrom=" + from + "&timeTo=" + to + "&synAccessSource=h5&enlink-vpn")
         if let cd = c["data"] as? [String: Any] {
             out["income"] = cd["income"]
             out["expenses"] = cd["expenses"]
@@ -345,13 +373,13 @@ final class PortalApi {
 
     /// 一卡通付款码（20 位动态码）
     func oneBarcode() throws -> String {
-        let u = oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn")
+        let u = oneGet(.profile, query:"synAccessSource=h5&enlink-vpn")
         guard !oneToken.isEmpty else { throw PortalError.message(cardFailure) }
         let user = u["data"] as? [String:Any]
         let account = CampusValue.text(user?["cardAccount"])
         guard !account.isEmpty else { throw PortalError.message("未获取到一卡通账户，请确认校园卡已绑定。") }
         let acc = TimetableParser.queryValue(account)
-        let response = oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
+        let response = oneGet(.payment, query:"account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
         let data = response["data"] as? [String:Any]
         guard let code = CampusValue.cardCode(data?["barcode"]) else {
             throw PortalError.message("一卡通未返回可用付款码，请刷新重试。")

@@ -6,7 +6,7 @@ struct CampusCardView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var presenting = false
-    @State private var cardClient: PortalApi?
+    @State private var cardClient: (owner:String, api:PortalApi)?
     @State private var busy = false
     @State private var message = ""
     @State private var code = ""
@@ -42,6 +42,7 @@ struct CampusCardView: View {
         .onAppear { load(false) }
         .onDisappear { cardClient = nil; requestID = UUID(); code = "" }
         .onChange(of:phase) { state in
+            if state == .background { cardClient = nil }
             if state != .active && presenting {
                 requestID = UUID()
                 code = ""
@@ -75,30 +76,29 @@ struct CampusCardView: View {
             message = "请先在「我的」登录教务账号。"
             return
         }
-        let existing = cardClient
+        let existing = cardClient?.owner == user ? cardClient?.api : nil
         cardClient = nil
         DispatchQueue.global(qos:.userInitiated).async {
             let result: (String,String)
-            let api = existing ?? PortalApi(forTimetable:true)
-            let ready: Bool
+            let client: PortalApi?
             do {
-                let who = existing == nil ? try api.login(user:user,pass:pass) : user
-                if who.isEmpty {
-                    result = ("","教务登录未完成，请重新登录。")
-                    ready = false
-                } else {
-                    if payment { result = (try api.oneBarcode(),"") }
-                    else { result = ("",Self.summary(api)) }
-                    ready = api.cardReady
-                }
+                let api = try existing ?? PortalApi.signedInPortal(user:user, pass:pass)
+                if payment { result = (try api.oneBarcode(),"") }
+                else { result = ("",Self.summary(api,user:user)) }
+                client = api.cardReady ? api : nil
             } catch {
                 result = ("",error.localizedDescription)
-                ready = false
+                client = nil
             }
             DispatchQueue.main.async {
                 guard id == requestID else { return }
                 busy = false
-                if ready { cardClient = api }
+                guard Creds().user(realm:.portal) == user else {
+                    code = ""
+                    message = "当前账号已变更，请重新打开一卡通。"
+                    return
+                }
+                if let client = client, phase == .active { cardClient = (owner:user,api:client) }
                 message = result.1
                 code = result.0
                 if !code.isEmpty {
@@ -112,15 +112,20 @@ struct CampusCardView: View {
         }
     }
 
-    private static func summary(_ api:PortalApi) -> String {
+    private static func summary(_ api:PortalApi,user:String) -> String {
         let cal = AppModel.calendar
         guard let interval = cal.dateInterval(of:.month,for:Date()) else { return "日期读取失败" }
         let fmt = DateFormatter()
         fmt.timeZone = cal.timeZone
         fmt.dateFormat = "yyyy-MM-dd"
         let sum = api.onecardSummary(from:fmt.string(from:interval.start),to:fmt.string(from:interval.end.addingTimeInterval(-1)))
-        if let failure = sum["failure"] as? String { return failure }
-        guard sum["available"] as? Bool == true else { return "未获取到消费记录，可刷新或单独查询付款码。" }
+        guard sum["available"] as? Bool == true else {
+            let reason = sum["failure"] as? String ?? "未获取到消费记录，可刷新或单独查询付款码。"
+            if let amount = api.portalCardBalance(user:user) {
+                return "我的校园卡余额 \(amount)（融合门户）\n\n" + reason
+            }
+            return reason
+        }
         let records = sum["records"] as? [[String:Any]] ?? []
         func money(_ input:Any?) -> String {
             guard let amount = CampusValue.amount(input) else { return "—" }
