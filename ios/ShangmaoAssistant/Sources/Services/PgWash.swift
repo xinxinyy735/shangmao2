@@ -1,4 +1,5 @@
 import Foundation
+import ShangmaoCore
 import CryptoKit
 
 /// 胖乖生活（qiekj）洗衣机状态查询，纯接口（参照 1.x 版 PgWash.java）
@@ -83,7 +84,7 @@ enum PgWash {
 
     static func sendCode(_ phone: String) -> [String: Any] {
         let r = call("/common/sms/sendCode", ["phone": phone, "template": "1"])
-        let ok = (r?["code"] as? Int ?? -1) == 0
+        let ok = CampusValue.success(r?["code"])
         return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "已发送" : "发送失败")]
     }
 
@@ -91,7 +92,7 @@ enum PgWash {
         let r = call("/user/reg", ["channel": channel, "phone": phone, "verify": verify])
         let data = r?["data"] as? [String: Any]
         let tok = data?["token"] as? String ?? ""
-        if (r?["code"] as? Int ?? -1) == 0 && !tok.isEmpty {
+        if CampusValue.success(r?["code"]) && !tok.isEmpty {
             token = tok
             return ["ok": true, "msg": "登录成功"]
         }
@@ -104,35 +105,39 @@ enum PgWash {
         guard let scan = call("/goods/scan/v2", ["NQT": code]) else {
             return ["ok": false, "msg": "扫码接口没返回"]
         }
-        if (scan["code"] as? Int ?? -1) != 0 {
+        if !CampusValue.success(scan["code"]) {
             return ["ok": false, "msg": (scan["msg"] as? String) ?? "扫码失败"]
         }
         let sd = scan["data"] as? [String: Any]
-        guard let goodsId = sd?["id"] as? String, !goodsId.isEmpty else {
+        let goodsId = CampusValue.text(sd?["id"])
+        guard !goodsId.isEmpty else {
             return ["ok": false, "msg": "这台机器没绑定商家"]
         }
         let det = call("/goods/normal/details", ["goodsId": goodsId])?["data"] as? [String: Any]
-        let sku = call("/goods/normal/skus", ["goodsId": goodsId])?["data"] as? [[String: Any]] ?? []
-        let errCode = (det?["deviceErrorCode"]).map { "\($0)" } ?? ""
-        let remain = det?["remainTime"] as? Int ?? 0
+        guard let det = det else { return ["ok":false,"msg":"无法获取设备详情，请重新查询"] }
+        let reply = call("/goods/normal/skus", ["goodsId": goodsId])
+        let sku = reply?["data"] as? [[String: Any]] ?? []
+        let reason = CampusValue.success(reply?["code"]) ? "" : (reply?["msg"] as? String ?? "套餐查询失败")
+        let errCode = CampusValue.text(det["deviceErrorCode"])
+        let remain = Int(CampusValue.text(det["remainTime"])) ?? 0
         let kind: String
-        if errCode.isEmpty && remain == 0 { kind = "idle" }
+        if (errCode.isEmpty || errCode == "0") && remain == 0 { kind = "idle" }
         else if errCode == "2" || remain > 0 { kind = "running" }
         else if errCode == "7" { kind = "reserved" }
         else if errCode == "4111" { kind = "disabled" }
         else if errCode == "4204" || errCode == "99" { kind = "offline" }
         else if errCode == "-100" || errCode == "4000" || errCode == "4107" || errCode == "5023" { kind = "fault" }
         else { kind = "unknown" }
-        let orgId = (det?["orgId"] as? String) ?? (sd?["orgId"] as? String) ?? ""
+        let orgId = CampusValue.text(det["orgId"] ?? sd?["orgId"])
         return [
             "ok": true,
             "goodsId": goodsId,
-            "name": det?["name"] as? String ?? "",
-            "orgName": det?["orgName"] as? String ?? "",
+            "name": det["name"] as? String ?? "",
+            "orgName": det["orgName"] as? String ?? "",
             "orgId": orgId,
             "status": kind,
             "remain": remain,
-            "skus": sku
+            "skus": sku, "skuError":reason, "errMsg":CampusValue.text(det["deviceErrorMsg"])
         ]
     }
 
@@ -151,20 +156,32 @@ enum PgWash {
     // ---------- 下单 / 支付 / 订单 ----------
 
     static func createTrade(goodsId: String, skuId: String, orgId: String) -> [String: Any] {
-        let promotions = "[{\"assetId\":\"0\",\"oldPromotionId\":\"3482\",\"orgId\":\"" + orgId
-            + "\",\"promotionId\":\"0\",\"promotionType\":\"4\"}]"
-        let items = "[{\"amount\":\"1\",\"goodsId\":\"" + goodsId + "\",\"num\":\"1\",\"skuId\":\""
-            + skuId + "\",\"soldType\":\"1\"}]"
+        let promo = [["assetId":"0","oldPromotionId":"3482","orgId":orgId,"promotionId":"0","promotionType":"4"]]
+        let lines = [["amount":"1","goodsId":goodsId,"num":"1","skuId":skuId,"soldType":"1"]]
+        guard !goodsId.isEmpty, !skuId.isEmpty,
+              let promoBytes = try? JSONSerialization.data(withJSONObject:promo),
+              let itemBytes = try? JSONSerialization.data(withJSONObject:lines) else {
+            return ["ok":false,"msg":"缺少设备或套餐信息"]
+        }
+        let promotions = String(decoding:promoBytes,as:UTF8.self)
+        let items = String(decoding:itemBytes,as:UTF8.self)
         let r = call("/trade/create", ["promotions": promotions, "items": items])
-        let ok = (r?["code"] as? Int ?? -1) == 0
+        let ok = CampusValue.success(r?["code"])
         var out: [String: Any] = ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "下单成功" : "下单失败")]
-        if ok, let d = r?["data"] as? [String: Any] { out["orderNo"] = d["orderId"] as? String ?? "" }
+        let data = r?["data"] as? [String:Any]
+        let number = CampusValue.text(data?["orderId"])
+        if ok && !number.isEmpty { out["orderNo"] = number }
+        else if !CampusValue.text(data?["incompleteOrderId"]).isEmpty {
+            out = ["ok":false,"msg":"已有未完成订单，请先在胖乖中核对，避免重复下单。"]
+        } else if ok || r == nil {
+            out = ["ok":false,"msg":"未确认订单号，请先在胖乖核对订单，避免重复下单。"]
+        }
         return out
     }
 
     static func prePay(_ orderNo: String, _ payType: Int) -> [String: Any] {
         let r = call("/pay/unify/prePay", ["orderNo": orderNo, "payType": String(payType)])
-        let ok = (r?["code"] as? Int ?? -1) == 0
+        let ok = CampusValue.success(r?["code"])
         let d = r?["data"] as? [String: Any]
         return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "ok" : "取支付串失败"),
                 "prepayParam": d?["prepayParam"] as? String ?? ""]
@@ -172,14 +189,15 @@ enum PgWash {
 
     static func walletPay(_ orderNo: String) -> [String: Any] {
         let r = call("/pay/unify/pay", ["orderNo": orderNo, "payType": "2"])
-        let ok = (r?["code"] as? Int ?? -1) == 0
+        let ok = CampusValue.success(r?["code"])
         return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "支付成功" : "余额支付失败")]
     }
 
     static func payStatus(_ orderNo: String, _ payType: Int) -> [String: Any] {
         let r = call("/order/pay_status", ["orderNo": orderNo, "payType": String(payType)])
-        let paid = r?["data"] as? Bool ?? false
-        return ["ok": (r?["code"] as? Int ?? -1) == 0, "paid": paid,
+        let paid = CampusValue.paid(r ?? [:])
+        let known = r?["data"] is Bool || ["true","false","0","1"].contains(CampusValue.text(r?["data"]).lowercased())
+        return ["ok": CampusValue.success(r?["code"]), "paid": paid, "known":known,
                 "msg": (r?["msg"] as? String) ?? (paid ? "已支付" : "未支付")]
     }
 }

@@ -17,24 +17,25 @@ struct LifeView: View {
     }
     @State private var repairText = ""
     @State private var showRepairAlert = false
-    @State private var cardText = ""
-    @State private var showCardAlert = false
-    @State private var qrImage: UIImage?
-    @State private var qrCode = ""
-    @State private var showQr = false
+    @State private var showCampusCard = false
+    @EnvironmentObject var checkout:WashCheckout
+    @State private var selectedPlan:WashPlan?
+    @State private var confirmingPlan = false
+    @State private var machineName = ""
+    @State private var machineCode = ""
+    @State private var idle = false
+    @State private var querying = false
     @State private var pgCode = ""
     @State private var pgText = ""
     @EnvironmentObject var model: AppModel
     @State private var showScanner = false
     @State private var pgFavs: [String] = []
-    @State private var pgSkus: [[String: Any]] = []
+    @State private var pgSkus: [WashPlan] = []
     @State private var pgGoodsId = ""
     @State private var pgOrgId = ""
-    @State private var pgOrderNo = ""
     @State private var showPgLogin = false
     @State private var laundryReady = PgWash.loggedIn
     @State private var sending = false
-    @State private var showPayChoice = false
     @State private var showPgAlert = false
     @State private var pgAlertText = ""
     @State private var pgPhone = ""
@@ -52,7 +53,7 @@ struct LifeView: View {
                     .padding(.horizontal, 18)
 
                 tile("🎧","四级倒计时","2026 年 12 月 · 还剩 \(daysToCet()) 天") { exam = true }
-                tile("💳","一卡通","余额与消费记录（接口）",fetchOnecard)
+                tile("💳","一卡通","余额 · 消费记录 · 付款码") { showCampusCard = true }
                 tile("🧹","宿舍卫生",dormSub) {
                     if dormRows.isEmpty { fetchDorm() }
                     else { dormText = ""; showDormAlert = true }
@@ -92,11 +93,15 @@ struct LifeView: View {
         .alert("我的报修", isPresented: $showRepairAlert) {
             Button("好", role: .cancel) { }
         } message: { Text(repairText) }
-        .confirmationDialog("选择支付方式", isPresented: $showPayChoice, titleVisibility: .visible) {
-            Button("钱包余额支付") { pgPay(2) }
-            Button("支付宝") { pgPay(13) }
-            Button("微信支付") { pgPay(32) }
-            Button("取消", role: .cancel) { }
+        .alert("确认创建洗衣订单？",isPresented:$confirmingPlan) {
+            Button("确认下单") {
+                if let plan = selectedPlan, idle, machineCode == PgWash.normalizeCode(pgCode) {
+                    checkout.create(plan,machine:machineName,goods:pgGoodsId,org:pgOrgId,code:machineCode)
+                }
+            }
+            Button("取消",role:.cancel) {}
+        } message: {
+            if let plan = selectedPlan { Text("\(machineName) · \(plan.title) · ¥\(plan.price)\n下单后再选择支付方式。") }
         }
         .alert("洗衣（胖乖）", isPresented: $showPgAlert) {
             Button("好", role: .cancel) { }
@@ -127,37 +132,7 @@ struct LifeView: View {
                 }
             }.navigationViewStyle(.stack)
         }
-        .alert("一卡通", isPresented: $showCardAlert) {
-            Button("出示付款码") { fetchBarcode() }
-            Button("关闭", role: .cancel) { }
-        } message: { Text(cardText) }
-        .sheet(isPresented: $showQr) {
-            VStack(spacing: 14) {
-                Text("一卡通付款码").font(.system(size: 18, weight: .bold))
-                if let img = qrImage {
-                    Image(uiImage: img).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 280, height: 280)
-                }
-                if let bar = LifeView.barcodeImage(from: qrCode) {
-                    Image(uiImage: bar).interpolation(.none).resizable().scaledToFit()
-                        .frame(width: 280, height: 72)
-                }
-                Text(qrCode).font(.system(size: 13)).foregroundColor(.tguSub)
-                Button("关闭") { showQr = false }
-                    .padding(.top, 6)
-            }
-            .padding(24)
-        }
-    }
-
-    private static func barcodeImage(from code: String) -> UIImage? {
-        guard let f = CIFilter(name: "CICode128BarcodeGenerator") else { return nil }
-        f.setValue(code.data(using: .utf8), forKey: "inputMessage")
-        f.setValue(6.0, forKey: "inputQuietSpace")
-        guard let out = f.outputImage else { return nil }
-        let img = out.transformed(by: CGAffineTransform(scaleX: 6, y: 6))
-        if let cg = CIContext().createCGImage(img, from: img.extent) { return UIImage(cgImage: cg) }
-        return nil
+        .sheet(isPresented:$showCampusCard) { CampusCardView() }
     }
 
     private var pgLoginSheet: some View {
@@ -189,6 +164,10 @@ struct LifeView: View {
             DispatchQueue.main.async {
                 sending = false
                 if !sendCode && response["ok"] as? Bool == true {
+                    checkout.reset()
+                    pgSkus = []
+                    pgText = ""
+                    machineCode = ""
                     laundryReady = true
                     pgVerify = ""
                     showPgLogin = false
@@ -200,61 +179,39 @@ struct LifeView: View {
         }
     }
 
-    private func pgOrder(_ sku: [String: Any]) {
-        if !PgWash.loggedIn { showPgLogin = true; return }
-        let skuId = sku["skuId"] as? String ?? ""
-        let gid = pgGoodsId, oid = pgOrgId
-        pgText = "下单中…"
-        DispatchQueue.global().async {
-            let tr = PgWash.createTrade(goodsId: gid, skuId: skuId, orgId: oid)
-            DispatchQueue.main.async {
-                if tr["ok"] as? Bool ?? false {
-                    pgOrderNo = tr["orderNo"] as? String ?? ""
-                    showPayChoice = true
-                } else {
-                    pgAlertText = tr["msg"] as? String ?? "下单失败"
-                    showPgAlert = true
-                }
-            }
-        }
-    }
-
-    private func pgPay(_ payType: Int) {
-        let orderNo = pgOrderNo
-        pgText = "支付中…"
-        DispatchQueue.global().async {
-            let r = payType == 2 ? PgWash.walletPay(orderNo) : PgWash.prePay(orderNo, payType)
-            let extra = r["prepayParam"] as? String ?? ""
-            let msg = (r["msg"] as? String ?? "") + (extra.isEmpty ? "" : "\n" + extra)
-            DispatchQueue.main.async {
-                pgAlertText = msg
-                showPgAlert = true
-            }
-        }
-    }
-
-    private func queryPg(_ raw: String) {
-        let c = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        if c.isEmpty { pgText = "先填机器码或扫码"; return }
+    private func queryPg(_ raw:String) {
+        let code = PgWash.normalizeCode(raw)
+        guard !querying else { return }
+        pgSkus = []
+        machineCode = ""
+        idle = false
+        guard !code.isEmpty else { pgText = "先填机器码或扫码"; return }
+        querying = true
         pgText = "查询中…"
-        DispatchQueue.global().async {
-            let r = PgWash.query(c)
-            let t = LifeView.formatPg(r)
-            if r["ok"] as? Bool ?? false {
-                let nm = r["name"] as? String ?? ""
-                let skus = r["skus"] as? [[String: Any]] ?? []
-                let gid = r["goodsId"] as? String ?? ""
-                let oid = r["orgId"] as? String ?? ""
-                DispatchQueue.main.async {
-                    LifeView.savePgFav(code: c, name: nm)
-                    pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
-                    pgSkus = skus
-                    pgGoodsId = gid
-                    pgOrgId = oid
-                    pgText = t
+        DispatchQueue.global(qos:.userInitiated).async {
+            let r = PgWash.query(code)
+            DispatchQueue.main.async {
+                querying = false
+                guard PgWash.normalizeCode(pgCode) == code else {
+                    pgText = "机器码已更改，请重新查询"
+                    return
                 }
-            } else {
-                DispatchQueue.main.async { pgText = t }
+                pgText = Self.formatPg(r)
+                guard r["ok"] as? Bool == true else { return }
+                machineName = CampusValue.text(r["name"])
+                if machineName.isEmpty { machineName = "洗衣机 " + code }
+                machineCode = code
+                idle = r["status"] as? String == "idle"
+                Self.savePgFav(code:code,name:machineName)
+                pgFavs = UserDefaults.standard.stringArray(forKey:"pg.favs") ?? []
+                pgGoodsId = CampusValue.text(r["goodsId"])
+                pgOrgId = CampusValue.text(r["orgId"])
+                let rows = r["skus"] as? [[String:Any]] ?? []
+                pgSkus = rows.compactMap { WashPlan($0) }
+                if pgSkus.isEmpty {
+                    let reason = CampusValue.text(r["skuError"])
+                    pgText += "\n" + (reason.isEmpty ? "暂无有效套餐，请刷新设备状态。" : reason)
+                }
             }
         }
     }
@@ -276,17 +233,8 @@ struct LifeView: View {
         let st = PgWash.statusText(r["status"] as? String ?? "")
         let remain = r["remain"] as? Int ?? 0
         lines.append("状态：\(st)" + (remain > 0 ? "（还剩 \(remain) 分钟）" : ""))
-        let skus = r["skus"] as? [[String: Any]] ?? []
-        if !skus.isEmpty {
-            lines.append("")
-            lines.append("可选套餐：")
-            for s in skus.prefix(6) {
-                let price = (s["discountPrice"] as? String) ?? (s["price"] as? String) ?? ""
-                let name = s["name"] as? String ?? "套餐"
-                let f = s["feature"] as? String ?? ""
-                lines.append("· \(name)  ¥\(price)" + (f.isEmpty ? "" : "（\(f)）"))
-            }
-        }
+        let error = CampusValue.text(r["errMsg"])
+        if !error.isEmpty { lines.append(error) }
         return lines.joined(separator: "\n")
     }
 
@@ -374,84 +322,6 @@ struct LifeView: View {
         var errorDescription:String? { "教务登录未完成，请在「我的」重新登录。" }
     }
 
-    private func fetchBarcode() {
-        let creds = Creds()
-        let u = creds.user(realm: .portal)
-        let p = creds.pass(realm: .portal)
-        if u.isEmpty || p.isEmpty { return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                _ = try PortalApi.shared.login(user: u, pass: p)
-                let code = PortalApi.shared.oneBarcode()
-                if code.isEmpty { return }
-                let img = LifeView.qrImage(from: code)
-                DispatchQueue.main.async {
-                    qrCode = code
-                    qrImage = img
-                    showQr = true
-                }
-            } catch { }
-        }
-    }
-
-    private static func qrImage(from code: String) -> UIImage? {
-        let data = code.data(using: .utf8)
-        if let f = CIFilter(name: "CIQRCodeGenerator") {
-            f.setValue(data, forKey: "inputMessage")
-            f.setValue("M", forKey: "inputCorrectionLevel")
-            if let out = f.outputImage {
-                let scale: CGFloat = 12
-                let img = out.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-                if let cg = CIContext().createCGImage(img, from: img.extent) {
-                    return UIImage(cgImage: cg)
-                }
-            }
-        }
-        return nil
-    }
-
-    private func fetchOnecard() {
-        let creds = Creds()
-        let u = creds.user(realm: .portal)
-        let p = creds.pass(realm: .portal)
-        if u.isEmpty || p.isEmpty {
-            cardText = "先在「我的」登录教务账号"
-            showCardAlert = true
-            return
-        }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                _ = try PortalApi.shared.login(user: u, pass: p)
-                let sum = PortalApi.shared.onecardSummary(from: "2026-12-01", to: "2026-12-31")
-                let recs = sum["records"] as? [[String: Any]] ?? []
-                let income = sum["income"] as? Double ?? 0
-                let expenses = sum["expenses"] as? Double ?? 0
-                var lines: [String] = []
-                lines.append("当月收入 \(String(format: "%.2f", income / 100)) 元 · 支出 \(String(format: "%.2f", expenses / 100)) 元")
-                if let r0 = recs.first {
-                    let bal = r0["cardBalance"] as? Double ?? 0
-                    lines.append("最近余额 \(String(format: "%.2f", bal / 100)) 元")
-                }
-                for r in recs.prefix(6) {
-                    let date = r["jndatetimeStr"] as? String ?? ""
-                    let type = r["turnoverType"] as? String ?? ""
-                    let amt = (r["tranamt"] as? Double ?? 0) / 100
-                    let note = r["resume"] as? String ?? ""
-                    lines.append("\(date) \(type) \(String(format: "%.2f", amt)) 元 | \(note)")
-                }
-                DispatchQueue.main.async {
-                    cardText = lines.joined(separator: "\n")
-                    showCardAlert = true
-                }
-            } catch {
-                DispatchQueue.main.async {
-                    cardText = "接口失败：\(error.localizedDescription)"
-                    showCardAlert = true
-                }
-            }
-        }
-    }
-
     private func open(_ title: String, _ url: String) {
         webTitle = title
         webURL = url
@@ -498,25 +368,29 @@ struct LifeView: View {
                 }
                 .font(.system(size: 13))
                 .foregroundColor(.tguBlue)
-                ScrollView {
-                    Text(pgText).font(.system(size: 13)).foregroundColor(.tguInk)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !pgSkus.isEmpty {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(Array(pgSkus.enumerated()), id: \.offset) { _, sk in
-                            HStack {
-                                Text("\(sk["name"] as? String ?? "套餐")  ¥\(sk["discountPrice"] as? String ?? sk["price"] as? String ?? "")")
-                                    .font(.system(size: 13))
-                                Spacer()
-                                Button("下单") { pgOrder(sk) }
-                                    .font(.system(size: 13)).foregroundColor(.tguBlue)
+                if !pgText.isEmpty { Text(pgText).font(.system(size:13)).foregroundColor(.tguInk) }
+                WashOrderPanel()
+                if !pgSkus.isEmpty && machineCode == PgWash.normalizeCode(pgCode) {
+                    Text("可选套餐").font(.subheadline).bold()
+                    ForEach(pgSkus) { plan in
+                        HStack {
+                            VStack(alignment:.leading,spacing:3) {
+                                Text(plan.title).font(.subheadline)
+                                if !plan.feature.isEmpty { Text(plan.feature).font(.caption).foregroundColor(.secondary) }
                             }
+                            Spacer()
+                            Text("¥" + plan.price).font(.subheadline)
+                            Button("下单") {
+                                selectedPlan = plan
+                                confirmingPlan = true
+                            }.buttonStyle(.bordered)
+                             .disabled(!idle || querying || checkout.order != nil || checkout.busy)
                         }
                     }
+                    if !idle { Text("设备当前非空闲，暂不可下单").font(.caption) }
                 }
                 HStack(spacing: 12) {
-                    Button("登录胖乖") { showPgLogin = true }
+                    Button("重新登录") { showPgLogin = true }.disabled(checkout.order != nil || checkout.busy)
                         .font(.system(size: 13)).foregroundColor(.tguBlue)
                     Text(PgWash.loggedIn ? "已登录，可下单支付" : "当前 guest（仅查询）")
                         .font(.system(size: 12)).foregroundColor(.tguSub)
@@ -524,6 +398,7 @@ struct LifeView: View {
 
             }
             
+            .onAppear { checkout.resume() }
             .sheet(isPresented: $showPgLogin) { pgLoginSheet.padding(20) }
             .sheet(isPresented: $showScanner) {
                 QRScannerView { code in

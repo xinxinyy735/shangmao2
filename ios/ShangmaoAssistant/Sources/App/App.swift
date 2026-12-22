@@ -4,9 +4,14 @@ import ShangmaoCore
 @main
 struct ShangmaoApp: App {
     @StateObject private var model = AppModel()
+    @StateObject private var checkout = WashCheckout()
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
-        WindowGroup { RootView().environmentObject(model) }
+        WindowGroup { RootView().environmentObject(model).environmentObject(checkout)
+            .onChange(of:phase) { state in
+                if state == .active { checkout.resume() }
+            } }
     }
 }
 

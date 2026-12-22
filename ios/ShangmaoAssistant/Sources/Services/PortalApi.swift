@@ -271,21 +271,25 @@ final class PortalApi {
     private var oneToken = ""
 
     func oneLogin() {
+        oneToken = ""
         var url = client + onePath + "/berserker-auth/cas/login/wisedu"
         var ticket = ""
         for _ in 0..<20 {
-            let r = follow(url)
+            let r = raq(url)
             guard let loc = r.headers["location"] ?? r.headers["Location"],
                   [301, 302, 303, 307, 308].contains(r.status) else { break }
             let base = URL(string: url)
             let next = URL(string: loc, relativeTo: base)?.absoluteString ?? loc
             let mapped = rewrite(next)
+            guard mapped.hasPrefix(client + "/") else { return }
             if let rng = mapped.range(of: "ticket=") {
                 let rest = mapped[rng.upperBound...]
                 ticket = String(rest.split(separator: "&").first ?? "")
+                break
             }
             url = mapped
         }
+        guard !ticket.isEmpty else { return }
         let body = "username=" + ticket + "&password=" + ticket
             + "&grant_type=password&scope=all&loginFrom=h5&logintype=sso&device_token=h5&synAccessSource=h5"
         let h = ["Content-Type": "application/x-www-form-urlencoded",
@@ -299,6 +303,7 @@ final class PortalApi {
 
     func oneGet(_ path: String) -> [String: Any] {
         if oneToken.isEmpty { oneLogin() }
+        guard !oneToken.isEmpty else { return [:] }
         let h = ["synjones-auth": "bearer " + oneToken,
                  "synAccessSource": "h5",
                  "X-Requested-With": "XMLHttpRequest"]
@@ -313,24 +318,30 @@ final class PortalApi {
         var out: [String: Any] = [:]
         let t = oneGet("/berserker-search/search/personal/turnover?size=8&current=1&synAccessSource=h5&enlink-vpn")
         let d = t["data"] as? [String: Any] ?? [:]
+        out["available"] = d["records"] is [[String:Any]]
         out["records"] = d["records"] as? [[String: Any]] ?? []
         let c = oneGet("/berserker-search/statistics/turnover/count?timeFrom=" + from + "&timeTo=" + to + "&synAccessSource=h5&enlink-vpn")
         if let cd = c["data"] as? [String: Any] {
-            out["income"] = cd["income"] as? Double ?? 0
-            out["expenses"] = cd["expenses"] as? Double ?? 0
+            out["income"] = cd["income"]
+            out["expenses"] = cd["expenses"]
         }
         return out
     }
 
     /// 一卡通付款码（20 位动态码）
-    func oneBarcode() -> String {
+    func oneBarcode() throws -> String {
         let u = oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn")
-        let d = u["data"] as? [String: Any] ?? [:]
-        let acc = d["cardAccount"] as? String ?? ""
-        let j = oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
-        let jd = j["data"] as? [String: Any] ?? [:]
-        let arr = jd["barcode"] as? [String] ?? []
-        return arr.first ?? ""
+        guard !oneToken.isEmpty else { throw PortalError.message("一卡通授权未完成，请重新登录后重试。") }
+        let user = u["data"] as? [String:Any]
+        let account = CampusValue.text(user?["cardAccount"])
+        guard !account.isEmpty else { throw PortalError.message("未获取到一卡通账户，请确认校园卡已绑定。") }
+        let acc = TimetableParser.queryValue(account)
+        let response = oneGet("/berserker-app/ykt/tsm/batchGetBarCodeGet?account=\(acc)&payacc=%23%23%23&paytype=1&synAccessSource=h5&enlink-vpn")
+        let data = response["data"] as? [String:Any]
+        guard let code = CampusValue.cardCode(data?["barcode"]) else {
+            throw PortalError.message("一卡通未返回可用付款码，请刷新重试。")
+        }
+        return code
     }
 
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修
