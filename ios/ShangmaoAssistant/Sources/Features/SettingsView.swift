@@ -1,4 +1,5 @@
 import SwiftUI
+import ShangmaoCore
 import UniformTypeIdentifiers
 
 private struct TimetableFile: FileDocument {
@@ -77,7 +78,7 @@ struct SettingsView: View {
                     Stepper("当前第 \(model.week) 周",value:Binding(get:{model.week},set:{model.setWeek($0)}),in:1...AppModel.total)
                 }
                 Section("课表数据") {
-                    Button("从 JSON 导入") { importing = true }
+                    Button("导入教务 HTML 或课表 JSON") { importing = true }
                     Button("导出课表 JSON") { exporting = true }
                     Button("清空本机课表",role:.destructive) { clear = true }
                 }
@@ -106,16 +107,22 @@ struct SettingsView: View {
         .fileExporter(isPresented:$exporting,document:TimetableFile(model.exportJSON()),contentType:.json,defaultFilename:"商贸课表") { outcome in
             if case .failure(let error) = outcome { result = error.localizedDescription }
         }
-        .fileImporter(isPresented:$importing,allowedContentTypes:[.json]) { outcome in
+        .fileImporter(isPresented:$importing,allowedContentTypes:[.json,.html]) { outcome in
             do {
                 let url = try outcome.get()
                 let scoped = url.startAccessingSecurityScopedResource()
                 defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-                pending = try String(contentsOf:url,encoding:.utf8)
+                let data = try Data(contentsOf:url)
+                let text = TimetableParser.decode(data)
+                pending = url.pathExtension.lowercased() == "json" ? text : TimetableParser().coursesJSON(html:text)
+                guard !Course.parse(json:pending).isEmpty else {
+                    result = "文件未包含可用课程，已保留原课表。请选择教务课表本页或导出的 JSON。"
+                    return
+                }
                 confirm = true
             } catch { result = error.localizedDescription }
         }
-        .confirmationDialog("导入后替换本机课表？",isPresented:$confirm) {
+        .confirmationDialog("已识别 \(Course.parse(json:pending).count) 条课程安排，替换本机课表？",isPresented:$confirm) {
             Button("确认导入") {
                 if model.importJSON(pending) {
                     result = "已导入 \(model.courses.count) 门课程"

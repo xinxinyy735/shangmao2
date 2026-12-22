@@ -27,4 +27,20 @@ final class TimetableTests:XCTestCase {
             XCTAssertTrue(Course.parse(json:TimetableParser().coursesJSON(html:html)).isEmpty)
         }
     }
+    func testDifferentWeeksAtSameTime() {
+        let a = #"<font>数学</font><font title="教师">甲</font><font title="周次">1-3(周)[01-02节]</font>"#
+        let b = a.replacingOccurrences(of:"1-3",with:"6,9-10")
+        let html = """
+        <table><tr><th>节次</th><th>周一</th><th>周二</th><th>周三</th></tr>
+        <tr><th>1-2</th><td><div class="kbcontent">\(a)--------\(b)--------\(a)</div></td><td></td><td></td></tr></table>
+        """
+        let list = Course.parse(json:TimetableParser().coursesJSON(html:html))
+        XCTAssertEqual(list.count,2)
+        XCTAssertEqual((1...18).filter { w in list.contains { $0.active(in:w) } }, [1,2,3,6,9,10])
+    }
+    func testPageKinds() {
+        XCTAssertEqual(TimetableParser.pageDescription("<input type='password'>"),"登录页")
+        XCTAssertEqual(TimetableParser.pageDescription("<iframe></iframe>"),"含内嵌页面的教务主页")
+        XCTAssertEqual(TimetableParser.pageDescription(""),"空响应")
+    }
 }

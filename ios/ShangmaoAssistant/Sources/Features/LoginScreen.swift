@@ -43,6 +43,9 @@ struct LoginScreen: View {
 
                 if !msg.isEmpty {
                     Text(msg).font(.system(size: 13)).foregroundColor(.red)
+                    if authenticated {
+                        Button("从已保存的教务课表文件导入") { settings = true }
+                    }
                 }
 
                 Button {

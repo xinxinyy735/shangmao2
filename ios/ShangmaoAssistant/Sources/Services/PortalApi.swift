@@ -367,15 +367,21 @@ final class PortalApi {
                        "Referer":root + "/framework/xsMainV.htmlx?jumpUrl=" + target,
                        "Origin":client]
         var result = follow(root + target,method:"POST",headers:headers,body:form)
-        if result.status == 0 || (result.status == 200 && result.text.isEmpty) || result.status == 204 {
-            result = follow(root + target + "?" + form,headers:["Referer":root + "/framework/xsMainV.htmlx"])
+        let firstPage = TimetableParser.pageDescription(result.text)
+        if result.status == 0 || result.status == 204 ||
+            (result.status == 200 && !TimetableParser.containsTable(result.text)
+                && firstPage != "登录页" && firstPage != "权限提示页") {
+            let second = follow(root + target + "?" + form,headers:["Referer":headers["Referer"] ?? root])
+            if TimetableParser.containsTable(second.text) || result.status == 0 || result.text.isEmpty {
+                result = second
+            } else {
+                throw PortalError.message("查询返回\(firstPage)（\(result.status)，\(result.text.utf8.count) 字节），复查为\(TimetableParser.pageDescription(second.text))（\(second.status)）。")
+            }
         }
         try check(result,stage:"课表查询")
-        guard !result.text.isEmpty else {
-            throw PortalError.message("教务课表仍为空（HTTP \(result.status)），请核对学期 \(term) 后重试。")
-        }
         guard TimetableParser.containsTable(result.text) else {
-            throw PortalError.message("教务返回页面中没有课表（HTTP \(result.status)，\(result.text.utf8.count) 字节）。")
+            let page = TimetableParser.pageDescription(result.text)
+            throw PortalError.message("教务返回\(page)（HTTP \(result.status)，\(result.text.utf8.count) 字节）。")
         }
         return result.text
     }

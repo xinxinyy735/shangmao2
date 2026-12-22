@@ -12,7 +12,26 @@ public struct TimetableParser {
         return String(data:bytes,encoding:gb) ?? String(decoding:bytes,as:UTF8.self)
     }
     public static func containsTable(_ html: String) -> Bool {
-        html.range(of: tableID,options:.regularExpression) != nil
+        tableStart(html) != nil
+    }
+
+    private static func tableStart(_ html: String) -> Range<String.Index>? {
+        if let match = html.range(of:tableID,options:.regularExpression) { return match }
+        // Some versions render the same grid without an id. Require course blocks and day labels.
+        guard let block = html.range(of: #"(?i)class\s*=\s*["'][^"']*\bkbcontent1?\b"#,options:.regularExpression),
+              let start = html.range(of:#"(?i)<table\b"#,options:[.regularExpression,.backwards],range:html.startIndex..<block.lowerBound),
+              html[start.lowerBound..<block.lowerBound].range(of:#"(?:星期|周)[一二三四五六日天]"#,options:.regularExpression) != nil else { return nil }
+        return start
+    }
+
+    public static func pageDescription(_ html:String) -> String {
+        if html.isEmpty { return "空响应" }
+        if containsTable(html) { return "课表页" }
+        if html.range(of:#"(?i)<input\b[^>]*type\s*=\s*["']?password\b"#,options:.regularExpression) != nil { return "登录页" }
+        if html.contains("无权访问") || html.contains("没有权限") { return "权限提示页" }
+        if html.range(of:#"(?i)<iframe\b"#,options:.regularExpression) != nil { return "含内嵌页面的教务主页" }
+        if html.range(of:#"(?i)location(?:\.href)?\s*="#,options:.regularExpression) != nil { return "跳转页" }
+        return "未识别页面"
     }
     private static let tableID = #"(?i)\bid\s*=\s*["']?timetable\b"#
     /// 解析 table#timetable → {"courses":[...]} JSON（与 extract.js 同结构）
@@ -73,7 +92,7 @@ public struct TimetableParser {
 
     public func coursesJSON(html: String) -> String {
         var list: [[String: Any]] = []
-        guard let tiRange = html.range(of: Self.tableID,options:.regularExpression) else {
+        guard let tiRange = Self.tableStart(html) else {
             return "{\"courses\":[]}"
         }
         let tail = html[tiRange.lowerBound...]
