@@ -604,8 +604,8 @@ final class PortalApi {
         JSONObject d = j.optJSONObject("datas");
         JSONObject m = d != null ? d.optJSONObject("bxjlcxbg") : null;
         JSONArray rows = m != null ? m.optJSONArray("rows") : null;
-        Log.i("PortalApi", "repairList rows=" + (rows == null ? 0 : rows.length()));
-        return rows == null ? new JSONArray() : rows;
+        if (rows == null) throw new Exception("报修进度响应格式异常");
+        return rows;
     }
     /** 解析教务课表 HTML（table#timetable）成 H5 同款 courses JSON 数组（对齐 extract.js parseZhengfang）。 */
     private static String ttStrip(String s) {

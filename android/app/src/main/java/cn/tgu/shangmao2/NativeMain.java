@@ -898,7 +898,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             if (cached.length() > 0) showDormRecords(cached);
             else apiDorm();
         }));
-        page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
+        page.addView(new LifeRepairCard(this, this::apiRepair));
         page.addView(sectionLabel("洗衣（胖乖）"));
         page.addView(pgInlineCard());
         page.addView(lifeTile("🚿", "宿舍淋浴", "浴室预约 · 用水码 · 今日记录（nct 接口）", v -> showerDialog()));
@@ -1688,40 +1688,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
             return;
         }
-        Toast.makeText(this, "正在通过接口获取报修记录…", Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    PortalApi.get().login(u, p);
-                    final JSONArray rows = PortalApi.get().repairList(u);
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            StringBuilder sb = new StringBuilder();
-                            if (rows.length() == 0) sb.append("没有报修记录");
-                            for (int i = 0; i < Math.min(rows.length(), 12); i++) {
-                                JSONObject r = rows.optJSONObject(i);
-                                if (r == null) continue;
-                                sb.append("· ").append(r.optString("BXZT_DISPLAY", r.optString("BXZT", "")))
-                                  .append(" ").append(r.optString("GZDD", ""))
-                                  .append(" ").append(r.optString("BXSJ", r.optString("SQSJ", "")))
-                                  .append("\n");
-                            }
-                            new AlertDialog.Builder(NativeMain.this)
-                                    .setTitle("我的报修（" + rows.length() + "）")
-                                    .setMessage(sb.length() > 0 ? sb.toString() : "没有记录")
-                                    .setPositiveButton("好", null)
-                                    .show();
-                        }
-                    });
-                } catch (final Throwable t) {
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            Toast.makeText(NativeMain.this, "报修接口失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
-                        }
-                    });
-                }
-            }
-        }).start();
+        LifeRepairCard.showProgress(this, u, p);
     }
 
     /** 纯接口取一卡通（校园e卡），不走 WebView */

@@ -62,6 +62,27 @@ final class Ui {
         return t;
     }
 
+    static TextView lifeAction(Context c, String title, boolean primary) {
+        int accent = dark(c) ? 0xffaacfff : BLUE;
+        int soft = dark(c) ? BRAND_SOFT_DARK : BRAND_SOFT_LIGHT;
+        TextView button = text(c, 15, primary ? Color.WHITE : accent, true);
+        button.setText(title);
+        button.setGravity(android.view.Gravity.CENTER);
+        button.setBackground(round(c, primary ? BLUE : soft, 22));
+        return button;
+    }
+
+    static LinearLayout lifeActions(Context c, String left, Runnable first, String right, Runnable second) {
+        LinearLayout actions = row(c);
+        TextView secondary = lifeAction(c, left, false);
+        secondary.setOnClickListener(v -> first.run());
+        actions.addView(secondary, lp(0, dp(c, 44), 1));
+        TextView primary = lifeAction(c, right, true);
+        primary.setOnClickListener(v -> second.run());
+        actions.addView(primary, margin(lp(0, dp(c, 44), 1), dp(c, 10), 0, 0, 0));
+        return actions;
+    }
+
     static LinearLayout col(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
