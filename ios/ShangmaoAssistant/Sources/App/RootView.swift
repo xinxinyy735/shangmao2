@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct RootView: View {
-    @AppStorage("welcomeDone") private var ready = false
+    @AppStorage("onboarding2171") private var ready = false
     #if targetEnvironment(simulator)
     @State private var tab = UserDefaults.standard.integer(forKey:"previewTab")
     #else
@@ -20,6 +20,9 @@ struct RootView: View {
                     case 1: AgendaView()
                     case 2: StudyView()
                     case 3: LifeView()
+                    #if targetEnvironment(simulator)
+                    case 5: SettingsView(initialSetup:true)
+                    #endif
                     default: MeView()
                     }
                 }.id(tab)

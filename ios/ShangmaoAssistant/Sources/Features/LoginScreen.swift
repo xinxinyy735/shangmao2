@@ -10,6 +10,9 @@ struct LoginScreen: View {
     @State private var pass = ""
     @State private var busy = false
     @State private var msg = ""
+    @State private var authenticated = false
+    @State private var settings = false
+    @AppStorage("syncTerm") private var term = "2026-2027-1"
 
     var body: some View {
         ScrollView {
@@ -20,6 +23,9 @@ struct LoginScreen: View {
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
 
+                Button { settings = true } label: {
+                    Label("设置 · 教务学期 " + term,systemImage:"gearshape")
+                }
                 TextField("学工号", text: $user)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
@@ -45,7 +51,7 @@ struct LoginScreen: View {
                     HStack {
                         Spacer()
                         if busy { ProgressView().tint(.white) }
-                        Text(busy ? "登录中…" : "登录")
+                        Text(busy ? "正在同步…" : authenticated ? "重新同步课表" : "登录并同步课表")
                             .font(.system(size: 17, weight: .semibold))
                             .foregroundColor(.white)
                         Spacer()
@@ -63,7 +69,7 @@ struct LoginScreen: View {
                     UserDefaults.standard.set(true, forKey: "firstLoginDone")
                     dismiss()
                 } label: {
-                    Text("先逛逛，稍后在「我的」里登录")
+                    Text(authenticated ? "保留登录，先进入首页" : "先逛逛，稍后在「我的」里登录")
                         .font(.system(size: 13))
                         .foregroundColor(.secondary)
                         .frame(maxWidth: .infinity)
@@ -75,6 +81,7 @@ struct LoginScreen: View {
         }
         .disabled(busy).interactiveDismissDisabled(busy)
         .background(Color.tguBg.ignoresSafeArea())
+        .sheet(isPresented:$settings) { SettingsView() }
         .onAppear {
             if user.isEmpty { user = model.creds.user(realm: .portal) }
             if pass.isEmpty { pass = model.creds.pass(realm: .portal) }
@@ -87,6 +94,8 @@ struct LoginScreen: View {
         msg = ""
         busy = true
         let p = pass
+        let requestedTerm = term
+        authenticated = false
 
         DispatchQueue.global(qos: .userInitiated).async {
             do {
@@ -99,18 +108,31 @@ struct LoginScreen: View {
                     return
                 }
                 model.creds.save(realm: .portal, user: u, pass: p)
-                let html = PortalApi.shared.timetableHtml(term: "2026-2027-1")
-                let json = PortalApi.shared.coursesJSON(html: html)
-                let n = Course.parse(json:json)
-                if n.isEmpty {
+                DispatchQueue.main.async { authenticated = true }
+                let html: String
+                do { html = try PortalApi.shared.timetableHtml(term:requestedTerm) }
+                catch {
                     DispatchQueue.main.async {
                         busy = false
-                        msg = "登录成功（\(who)）但课表解析到 0 门 · HTML \(html.count) 字节"
+                        msg = "登录成功，" + error.localizedDescription + " 原课表已保留。"
+                    }
+                    return
+                }
+                let json = TimetableParser().coursesJSON(html:html)
+                let courses = Course.parse(json:json)
+                guard !courses.isEmpty else {
+                    DispatchQueue.main.async {
+                        busy = false
+                        msg = "已获取 \(requestedTerm) 课表页，但未识别到课程。请核对学期，原课表已保留。"
                     }
                     return
                 }
                 DispatchQueue.main.async {
                     model.apply(json: json)
+                    if !courses.contains(where:{ $0.active(in:model.week) }),
+                       let first = (1...AppModel.total).first(where:{ week in courses.contains { $0.active(in:week) } }) {
+                        model.setWeek(first)
+                    }
                     Reminders.reschedule(courses: model.courses)
                     UserDefaults.standard.set("已同步 " + AppModel.todayText(),forKey:"lastSync")
                     UserDefaults.standard.set(true, forKey: "firstLoginDone")

@@ -39,6 +39,7 @@ struct MeView: View {
                     row("🎓","成绩与绩点","手动录入与加权计算") { panel = .grades }
                 }
                 section("系统与支持") {
+                    row("⚙️","设置","学期 · 课表数据 · 欢迎页") { panel = .settings }
                     row("🔔","通知与权限","在系统设置中管理提醒和相机权限") {
                         if let url = URL(string:UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }

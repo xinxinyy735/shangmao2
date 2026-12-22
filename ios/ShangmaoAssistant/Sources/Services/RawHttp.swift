@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import ShangmaoCore
 
 /// 最小 HTTP/1.1 客户端（NWConnection + TLS），用于绕开 URLSession 的 cookie 管理行为。
 /// 只在 URLSession 返回 401 时兜底使用（CAS 登录 POST 曾因 URLSession 不带 Cookie 头而 401）。
@@ -71,10 +72,11 @@ final class RawHttp {
         }
 
         func readMore() {
-            conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { chunk, _, isComplete, _ in
+            conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { chunk, _, isComplete, error in
+                guard !finished else { return }
                 if let c = chunk, !c.isEmpty { buf.append(c) }
                 if !seenHead { seenHead = parseHead() }
-                if isComplete { finish(); return }
+                if isComplete || error != nil { finish(); return }
                 if seenHead, let clS = hdrs["content-length"], let cl = Int(clS), buf.count >= cl {
                     finish(); return
                 }
@@ -93,8 +95,10 @@ final class RawHttp {
             }
         }
         conn.start(queue: q)
-        _ = sem.wait(timeout: .now() + timeout)
+        let timedOut = sem.wait(timeout:.now() + timeout) == .timedOut
+        q.sync { finished = true }
         conn.cancel()
+        if timedOut { return Result(status:0,headers:[:],body:"") }
 
         if !seenHead { seenHead = parseHead() }
         var bodyData = buf
@@ -103,7 +107,10 @@ final class RawHttp {
         } else if let clS = hdrs["content-length"], let cl = Int(clS), bodyData.count > cl {
             bodyData = bodyData.prefix(cl)
         }
-        let text = String(data: bodyData, encoding: .utf8) ?? ""
+        if let expected = hdrs["content-length"].flatMap(Int.init), bodyData.count < expected {
+            return Result(status:0,headers:[:],body:"")
+        }
+        let text = TimetableParser.decode(bodyData)
         return Result(status: status, headers: hdrs, body: text)
     }
 

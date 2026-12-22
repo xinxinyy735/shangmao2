@@ -9,6 +9,7 @@ struct ScheduleView: View {
     @State private var arranging = false
     @State private var search = false
     @State private var login = false
+    @State private var settings = false
     @State private var query = ""
     @State private var selected: Course?
     @State private var draft: Course?
@@ -28,6 +29,10 @@ struct ScheduleView: View {
                         Text("\(greeting)，\(nick)同学").font(.system(size: 25,weight: .bold)).lineLimit(1).minimumScaleFactor(0.64)
                         Text("\(AppModel.dayLabel) · 南通市").font(.system(size: 12.5)).foregroundColor(.tguSub)
                     }
+                    Spacer(minLength:4)
+                    Button { settings = true } label: {
+                        Label("设置",systemImage:"gearshape").font(.system(size:14)).foregroundColor(.tguBlue).frame(minHeight:44)
+                    }.fixedSize()
                 }.padding(.bottom,14)
                 TimelineView(.periodic(from: .now, by: 60)) { ctx in
                     TodayCard(date: ctx.date, courses: list)
@@ -75,6 +80,7 @@ struct ScheduleView: View {
         }.foregroundColor(.tguInk)
         .sheet(item: $selected) { CourseEditor(course: $0) }
         .sheet(item: $draft) { CourseEditor(course: $0) }
+        .sheet(isPresented:$settings) { SettingsView() }
         .sheet(isPresented: $login) { LoginScreen() }
         .sheet(isPresented: $search) {
             NavigationView {

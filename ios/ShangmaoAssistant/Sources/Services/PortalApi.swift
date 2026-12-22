@@ -1,4 +1,5 @@
 import Foundation
+import ShangmaoCore
 import CommonCrypto
 
 /// 学校融合门户接口层（纯 HTTP，WKWebView / HTML 都不参与）
@@ -16,7 +17,6 @@ final class PortalApi {
     private let ua = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private var jar: [String: String] = [:]
-    private var jsxsdReady = false
 
     private struct Resp { let status: Int; let headers: [String: String]; let text: String }
 
@@ -95,6 +95,12 @@ final class PortalApi {
             if let base = URL(string: curURL), let joined = URL(string: loc, relativeTo: base) {
                 next = rewrite(joined.absoluteString)
             } else { next = rewrite(loc) }
+            guard next.hasPrefix(client + "/") else { return r }
+            if r.status == 307 || r.status == 308 {
+                curURL = next
+                r = raq(curURL,method:curMethod,headers:curHeaders,body:curBody)
+                continue
+            }
             var h = curHeaders
             h["Content-Type"] = nil
             h["Content-Length"] = nil
@@ -146,7 +152,7 @@ final class PortalApi {
 
     /// 纯 HTTP 登录：返回姓名
     func login(user: String, pass: String) throws -> String {
-        jar = [:]; jsxsdReady = false
+        jar = [:]
         let service = client + "/enlink/api/client/callback/cas"
         var unreservedQ = CharacterSet.alphanumerics
         unreservedQ.insert(charactersIn: "-._*")
@@ -334,229 +340,44 @@ final class PortalApi {
         return m["rows"] as? [[String: Any]] ?? []
     }
 
-    func ensureJsxsd() {
-        if jsxsdReady { return }
+    private func check(_ response: Resp, stage: String) throws {
+        guard response.status > 0 else { throw PortalError.message(stage + "未收到有效响应，请检查网络并重试。") }
+        guard (200..<300).contains(response.status) else {
+            throw PortalError.message("\(stage)返回 HTTP \(response.status)，请稍后重试。")
+        }
+    }
+
+    func timetableHtml(term: String) throws -> String {
+        let root = client + jxsPath + "/jsxsd"
         let target = "/xskb/xskb_list.do"
-        let sso = follow(client + jxsPath + "/jsxsd/sso.jsp?jumpUrl=" + (target.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? target))
-        let html = sso.text
-        let loc = pick(html, "window\\.location\\.href\\s*=\\s*'([^']+)'")
-        if !loc.isEmpty, let u = URL(string: loc), let comps = URLComponents(url: u, resolvingAgainstBaseURL: false) {
-            if let svc = comps.queryItems?.first(where: { $0.name == "service" })?.value {
-                var allowedS = CharacterSet.alphanumerics
-                allowedS.insert(charactersIn: "-._*")
-                let enc = svc.addingPercentEncoding(withAllowedCharacters: allowedS) ?? svc
-                _ = follow(client + casPath + "/authserver/login?service=" + enc)
+        let entry = follow(root + "/sso.jsp?jumpUrl=" + TimetableParser.queryValue(target))
+        try check(entry,stage:"教务入口")
+        let loc = pick(entry.text, #"(?i)(?:window\.)?location(?:\.href)?\s*=\s*['"]([^'"]+)['"]"#)
+        if !loc.isEmpty {
+            let normalized = loc.replacingOccurrences(of:"&amp;",with:"&")
+            if let service = URLComponents(string:normalized)?.queryItems?.first(where: { $0.name == "service" })?.value,
+               !service.isEmpty {
+                let result = follow(client + casPath + "/authserver/login?service=" + TimetableParser.queryValue(service))
+                try check(result,stage:"教务授权")
             }
         }
-        jsxsdReady = true
-    }
-
-    func timetableHtml(term: String) -> String {
-        ensureJsxsd()
-        let form = "xnxq01id=" + (term.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? term)
+        let form = "xnxq01id=" + TimetableParser.queryValue(term)
             + "&zc=&kbjcmsid=A86BE84C51154F1A871A5D3E80EF2AB2&sfFD=1&wkbkc=1"
-        let h = ["Content-Type": "application/x-www-form-urlencoded",
-                 "Referer": client + jxsPath + "/jsxsd/framework/xsMainV.htmlx?jumpUrl=/xskb/xskb_list.do",
-                 "Origin": client]
-        let r = raq(client + jxsPath + "/jsxsd/xskb/xskb_list.do", method: "POST", headers: h, body: form)
-        return r.text
-    }
-
-    /// 解析 table#timetable → {"courses":[...]} JSON（与 extract.js 同结构）
-    private func ttStrip(_ s: String) -> String {
-        var t = s.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
-        t = t.replacingOccurrences(of: "&nbsp;", with: " ")
-        t = t.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        return t.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func splitByRegex(_ s: String, _ pattern: String) -> [String] {
-        guard let re = try? NSRegularExpression(pattern: pattern) else { return [s] }
-        let ns = s as NSString
-        var out: [String] = []
-        var last = 0
-        for m in re.matches(in: s, range: NSRange(location: 0, length: ns.length)) {
-            out.append(ns.substring(with: NSRange(location: last, length: m.range.location - last)))
-            last = m.range.location + m.range.length
+        let headers = ["Content-Type":"application/x-www-form-urlencoded",
+                       "Referer":root + "/framework/xsMainV.htmlx?jumpUrl=" + target,
+                       "Origin":client]
+        var result = follow(root + target,method:"POST",headers:headers,body:form)
+        if result.status == 0 || (result.status == 200 && result.text.isEmpty) || result.status == 204 {
+            result = follow(root + target + "?" + form,headers:["Referer":root + "/framework/xsMainV.htmlx"])
         }
-        out.append(ns.substring(from: last))
-        return out
-    }
-
-    private func ttDay(_ s: String) -> Int {
-        guard let re = try? NSRegularExpression(pattern: "(?:星期|周)([一二三四五六日天])") else { return 0 }
-        let ns = s as NSString
-        guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return 0 }
-        var ch = ns.substring(with: m.range(at: 1))
-        if ch == "天" { ch = "日" }
-        let days = ["一", "二", "三", "四", "五", "六", "日"]
-        return (days.firstIndex(of: ch) ?? -1) + 1
-    }
-
-    private func ttPairRange(_ s: String) -> [Int]? {
-        guard let re = try? NSRegularExpression(pattern: "(\\d{1,2})\\s*[-~－—]\\s*(\\d{1,2})") else { return nil }
-        let ns = s as NSString
-        guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        guard let a = Int(ns.substring(with: m.range(at: 1))) else { return nil }
-        let b = Int(ns.substring(with: m.range(at: 2))) ?? a
-        return a > 0 ? [a, max(a, b)] : nil
-    }
-
-    private func ttJieci(_ wk: String) -> [Int]? {
-        guard let re = try? NSRegularExpression(pattern: "\\[([0-9\\-]+)\\s*节\\]") else { return nil }
-        let ns = wk as NSString
-        guard let m = re.firstMatch(in: wk, range: NSRange(location: 0, length: ns.length)) else { return nil }
-        let parts = ns.substring(with: m.range(at: 1)).split(separator: "-")
-        guard let a = Int(parts.first ?? ""), let b = Int(parts.last ?? ""), a > 0 else { return nil }
-        return [a, max(a, b)]
-    }
-
-    private func ttAttr(_ attrs: String, _ key: String) -> String {
-        guard let re = try? NSRegularExpression(pattern: key + "=[\"']([^\"']*)[\"']") else { return "" }
-        let ns = attrs as NSString
-        guard let m = re.firstMatch(in: attrs, range: NSRange(location: 0, length: ns.length)) else { return "" }
-        return ns.substring(with: m.range(at: 1))
-    }
-
-    func coursesJSON(html: String) -> String {
-        var list: [[String: Any]] = []
-        guard let tiRange = html.range(of: "id=\"timetable\"") ?? html.range(of: "id='timetable'") else {
-            return "{\"courses\":[]}"
+        try check(result,stage:"课表查询")
+        guard !result.text.isEmpty else {
+            throw PortalError.message("教务课表仍为空（HTTP \(result.status)），请核对学期 \(term) 后重试。")
         }
-        let tail = html[tiRange.lowerBound...]
-        let table = tail.range(of: "</table>").map { String(tail[..<$0.lowerBound]) } ?? String(tail)
-        let rows = table.components(separatedBy: "<tr")
-
-        var dayCol: [Int: Int] = [:]
-        var headerRow = -1
-        for i in 0..<min(3, rows.count) {
-            let cs = splitByRegex(rows[i], "<t[hd]")
-            var mp: [Int: Int] = [:]
-            if cs.count > 1 {
-                for c in 1..<cs.count {
-                    let d = ttDay(ttStrip(cs[c]))
-                    if d > 0 { mp[c - 1] = d }
-                }
-            }
-            if mp.count >= 3 { dayCol = mp; headerRow = i; break }
+        guard TimetableParser.containsTable(result.text) else {
+            throw PortalError.message("教务返回页面中没有课表（HTTP \(result.status)，\(result.text.utf8.count) 字节）。")
         }
-        if headerRow < 0 { return "{\"courses\":[]}" }
-
-        var seen = Set<String>()
-        var lastStart = 0, lastEnd = 0
-        for r in (headerRow + 1)..<rows.count {
-            let row = rows[r]
-            if !row.contains("<td") { continue }
-            let td = row.components(separatedBy: "<td")
-            if td.count < 2 { continue }
-            let first = ttStrip(td[0])
-            if let pr = ttPairRange(first) { lastStart = pr[0]; lastEnd = pr[1] }
-            else if let v = Int(first) { lastStart = v; lastEnd = v }
-            let rowStart = lastStart, rowEnd = lastEnd
-
-            for j in 1..<td.count {
-                guard let day = dayCol[j], day > 0 else { continue }
-                let cell = td[j]
-                var pairs: [[Int]] = []
-                if let reP = try? NSRegularExpression(pattern: "(\\d{1,2}(?:\\s*[-~－—]\\s*\\d{1,2})+)\\s*节") {
-                    let ns = cell as NSString
-                    for m in reP.matches(in: cell, range: NSRange(location: 0, length: ns.length)) {
-                        if let r2 = ttPairRange(ttStrip(ns.substring(with: m.range(at: 1)))) { pairs.append(r2) }
-                    }
-                }
-                var blocks: [String] = []
-                if let reB = try? NSRegularExpression(pattern: "class=\"kbcontent\"") {
-                    let ns = cell as NSString
-                    for m in reB.matches(in: cell, range: NSRange(location: 0, length: ns.length)) {
-                        let after = cell.index(cell.startIndex, offsetBy: m.range.location + m.range.length)
-                        if let open = cell[after...].firstIndex(of: ">") {
-                            var pos = cell.index(after: open)
-                            var depth = 1
-                            var endIdx = cell.endIndex
-                            while pos < cell.endIndex {
-                                let nd = cell.range(of: "<div", range: pos..<cell.endIndex)
-                                let cd = cell.range(of: "</div>", range: pos..<cell.endIndex)
-                                guard let close = cd else { break }
-                                if let n = nd, n.lowerBound < close.lowerBound {
-                                    depth += 1
-                                    pos = n.upperBound
-                                } else {
-                                    depth -= 1
-                                    if depth == 0 { endIdx = close.lowerBound; break }
-                                    pos = close.upperBound
-                                }
-                            }
-                            if endIdx > open { blocks.append(String(cell[cell.index(after: open)..<endIdx])) }
-                        }
-                    }
-                }
-                if blocks.isEmpty, let r1 = cell.range(of: "class=\"kbcontent1\"") {
-                    let tail2 = cell[r1.upperBound...]
-                    if let open = tail2.firstIndex(of: ">") { blocks.append(String(tail2[cell.index(after: open)...])) }
-                }
-                for (bi, blk) in blocks.enumerated() {
-                    let segs = splitByRegex(blk, "-{6,}")
-                    for segHtml in segs {
-                        var name = "", teacher = "", wk = "", room = "", jxlmc = ""
-                        if let reF = try? NSRegularExpression(pattern: "<font([^>]*)>([^<]*)</font>") {
-                            let ns = segHtml as NSString
-                            for m in reF.matches(in: segHtml, range: NSRange(location: 0, length: ns.length)) {
-                                let attrs = ns.substring(with: m.range(at: 1))
-                                let val = ttStrip(ns.substring(with: m.range(at: 2)))
-                                if val.isEmpty { continue }
-                                let title = ttAttr(attrs, "title").trimmingCharacters(in: .whitespaces)
-                                let nm = ttAttr(attrs, "name").trimmingCharacters(in: .whitespaces)
-                                if title.hasPrefix("教师") || title.hasPrefix("老师") { if teacher.isEmpty { teacher = val }; continue }
-                                if title.contains("周次") { if wk.isEmpty { wk = val }; continue }
-                                if title.hasPrefix("教室") { if room.isEmpty { room = val }; continue }
-                                if title.hasPrefix("教学楼") || nm == "jxlmc" { if jxlmc.isEmpty { jxlmc = val }; continue }
-                                if !title.isEmpty { continue }
-                                if !nm.isEmpty && nm != "jxlmc" { continue }
-                                if val.range(of: "^[（(]?\\s*(讲课|实验|上机|学时|理论).*", options: .regularExpression) != nil { continue }
-                                if name.isEmpty && val.count <= 30 { name = val }
-                            }
-                        }
-                        name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                        if name.isEmpty { continue }
-                        if name.range(of: "^(通知单|班级|备注|讲课|实验|上机).*", options: .regularExpression) != nil { continue }
-                        name = name.replacingOccurrences(of: "\\s*[（(]\\s*\\d+\\s*[）)]\\s*$", with: "", options: .regularExpression)
-                        if name.isEmpty { continue }
-
-                        let jr = ttJieci(wk)
-                        var sp: [Int]
-                        if let jr = jr { sp = jr }
-                        else if pairs.isEmpty { sp = [rowStart, rowEnd] }
-                        else { sp = pairs[min(bi, pairs.count - 1)] }
-                        var start = sp[0], end = sp[1]
-                        if start <= 0 { continue }
-                        if end < start { end = start }
-
-                        var ranges: [[Int]] = []
-                        if let reW = try? NSRegularExpression(pattern: "([0-9,\\-]+)\\s*\\(周\\)") {
-                            let ns = wk as NSString
-                            if let m = reW.firstMatch(in: wk, range: NSRange(location: 0, length: ns.length)) {
-                                for part in ns.substring(with: m.range(at: 1)).components(separatedBy: ",") {
-                                    let pp = part.components(separatedBy: "-")
-                                    if let a = Int(pp.first ?? ""), a > 0 {
-                                        let b = Int(pp.last ?? "") ?? a
-                                        ranges.append([a, b])
-                                    }
-                                }
-                            }
-                        }
-                        let key = "\(name)|\(day)|\(start)|\(teacher)"
-                        if seen.contains(key) { continue }
-                        seen.insert(key)
-                        list.append(["name": name, "teacher": teacher,
-                                     "room": room.isEmpty ? jxlmc : room,
-                                     "day": day, "start": start, "end": end, "ranges": ranges])
-                    }
-                }
-            }
-        }
-        let obj: [String: Any] = ["courses": list]
-        if let d = try? JSONSerialization.data(withJSONObject: obj), let str = String(data: d, encoding: .utf8) { return str }
-        return "{\"courses\":[]}"
+        return result.text
     }
 
     /// 返回所有匹配（不取分组）；full: true 时用 group(1)+"\u{2}"+group(2)

@@ -5,6 +5,7 @@ on:
   push:
     paths:
       - '.github/workflows/preview.yml'
+      - 'ios/**'
 
 jobs:
   build:
@@ -44,11 +45,11 @@ jobs:
         working-directory: ios/ShangmaoAssistant
         run: |
           mkdir screenshots
-          xcrun simctl launch "$device" cn.tgu.shangmao2
+          xcrun simctl launch "$device" cn.tgu.shangmao2 -welcomeDone YES
           sleep 15
           xcrun simctl io "$device" screenshot screenshots/welcome.png
-          for tab in 1 2 3 4 0; do
-            xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -welcomeDone YES -nick 小明 -remind.on NO -previewTab "$tab" -AppleLanguages '(zh-Hans)'
+          for tab in 5 4 0; do
+            xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -onboarding2171 YES -nick 小明 -remind.on NO -previewTab "$tab" -AppleLanguages '(zh-Hans)'
             sleep 8
             xcrun simctl io "$device" screenshot "screenshots/$tab.png"
           done

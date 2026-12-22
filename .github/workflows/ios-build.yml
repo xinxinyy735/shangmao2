@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    runs-on: macos-15-intel
+    runs-on: macos-15
     timeout-minutes: 30
 
     steps:
@@ -76,25 +76,4 @@ jobs:
         with:
           name: ios-native2-build-log
           path: ios/ShangmaoAssistant/build.log
-          retention-days: 7
-
-      - name: Smoke test on iPhone
-        working-directory: ios/ShangmaoAssistant
-        run: |
-          set -eo pipefail
-          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
-          xcrun simctl boot "$device"
-          xcodebuild -project ShangmaoAssistant.xcodeproj -scheme ShangmaoAssistant -configuration Debug -destination "id=$device" -derivedDataPath sim CODE_SIGNING_ALLOWED=NO build >sim.log
-          xcrun simctl bootstatus "$device" -b
-          xcrun simctl install "$device" sim/Build/Products/Debug-iphonesimulator/ShangmaoAssistant.app
-          mkdir screenshots
-          for tab in 0 1 2 3 4; do
-            xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -welcomeDone YES -nick 小明 -remind.on NO -previewTab "$tab" -AppleLanguages '(zh-Hans)'
-            sleep 4
-            xcrun simctl io "$device" screenshot "screenshots/$tab.png"
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: iPhone-preview
-          path: ios/ShangmaoAssistant/screenshots/
           retention-days: 7

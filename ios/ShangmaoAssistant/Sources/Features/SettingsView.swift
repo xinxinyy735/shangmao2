@@ -12,6 +12,11 @@ private struct TimetableFile: FileDocument {
 }
 
 struct SettingsView: View {
+    var initialSetup = false
+    @AppStorage("onboarding2171") private var ready = false
+    @AppStorage("syncTerm") private var term = "2026-2027-1"
+    @State private var termDraft = ""
+    init(initialSetup:Bool = false) { self.initialSetup = initialSetup }
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var model: AppModel
     @AppStorage("glass") var glass = 50.0
@@ -34,23 +39,41 @@ struct SettingsView: View {
         f.dateFormat = "yyyy-MM-dd"
         return f
     }
+    @discardableResult private func saveTerm() -> Bool {
+        let id = termDraft.trimmingCharacters(in:.whitespacesAndNewlines)
+        guard id.range(of:#"^\d{4}-\d{4}-[123]$"#,options:.regularExpression) != nil else {
+            result = "教务学期格式示例：2026-2027-1"
+            return false
+        }
+        guard AppModel.calendar.component(.weekday,from:date) == 2 else {
+            result = "请选择开学周的周一"
+            return false
+        }
+        if length != String(count) || start != formatter.string(from:date) {
+            start = formatter.string(from:date)
+            length = String(count)
+            model.setWeek(AppModel.semesterWeek())
+            Reminders.reschedule(courses:model.courses)
+        }
+        term = id
+        label = title
+        result = "已保存学期设置"
+        return true
+    }
     var body: some View {
         NavigationView {
             Form {
                 Section("学期设置") {
                     TextField("学期名称",text:$title)
+                    HStack {
+                        Text("教务学期")
+                        TextField("2026-2027-1",text:$termDraft).multilineTextAlignment(.trailing)
+                    }
+                    if !result.isEmpty { Text(result).font(.footnote) }
                     DatePicker("第一周周一",selection:$date,displayedComponents:.date)
                         .environment(\.timeZone,AppModel.calendar.timeZone)
                     Stepper("共 \(count) 周",value:$count,in:1...52)
-                    Button("保存学期设置") {
-                        guard AppModel.calendar.component(.weekday,from:date) == 2 else { result = "请选择开学周的周一"; return }
-                        label = title
-                        length = String(count)
-                        start = formatter.string(from:date)
-                        model.setWeek(AppModel.semesterWeek())
-                        Reminders.reschedule(courses:model.courses)
-                        result = "已保存学期设置"
-                    }
+                    Button("保存学期设置") { saveTerm() }
                     Stepper("当前第 \(model.week) 周",value:Binding(get:{model.week},set:{model.setWeek($0)}),in:1...AppModel.total)
                 }
                 Section("课表数据") {
@@ -62,13 +85,24 @@ struct SettingsView: View {
                     Slider(value:$glass,in:0...100,step:1)
                     Text("当前 \(Int(glass)) · 默认 50")
                 }
-                if !result.isEmpty { Text(result) }
+                if !initialSetup {
+                    Section("启动与引导") {
+                        Button("重新查看欢迎页") { dismiss(); ready = false }
+                    }
+                }
                 Link("反馈问题",destination:URL(string:"https://github.com/xinxinyy735/shangmao2/issues")!)
             }
             .navigationTitle("设置")
-            .toolbar { Button("完成") { dismiss() } }
+            .toolbar {
+                ToolbarItem(placement:.confirmationAction) {
+                    Button(initialSetup ? "下一步 · 登录" : "完成") { if saveTerm() { dismiss() } }
+                }
+                ToolbarItem(placement:.cancellationAction) {
+                    Button(initialSetup ? "跳过" : "取消") { dismiss() }
+                }
+            }
         }.navigationViewStyle(.stack)
-        .onAppear { title = label; date = AppModel.semesterStart(); count = AppModel.total }
+        .onAppear { termDraft = term; title = label; date = AppModel.semesterStart(); count = AppModel.total }
         .fileExporter(isPresented:$exporting,document:TimetableFile(model.exportJSON()),contentType:.json,defaultFilename:"商贸课表") { outcome in
             if case .failure(let error) = outcome { result = error.localizedDescription }
         }
