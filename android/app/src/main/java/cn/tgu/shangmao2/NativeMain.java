@@ -19,7 +19,6 @@ import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
-import org.json.JSONObject;
 
 import java.util.Calendar;
 import java.util.List;
@@ -38,6 +37,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private static final int REQ_CROP = 1004;
     private static final int REQ_PG_SCAN = 1005;
 
+    private static final int REQ_DORM_LOGIN = 1006;
+    private TextView dormSubtitle;
+    private boolean dormBusy;
     private Data data;
     private int week;
     private GlassNav nav;
@@ -86,6 +88,17 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             }
         } catch (Throwable ignored) { }
         data = Data.load(this);
+        // Keep the history saved by older builds when upgrading an existing installation.
+        String oldOwner = Creds.user(this, Creds.PORTAL);
+        android.content.SharedPreferences history = getSharedPreferences("dorm_history", MODE_PRIVATE);
+        if (!history.contains("migrated")) {
+            android.content.SharedPreferences.Editor edit = history.edit();
+            if (oldOwner != null && !oldOwner.isEmpty() && data.dorm().length() > 0
+                    && !history.contains("rows." + oldOwner)) {
+                edit.putString("rows." + oldOwner, data.dorm().toString());
+            }
+            edit.putBoolean("migrated", true).apply();
+        }
         week = data.currentWeek();
 
         LinearLayout root = Ui.col(this);
@@ -489,7 +502,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     private void showDormRecords(JSONArray dorm) {
         StringBuilder sb = new StringBuilder();
-        int n = Math.min(dorm.length(), 15);
+        int n = Math.min(dorm.length(), 30);
         for (int i = 0; i < n; i++) {
             JSONObject o = dorm.optJSONObject(i);
             if (o == null) continue;
@@ -498,8 +511,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                     .append(o.optDouble("score", 0)).append(" 分\n");
         }
         if (sb.length() == 0) sb.append("暂无宿舍卫生记录");
-        new AlertDialog.Builder(this).setTitle("宿舍卫生（最近 " + dorm.length() + " 条）")
-                .setMessage(sb.toString().trim()).setPositiveButton("好", null).show();
+        new AlertDialog.Builder(this).setTitle("宿舍卫生（已保存 " + n + " 条）")
+                .setMessage(sb.toString().trim()).setNeutralButton("刷新", (dialog, which) -> apiDorm())
+                .setPositiveButton("好", null).show();
     }
 
     // ---------- 上课提醒（参考 1.0） ----------
@@ -880,14 +894,11 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
         page.addView(lifeTile("💳", "一卡通", "余额与消费记录（接口）",
                 v -> apiOnecard()));
-        JSONArray dormSaved = data.dorm();
-        String dormSub = "接口获取 · 最近检查记录";
-        if (dormSaved.length() > 0) {
-            JSONObject d0 = dormSaved.optJSONObject(0);
-            if (d0 != null) dormSub = d0.optString("date", "") + " · " + d0.optString("room", "")
-                    + " · " + d0.optDouble("score", 0) + " 分";
-        }
-        page.addView(lifeTile("🧹", "宿舍卫生", dormSub, v -> apiDorm()));
+        page.addView(lifeTile("🧹", "宿舍卫生", dormSummary(savedDorm()), v -> {
+            JSONArray cached = savedDorm();
+            if (cached.length() > 0) showDormRecords(cached);
+            else apiDorm();
+        }));
         page.addView(lifeTile("🛠️", "我的报修", "接口获取 · 报修记录", v -> apiRepair()));
         page.addView(sectionLabel("洗衣（胖乖）"));
         page.addView(pgInlineCard());
@@ -934,6 +945,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView t = Ui.text(this, 15.5f, Ui.text(this), true);
         t.setText(title);
         TextView s = Ui.text(this, 12, Ui.sub(this), false);
+        if ("宿舍卫生".equals(title)) dormSubtitle = s;
         s.setText(sub);
         mid.addView(t);
         mid.addView(s);
@@ -1846,50 +1858,56 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private static String fmt(double v) { return String.format(java.util.Locale.CHINA, "%.2f", v); }
 
     /** 纯接口取宿舍卫生（xgxt sswsapp），不走 WebView */
+    private JSONArray savedDorm() {
+        String account = Creds.user(this, Creds.PORTAL);
+        if (account == null || account.isEmpty()) return new JSONArray();
+        String raw = getSharedPreferences("dorm_history", MODE_PRIVATE).getString("rows." + account, "[]");
+        try { return new JSONArray(raw); }
+        catch (Exception badHistory) { return new JSONArray(); }
+    }
+
+    private String dormSummary(JSONArray rows) {
+        JSONObject latest = rows.optJSONObject(0);
+        if (latest == null) return "接口获取 · 最近检查记录";
+        return latest.optString("date") + " · " + latest.optString("room")
+                + " · " + latest.optDouble("score") + " 分";
+    }
+
     private void apiDorm() {
+        if (dormBusy) return;
         final String u = Creds.user(this, Creds.PORTAL);
         final String p = Creds.pass(this, Creds.PORTAL);
         if (u == null || u.isEmpty() || p == null || p.isEmpty()) {
-            startActivityForResult(new Intent(this, LoginActivity.class), REQ_LOGIN);
+            startActivityForResult(new Intent(this, LoginActivity.class), REQ_DORM_LOGIN);
             return;
         }
+        dormBusy = true;
         Toast.makeText(this, "正在通过接口获取宿舍卫生…", Toast.LENGTH_SHORT).show();
-        new Thread(new Runnable() {
-            public void run() {
-                try {
-                    PortalApi.get().login(u, p);
-                    final JSONArray rows = PortalApi.get().dormList(1, 30);
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            try {
-                                JSONArray dorm = new JSONArray();
-                                for (int i = 0; i < rows.length(); i++) {
-                                    JSONObject r = rows.optJSONObject(i);
-                                    if (r == null) continue;
-                                    JSONObject o = new JSONObject();
-                                    o.put("room", r.optString("SSLMC") + "-" + r.optString("FJH"));
-                                    o.put("score", r.optDouble("FS", 0));
-                                    o.put("date", r.optString("JCRQ"));
-                                    dorm.put(o);
-                                }
-                                data.root.put("dorm", dorm);
-                                data.save(NativeMain.this);
-                                showDormRecords(dorm);
-                                buildTab(3);
-                                Toast.makeText(NativeMain.this, "宿舍卫生已更新：" + dorm.length() + " 条", Toast.LENGTH_SHORT).show();
-                            } catch (Throwable t) {
-                                Toast.makeText(NativeMain.this, "宿舍卫生写入失败：" + t.getMessage(), Toast.LENGTH_SHORT).show();
-                            }
-                        }
-                    });
-                } catch (final Throwable t) {
-                    runOnUiThread(new Runnable() {
-                        public void run() {
-                            Toast.makeText(NativeMain.this, "宿舍卫生接口失败：" + t.getMessage(), Toast.LENGTH_LONG).show();
-                        }
-                    });
+        new Thread(() -> {
+            String notice = null;
+            try {
+                PortalApi api = new PortalApi();
+                api.login(u, p);
+                JSONArray dorm = DormHistory.parse(api.dormList(1, 30));
+                if (dorm.length() == 0) {
+                    notice = "本次没有新记录，已保留本机数据";
+                } else if (!getSharedPreferences("dorm_history", MODE_PRIVATE).edit()
+                        .putString("rows." + u, dorm.toString()).commit()) {
+                    notice = "本机保存失败，请检查存储空间";
                 }
+            } catch (Exception failure) {
+                notice = "宿舍卫生查询失败，已保留本机数据";
             }
+            final String message = notice;
+            runOnUiThread(() -> {
+                dormBusy = false;
+                if (isFinishing() || isDestroyed() || curTab != 3 ||
+                        !u.equals(Creds.user(this, Creds.PORTAL))) return;
+                JSONArray rows = savedDorm();
+                if (dormSubtitle != null) dormSubtitle.setText(dormSummary(rows));
+                if (message != null) Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+                if (rows.length() > 0) showDormRecords(rows);
+            });
         }).start();
     }
 
@@ -1932,6 +1950,11 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     @Override
     protected void onActivityResult(int req, int res, Intent dataIn) {
         super.onActivityResult(req, res, dataIn);
+        if (req == REQ_DORM_LOGIN) {
+            if (res == RESULT_OK && !Creds.user(this, Creds.PORTAL).isEmpty()
+                    && !Creds.pass(this, Creds.PORTAL).isEmpty()) apiDorm();
+            return;
+        }
         if (req == REQ_LOGIN && res == RESULT_OK && dataIn != null) {
             String jsonL = dataIn.getStringExtra(WebLoginActivity.EXTRA_RESULT);
             if (jsonL != null) mergeFetched(jsonL);

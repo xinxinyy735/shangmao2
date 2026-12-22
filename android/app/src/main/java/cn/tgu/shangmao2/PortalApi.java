@@ -469,7 +469,8 @@ final class PortalApi {
         JSONObject m = d != null ? d.optJSONObject("sswsxs_sswsxsbg") : null;
         JSONArray rows = m != null ? m.optJSONArray("rows") : null;
         Log.i("PortalApi", "dormList rows=" + (rows == null ? 0 : rows.length()));
-        return rows == null ? new JSONArray() : rows;
+        if (rows == null) throw new Exception("宿舍卫生接口响应格式异常");
+        return rows;
     }
 
     /** 我的报修（xgxt ssbxapp）: POST bxjl/bxjlcxbg.do BXR=学号 */
@@ -551,7 +552,7 @@ final class PortalApi {
         Map<Integer, Integer> dayCol = new LinkedHashMap<>();
         int headerRow = -1;
         for (int i = 0; i < Math.min(3, rows.length); i++) {
-            String[] cs = rows[i].split("<t[hd]");
+            String[] cs = rows[i].split("(?i)<t[hd]\\b[^>]*>");
             Map<Integer, Integer> map = new LinkedHashMap<>();
             for (int c = 1; c < cs.length; c++) {
                 int d = ttDayOf(ttStrip(cs[c]));
@@ -562,11 +563,16 @@ final class PortalApi {
         if (headerRow < 0) return out;
 
         java.util.Set<String> seen = new java.util.HashSet<>();
+        // Keep the old api0... IDs for existing notes. Append recovered variants separately.
+        java.util.Set<String> legacySlots = new java.util.HashSet<>();
+        JSONArray variants = new JSONArray();
         int lastStart = 0, lastEnd = 0;
         for (int r = headerRow + 1; r < rows.length; r++) {
             String row = rows[r];
             if (row.indexOf("<td") < 0) continue;
-            String[] td = row.split("<td");
+            String[] parts = row.split("(?i)<t[hd]\\b[^>]*>", -1);
+            if (parts.length < 2) continue;
+            String[] td = java.util.Arrays.copyOfRange(parts, 1, parts.length);
             String first = ttStrip(td[0]);
             int[] pr = ttPair(first);
             if (pr != null) { lastStart = pr[0]; lastEnd = pr[1]; }
@@ -576,7 +582,7 @@ final class PortalApi {
             }
             int rowStart = lastStart, rowEnd = lastEnd;
 
-            for (int j = 1; j < td.length; j++) {
+            for (int j = 0; j < td.length; j++) {
                 Integer dayI = dayCol.get(j);
                 int day = dayI == null ? 0 : dayI;
                 if (day <= 0) continue;
@@ -649,6 +655,7 @@ final class PortalApi {
                     name = name.replaceAll("\\s*[（(]\\s*\\d+\\s*[）)]\\s*$", "").trim();
                     if (name.isEmpty()) continue;
 
+                    wk = wk.replace('（','(').replace('）',')').replace('，',',');
                     int[] jr = ttJieci(wk);
                     int[] fp = (jr != null) ? jr : (pairs.isEmpty() ? new int[]{rowStart, rowEnd}
                             : pairs.get(Math.min(b, pairs.size() - 1)));
@@ -670,12 +677,14 @@ final class PortalApi {
                             } catch (Throwable ignored) { }
                         }
                     }
-                    String key = name + "|" + day + "|" + start + "|" + teacher;
+                    String slot = name + "|" + day + "|" + start + "|" + teacher;
+                    String key = slot + "|" + end + "|" + room2 + "|" + ranges.toString();
                     if (seen.contains(key)) continue;
                     seen.add(key);
                     JSONObject c = new JSONObject();
                     try {
-                        c.put("id", "api" + out.length());
+                        boolean primary = legacySlots.add(slot);
+                        c.put("id", primary ? "api" + out.length() : "apiExtra" + variants.length());
                         c.put("name", name);
                         c.put("teacher", teacher);
                         c.put("room", room2);
@@ -687,14 +696,15 @@ final class PortalApi {
                         if (ranges.length() > 0) { w.put(ranges.getJSONArray(0).getInt(0)); w.put(ranges.getJSONArray(ranges.length() - 1).getInt(1)); }
                         else { w.put(1); w.put(18); }
                         c.put("weeks", w);
+                        if (primary) out.put(c); else variants.put(c);
                     } catch (Throwable ignored) { }
-                    out.put(c);
                     got++;
                     }
                 }
                 if (got == 0 && fallback) { /* nothing */ }
             }
         }
+        for (int i = 0; i < variants.length(); i++) out.put(variants.optJSONObject(i));
         Log.i("PortalApi", "parseTimetable courses=" + out.length());
         return out;
     }

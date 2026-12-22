@@ -366,7 +366,15 @@ final class Sheets {
         body.addView(head);
 
         body.addView(kvRow(ctx, "时间", "周" + "一二三四五六日".charAt(c.day - 1) + " · 第 " + c.start + (c.end > c.start ? "-" + c.end : "") + " 节"));
-        body.addView(kvRow(ctx, "周次", "第 " + c.w0 + "-" + c.w1 + " 周"));
+        StringBuilder weekText = new StringBuilder();
+        int[][] intervals = c.ranges != null && c.ranges.length > 0
+                ? c.ranges : new int[][]{{c.w0, c.w1}};
+        for (int[] interval : intervals) {
+            if (weekText.length() > 0) weekText.append("、");
+            weekText.append(interval[0]);
+            if (interval[1] != interval[0]) weekText.append("-").append(interval[1]);
+        }
+        body.addView(kvRow(ctx, "周次", "第 " + weekText + " 周"));
         int cw = data.currentWeek();
         int totalW = 0, doneW = 0, thisWeek = 0;
         if (c.ranges != null && c.ranges.length > 0) {
