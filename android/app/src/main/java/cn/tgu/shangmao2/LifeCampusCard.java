@@ -52,7 +52,13 @@ final class LifeCampusCard extends LinearLayout {
         box.addView(row,Ui.margin(Ui.lp(-1,-2),0,dp(4),0,0));
         status = label("",12,Ui.sub(screen),false);
         box.addView(status,Ui.margin(Ui.lp(-1,-2),0,gap,0,gap));
-        LinearLayout actions = Ui.lifeActions(screen, "充值", this::topUpSheet, "付款码", payment);
+        LinearLayout actions = Ui.row(screen);
+        TextView topUp = action("充值",false);
+        topUp.setOnClickListener(v -> topUpSheet());
+        actions.addView(topUp,Ui.lp(0,dp(44),1));
+        TextView pay = action("付款码",true);
+        pay.setOnClickListener(v -> payment.run());
+        actions.addView(pay,Ui.margin(Ui.lp(0,dp(44),1),gap,0,0,0));
         box.addView(actions,Ui.lp(-1,-2));
     }
 
@@ -61,6 +67,12 @@ final class LifeCampusCard extends LinearLayout {
         TextView t = Ui.text(screen,size,color,bold);
         t.setText(value);
         t.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        return t;
+    }
+    private TextView action(String value,boolean primary) {
+        TextView t = label(value,15,primary ? 0xffffffff : accent,true);
+        t.setGravity(Gravity.CENTER);
+        t.setBackground(Ui.round(screen,primary ? Ui.BLUE : soft,22));
         return t;
     }
     private TextView addAmount(LinearLayout row,String name) {
@@ -139,7 +151,7 @@ final class LifeCampusCard extends LinearLayout {
         scroll.addView(body);
         Ui.pad(body,dp(20),dp(14),dp(20),dp(8));
         body.addView(label("充值金额",15,Ui.text(screen),true));
-        final TextView summary = Ui.lifeAction(screen, "",false);
+        final TextView summary = action("",false);
         final String[] choice = {"10","支付宝"};
         Runnable update = () -> summary.setText(choice[1]+" · ¥"+choice[0]+".00");
         choices(body,new String[]{"10","50","100"},0,choice,update);
@@ -167,7 +179,7 @@ final class LifeCampusCard extends LinearLayout {
         final int chargeAmount = amount;
         summary.setText("正在创建充值订单…");
         new Thread(() -> {
-            String url = "", html = "", error = "";
+            String url = "", html = "", base = "", error = "";
             try {
                 PortalApi api = new PortalApi();
                 JSONObject identity = api.login(user, password).optJSONObject("data");
@@ -196,7 +208,9 @@ final class LifeCampusCard extends LinearLayout {
                     }
                 }
                 if (picked == null) throw new Exception("未找到可用的支付方式，请稍后重试。");
-                JSONObject pay = api.oneBladePay(orderid, picked.optString("payid", ""), picked.optString("code", "CAMPUSCARD"));
+                String payid = picked.optString("payid", "");
+                JSONObject pay = api.oneBladePay(orderid, payid, picked.optString("code", "CAMPUSCARD"));
+                base = "http://onecard.jsbc.edu.cn:28992/payment/?name=result&orderid=" + orderid + "&payid=" + payid;
                 JSONObject data = pay.optJSONObject("data");
                 if (data != null) {
                     url = data.optString("webUrl", "");
@@ -209,7 +223,7 @@ final class LifeCampusCard extends LinearLayout {
             } catch (Throwable t) {
                 error = t.getMessage() == null ? "充值失败，请稍后重试。" : t.getMessage();
             }
-            final String fUrl = url, fHtml = html, fErr = error;
+            final String fUrl = url, fHtml = html, fBase = base, fErr = error;
             screen.runOnUiThread(() -> {
                 if (screen.isFinishing() || screen.isDestroyed()) return;
                 if (!fErr.isEmpty()) {
@@ -219,6 +233,7 @@ final class LifeCampusCard extends LinearLayout {
                 Intent i = new Intent(screen, PayWebActivity.class);
                 if (!fUrl.isEmpty()) i.putExtra("url", fUrl);
                 if (!fHtml.isEmpty()) i.putExtra("html", fHtml);
+                if (!fBase.isEmpty()) i.putExtra("base", fBase);
                 screen.startActivity(i);
             });
         }, "card-recharge").start();
@@ -227,7 +242,7 @@ final class LifeCampusCard extends LinearLayout {
         LinearLayout row = Ui.row(screen);
         parent.addView(row,Ui.margin(Ui.lp(-1,-2),0,gap,0,dp(18)));
         for (String item:items) {
-            TextView option = Ui.lifeAction(screen, index == 0 ? item+" 元" : item,false);
+            TextView option = action(index == 0 ? item+" 元" : item,false);
             row.addView(option,Ui.margin(Ui.lp(0,dp(48),1),row.getChildCount()==0 ? 0 : dp(7),0,0,0));
             option.setOnClickListener(v -> {
                 choice[index] = item;

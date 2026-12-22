@@ -28,6 +28,7 @@ public class PayWebActivity extends Activity {
         super.onCreate(savedInstanceState);
         final String url = getIntent().getStringExtra("url");
         final String html = getIntent().getStringExtra("html");
+        final String base = getIntent().getStringExtra("base");
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -79,9 +80,18 @@ public class PayWebActivity extends Activity {
 
         setContentView(root);
         if (html != null && !html.isEmpty()) {
-            web.loadDataWithBaseURL("https://wx.tenpay.com/", html, "text/html", "utf-8", null);
+            // 微信 paysubmit：以校方支付结果页作为来源页，表单提交时 Referer 属于学校域名，
+            // 否则微信会报「商家存在未配置的参数，请联系商家解决」（errcode 268443816）
+            web.loadDataWithBaseURL(base != null && !base.isEmpty() ? base : "https://wx.tenpay.com/",
+                    html, "text/html", "utf-8", null);
         } else if (url != null && !url.isEmpty()) {
-            web.loadUrl(url);
+            if (base != null && !base.isEmpty()) {
+                String page = "<html><head><meta name=\"referrer\" content=\"origin\"></head><body>"
+                        + "<script>location.replace('" + url + "')</script></body></html>";
+                web.loadDataWithBaseURL(base, page, "text/html", "utf-8", null);
+            } else {
+                web.loadUrl(url);
+            }
         }
     }
 

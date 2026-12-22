@@ -395,6 +395,7 @@ final class PortalApi {
 
     struct RechargePayment {
         let orderid: String
+        let payid: String
         let webUrl: String?
         let paysubmit: String?
     }
@@ -547,7 +548,7 @@ final class PortalApi {
         let webUrl = CampusValue.text(data["webUrl"])
         let paysubmit = CampusValue.text(data["paysubmit"])
         if !webUrl.isEmpty || !paysubmit.isEmpty {
-            return RechargePayment(orderid: orderid, webUrl: webUrl.isEmpty ? nil : webUrl, paysubmit: paysubmit.isEmpty ? nil : paysubmit)
+            return RechargePayment(orderid: orderid, payid: payid, webUrl: webUrl.isEmpty ? nil : webUrl, paysubmit: paysubmit.isEmpty ? nil : paysubmit)
         }
         let msg = CampusValue.text(pay.json["msg"])
         throw PortalError.message(msg.isEmpty ? "发起支付失败，请稍后重试。" : msg)

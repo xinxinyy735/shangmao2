@@ -168,7 +168,7 @@ private struct CardTopUpSheet: View {
         .onAppear { loadFee() }
         .onDisappear { requestID = UUID(); busy = false }
         .sheet(item:$pay, onDismiss: { onDone() }) { request in
-            PaymentWebSheet(urlString: request.url, html: request.html)
+            PaymentWebSheet(urlString: request.url, html: request.html, baseURLString: request.base)
         }
     }
 
@@ -206,7 +206,8 @@ private struct CardTopUpSheet: View {
                     guard id == requestID else { return }
                     busy = false
                     status = ""
-                    pay = PayRequest(url: result.webUrl, html: result.paysubmit)
+                    pay = PayRequest(url: result.webUrl, html: result.paysubmit,
+                                     base: "http://onecard.jsbc.edu.cn:28992/payment/?name=result&orderid=\(result.orderid)&payid=\(result.payid)")
                 }
             } catch {
                 DispatchQueue.main.async {
@@ -223,4 +224,5 @@ private struct PayRequest: Identifiable {
     let id = UUID()
     let url: String?
     let html: String?
+    let base: String
 }
