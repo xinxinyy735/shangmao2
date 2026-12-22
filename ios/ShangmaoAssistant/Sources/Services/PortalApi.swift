@@ -307,12 +307,6 @@ final class PortalApi {
             if let rng = mapped.range(of: "ticket=") {
                 let rest = mapped[rng.upperBound...]
                 ticket = String(rest.split(separator: "&").first ?? "")
-                let callback = follow(mapped)
-                guard (200..<300).contains(callback.status) else {
-                    cardFailure = callback.status == 0 ? "一卡通回调连接失败。" : "一卡通回调未完成（HTTP \(callback.status)）。"
-                    return
-                }
-                break
             }
             url = mapped
         }
