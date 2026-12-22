@@ -613,18 +613,23 @@ final class PortalApi {
     }
 
     /// 我的报修（ssbxapp）
-    func repairList(userId: String) -> [[String: Any]] {
+    var repairFormURL: URL? {
+        URL(string: client + xgPath + "/xsfw/sys/ssbxapp/*default/index.do#/wybx")
+    }
+
+    func repairList(userId: String) throws -> [RepairRecord] {
         if xgApp != "ssbxapp" { xgLogin("ssbxapp") }
         _ = xgPost("/xsfw/sys/funauthapp/api/changeAppRole/ssbxapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn")
         _ = xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4800608052951664&appName=ssbxapp&enlink-vpn")
         _ = xgPost("/xsfw/sys/swpubapp/userinfo/setXgCommonAppRole.do?enlink-vpn",
                    "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}")
-        let enc = userId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? userId
+        let enc = TimetableParser.queryValue(userId)
         let j = xgPost("/xsfw/sys/ssbxapp/modules/bxjl/bxjlcxbg.do?enlink-vpn",
                        "BXR=" + enc + "&pageSize=12&pageNumber=1")
-        let d = j["datas"] as? [String: Any] ?? [:]
-        let m = d["bxjlcxbg"] as? [String: Any] ?? [:]
-        return m["rows"] as? [[String: Any]] ?? []
+        guard let rows = RepairRecord.list(from: j) else {
+            throw PortalError.message("暂时无法读取报修进度，请稍后重试。")
+        }
+        return rows
     }
 
     func timetableHtml(term: String) throws -> String {

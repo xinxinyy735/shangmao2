@@ -15,8 +15,6 @@ struct LifeView: View {
         if dormBusy { return "正在获取宿舍卫生…" }
         return dormRows.first?.summary ?? "接口获取 · 最近检查记录"
     }
-    @State private var repairText = ""
-    @State private var showRepairAlert = false
     @EnvironmentObject var checkout:WashCheckout
     @State private var selectedPlan:WashPlan?
     @State private var confirmingPlan = false
@@ -57,7 +55,7 @@ struct LifeView: View {
                     if dormRows.isEmpty { fetchDorm() }
                     else { dormText = ""; showDormAlert = true }
                 }.disabled(dormBusy)
-                tile("🛠️","我的报修","接口获取 · 报修记录",fetchRepair)
+                LifeRepairCard().padding(.horizontal,18)
                 VStack(alignment:.leading,spacing:6) {
                     Text("洗衣（胖乖）").font(.system(size:12,weight:.bold)).foregroundColor(.tguSub)
                     TguCard {
@@ -89,9 +87,6 @@ struct LifeView: View {
             dormRows = DormHistory.load(Creds().user(realm:.portal))
         }
         .alert("四级考试：2026-12-19",isPresented: $exam) { Button("好") {} }
-        .alert("我的报修", isPresented: $showRepairAlert) {
-            Button("好", role: .cancel) { }
-        } message: { Text(repairText) }
         .alert("确认创建洗衣订单？",isPresented:$confirmingPlan) {
             Button("确认下单") {
                 if let plan = selectedPlan, idle, machineCode == PgWash.normalizeCode(pgCode) {
@@ -246,30 +241,6 @@ struct LifeView: View {
                 .cornerRadius(12)
         }
         .buttonStyle(.plain)
-    }
-
-    private func fetchRepair() {
-        let creds = Creds()
-        let u = creds.user(realm: .portal)
-        if u.isEmpty { repairText = "先在「我的」登录教务账号"; showRepairAlert = true; return }
-        DispatchQueue.global(qos: .userInitiated).async {
-            do {
-                _ = try PortalApi.shared.login(user: u, pass: creds.pass(realm: .portal))
-                let rows = PortalApi.shared.repairList(userId: u)
-                let txt = rows.isEmpty ? "暂无报修记录" : rows.prefix(6).map { r -> String in
-                    let t = r["BXRQ"] as? String ?? ""
-                    let k = (r["BXLXMC"] as? String) ?? (r["BXMC"] as? String) ?? ""
-                    let s = (r["BXNR"] as? String) ?? (r["BZ"] as? String) ?? ""
-                    return "\(t) · \(k) · \(s)".trimmingCharacters(in: .whitespaces)
-                }.joined(separator: "\n")
-                DispatchQueue.main.async { repairText = txt; showRepairAlert = true }
-            } catch {
-                DispatchQueue.main.async {
-                    repairText = "报修接口失败：\(error.localizedDescription)"
-                    showRepairAlert = true
-                }
-            }
-        }
     }
 
     private func daysToCet() -> Int {

@@ -55,3 +55,29 @@ struct TguRow: View {
         }.padding(.vertical,life ? 0 : 11).contentShape(Rectangle())
     }
 }
+
+struct LifeCardAction: View {
+    let title: String
+    let icon: String
+    let primary: Bool
+    let run: () -> Void
+
+    init(_ title: String, _ icon: String, _ primary: Bool, _ run: @escaping () -> Void) {
+        self.title = title
+        self.icon = icon
+        self.primary = primary
+        self.run = run
+    }
+
+    var body: some View {
+        Button(action: run) {
+            Label(title, systemImage: icon)
+                .font(.system(size: 15, weight: .semibold))
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .frame(maxWidth: .infinity, minHeight: 44)
+                .foregroundColor(primary ? .white : .tguBlue)
+                .background(primary ? Color.tguBlue : Color.tguBlueSoft)
+                .clipShape(Capsule())
+        }.buttonStyle(.plain)
+    }
+}

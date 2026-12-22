@@ -36,8 +36,8 @@ struct LifeCampusCard: View {
                 Text(busy ? "正在更新余额…" : status)
                     .font(.system(size:12)).foregroundColor(.tguSub)
                 HStack(spacing:10) {
-                    action("充值","plus.circle",false) { panel = .recharge }
-                    action("付款码","qrcode",true) { panel = .payment }
+                    LifeCardAction("充值","plus.circle",false) { panel = .recharge }
+                    LifeCardAction("付款码","qrcode",true) { panel = .payment }
                 }
             }
         }
@@ -59,16 +59,6 @@ struct LifeCampusCard: View {
                 .font(.system(size:23,weight:.semibold)).monospacedDigit()
                 .foregroundColor(.tguInk).lineLimit(1).minimumScaleFactor(0.6)
         }.frame(maxWidth:.infinity,alignment:.leading)
-    }
-
-    private func action(_ title:String,_ icon:String,_ primary:Bool,_ run:@escaping ()->Void) -> some View {
-        Button(action:run) {
-            Label(title,systemImage:icon).font(.system(size:15,weight:.semibold))
-                .frame(maxWidth:.infinity,minHeight:44)
-                .foregroundColor(primary ? .white : .tguBlue)
-                .background(primary ? Color.tguBlue : Color.tguBlueSoft)
-                .clipShape(Capsule())
-        }.buttonStyle(.plain)
     }
 
     private func refresh() {
