@@ -6,6 +6,7 @@ struct CampusCardView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var phase
     @State private var presenting = false
+    @State private var cardClient: PortalApi?
     @State private var busy = false
     @State private var message = ""
     @State private var code = ""
@@ -31,7 +32,7 @@ struct CampusCardView: View {
                         Text(message).frame(maxWidth:.infinity,alignment:.leading).lineSpacing(6)
                     }
                     Button(presenting ? "刷新付款码" : "出示付款码") { load(true) }
-                        .buttonStyle(.borderedProminent).disabled(busy && presenting)
+                        .buttonStyle(.borderedProminent).disabled(busy)
                     Button(presenting ? "返回消费记录" : "刷新消费记录") { load(false) }.disabled(busy)
                 }.padding(22)
             }.navigationTitle(presenting ? "一卡通付款码" : "一卡通")
@@ -39,7 +40,7 @@ struct CampusCardView: View {
                 .toolbar { Button("关闭") { dismiss() } }
         }.navigationViewStyle(.stack)
         .onAppear { load(false) }
-        .onDisappear { requestID = UUID(); code = "" }
+        .onDisappear { cardClient = nil; requestID = UUID(); code = "" }
         .onChange(of:phase) { state in
             if state != .active && presenting {
                 requestID = UUID()
@@ -74,18 +75,30 @@ struct CampusCardView: View {
             message = "请先在「我的」登录教务账号。"
             return
         }
+        let existing = cardClient
+        cardClient = nil
         DispatchQueue.global(qos:.userInitiated).async {
             let result: (String,String)
+            let api = existing ?? PortalApi(forTimetable:true)
+            let ready: Bool
             do {
-                let api = PortalApi(forTimetable:true)
-                let who = try api.login(user:user,pass:pass)
-                if who.isEmpty { result = ("","教务登录未完成，请重新登录。") }
-                else if payment { result = (try api.oneBarcode(),"") }
-                else { result = ("",Self.summary(api)) }
-            } catch { result = ("",error.localizedDescription) }
+                let who = existing == nil ? try api.login(user:user,pass:pass) : user
+                if who.isEmpty {
+                    result = ("","教务登录未完成，请重新登录。")
+                    ready = false
+                } else {
+                    if payment { result = (try api.oneBarcode(),"") }
+                    else { result = ("",Self.summary(api)) }
+                    ready = api.cardReady
+                }
+            } catch {
+                result = ("",error.localizedDescription)
+                ready = false
+            }
             DispatchQueue.main.async {
                 guard id == requestID else { return }
                 busy = false
+                if ready { cardClient = api }
                 message = result.1
                 code = result.0
                 if !code.isEmpty {
@@ -106,6 +119,7 @@ struct CampusCardView: View {
         fmt.timeZone = cal.timeZone
         fmt.dateFormat = "yyyy-MM-dd"
         let sum = api.onecardSummary(from:fmt.string(from:interval.start),to:fmt.string(from:interval.end.addingTimeInterval(-1)))
+        if let failure = sum["failure"] as? String { return failure }
         guard sum["available"] as? Bool == true else { return "未获取到消费记录，可刷新或单独查询付款码。" }
         let records = sum["records"] as? [[String:Any]] ?? []
         func money(_ input:Any?) -> String {

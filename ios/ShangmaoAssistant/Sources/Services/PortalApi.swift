@@ -270,21 +270,33 @@ final class PortalApi {
 
     private var oneToken = ""
 
-    func oneLogin() {
+    var cardReady: Bool { !oneToken.isEmpty }
+    private var cardFailure = "一卡通授权未完成。"
+
+    private func oneLogin() {
         oneToken = ""
         var url = client + onePath + "/berserker-auth/cas/login/wisedu"
         var ticket = ""
-        for _ in 0..<20 {
+        for step in 1...20 {
             let r = raq(url)
+            cardFailure = r.status == 0 ? "一卡通认证连接失败。" : "一卡通认证未完成（第 \(step) 步，HTTP \(r.status)）。"
             guard let loc = r.headers["location"] ?? r.headers["Location"],
                   [301, 302, 303, 307, 308].contains(r.status) else { break }
             let base = URL(string: url)
             let next = URL(string: loc, relativeTo: base)?.absoluteString ?? loc
             let mapped = rewrite(next)
-            guard mapped.hasPrefix(client + "/") else { return }
+            guard mapped.hasPrefix(client + "/") else {
+                cardFailure = "一卡通认证跳转地址异常。"
+                return
+            }
             if let rng = mapped.range(of: "ticket=") {
                 let rest = mapped[rng.upperBound...]
                 ticket = String(rest.split(separator: "&").first ?? "")
+                let callback = follow(mapped)
+                guard (200..<300).contains(callback.status) else {
+                    cardFailure = callback.status == 0 ? "一卡通回调连接失败。" : "一卡通回调未完成（HTTP \(callback.status)）。"
+                    return
+                }
                 break
             }
             url = mapped
@@ -296,6 +308,8 @@ final class PortalApi {
                  "Authorization": "Basic bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm06bW9iaWxlX3NlcnZpY2VfcGxhdGZvcm1fc2VjcmV0",
                  "synAccessSource": "h5"]
         let tr = raq(client + onePath + "/berserker-auth/oauth/token?enlink-vpn", method: "POST", headers: h, body: body)
+        cardFailure = tr.status == 0 ? "一卡通授权服务连接失败。" : "一卡通授权服务未返回有效结果（HTTP \(tr.status)）。"
+        guard (200..<300).contains(tr.status) else { return }
         if let d = tr.text.data(using: .utf8), let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
             oneToken = j["access_token"] as? String ?? ""
         }
@@ -317,6 +331,7 @@ final class PortalApi {
     func onecardSummary(from: String, to: String) -> [String: Any] {
         var out: [String: Any] = [:]
         let t = oneGet("/berserker-search/search/personal/turnover?size=8&current=1&synAccessSource=h5&enlink-vpn")
+        guard cardReady else { return ["failure":cardFailure] }
         let d = t["data"] as? [String: Any] ?? [:]
         out["available"] = d["records"] is [[String:Any]]
         out["records"] = d["records"] as? [[String: Any]] ?? []
@@ -331,7 +346,7 @@ final class PortalApi {
     /// 一卡通付款码（20 位动态码）
     func oneBarcode() throws -> String {
         let u = oneGet("/berserker-base/user?synAccessSource=h5&enlink-vpn")
-        guard !oneToken.isEmpty else { throw PortalError.message("一卡通授权未完成，请重新登录后重试。") }
+        guard !oneToken.isEmpty else { throw PortalError.message(cardFailure) }
         let user = u["data"] as? [String:Any]
         let account = CampusValue.text(user?["cardAccount"])
         guard !account.isEmpty else { throw PortalError.message("未获取到一卡通账户，请确认校园卡已绑定。") }
