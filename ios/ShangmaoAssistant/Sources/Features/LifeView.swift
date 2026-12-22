@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 import CoreImage
+import ShangmaoCore
 
 struct LifeView: View {
     @State private var webTitle = ""
@@ -8,7 +9,12 @@ struct LifeView: View {
     @State private var showWeb = false
     @State private var dormText = ""
     @State private var showDormAlert = false
-    @State private var dormSub = "接口获取 · 最近检查记录"
+    @State private var dormRows: [DormRecord] = []
+    @State private var dormBusy = false
+    private var dormSub:String {
+        if dormBusy { return "正在获取宿舍卫生…" }
+        return dormRows.first?.summary ?? "接口获取 · 最近检查记录"
+    }
     @State private var repairText = ""
     @State private var showRepairAlert = false
     @State private var cardText = ""
@@ -47,7 +53,10 @@ struct LifeView: View {
 
                 tile("🎧","四级倒计时","2026 年 12 月 · 还剩 \(daysToCet()) 天") { exam = true }
                 tile("💳","一卡通","余额与消费记录（接口）",fetchOnecard)
-                tile("🧹","宿舍卫生",dormSub,fetchDorm)
+                tile("🧹","宿舍卫生",dormSub) {
+                    if dormRows.isEmpty { fetchDorm() }
+                    else { dormText = ""; showDormAlert = true }
+                }.disabled(dormBusy)
                 tile("🛠️","我的报修","接口获取 · 报修记录",fetchRepair)
                 VStack(alignment:.leading,spacing:6) {
                     Text("洗衣（胖乖）").font(.system(size:12,weight:.bold)).foregroundColor(.tguSub)
@@ -77,7 +86,7 @@ struct LifeView: View {
         .background(Color.tguBg)
         .onAppear {
             pgFavs = UserDefaults.standard.stringArray(forKey: "pg.favs") ?? []
-            dormSub = UserDefaults.standard.string(forKey: "dorm.latest") ?? "接口获取 · 最近检查记录"
+            dormRows = DormHistory.load(Creds().user(realm:.portal))
         }
         .alert("四级考试：2026-12-19",isPresented: $exam) { Button("好") {} }
         .alert("我的报修", isPresented: $showRepairAlert) {
@@ -95,9 +104,29 @@ struct LifeView: View {
         .sheet(isPresented: $showWeb) {
             WebSheet(title: webTitle, urlString: webURL)
         }
-        .alert("宿舍卫生", isPresented: $showDormAlert) {
-            Button("好", role: .cancel) { }
-        } message: { Text(dormText) }
+        .sheet(isPresented:$showDormAlert) {
+            NavigationView {
+                List {
+                    if !dormText.isEmpty { Text(dormText).foregroundColor(.secondary) }
+                    if !dormRows.isEmpty {
+                        Section("已保存 · 最近 \(dormRows.count) 条") {
+                            ForEach(dormRows.indices,id: \.self) { i in
+                                Text(dormRows[i].summary).font(.subheadline)
+                            }
+                        }
+                    }
+                }
+                .navigationTitle("宿舍卫生").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) {
+                        Button("好") { showDormAlert = false }
+                    }
+                    ToolbarItem(placement:.confirmationAction) {
+                        Button(dormBusy ? "更新中…" : "刷新") { fetchDorm() }.disabled(dormBusy)
+                    }
+                }
+            }.navigationViewStyle(.stack)
+        }
         .alert("一卡通", isPresented: $showCardAlert) {
             Button("出示付款码") { fetchBarcode() }
             Button("关闭", role: .cancel) { }
@@ -307,42 +336,42 @@ struct LifeView: View {
     }
 
     private func fetchDorm() {
+        guard !dormBusy else { return }
         let creds = Creds()
-        let u = creds.user(realm: .portal)
-        let p = creds.pass(realm: .portal)
-        if u.isEmpty || p.isEmpty {
-            dormText = "先在「我的」登录教务账号"
+        let user = creds.user(realm:.portal)
+        let password = creds.pass(realm:.portal)
+        guard !user.isEmpty, !password.isEmpty else {
+            dormText = "请先在「我的」登录教务账号。"
             showDormAlert = true
             return
         }
-        DispatchQueue.global(qos: .userInitiated).async {
+        dormBusy = true
+        dormText = ""
+        let alreadyOpen = showDormAlert
+        DispatchQueue.global(qos:.userInitiated).async {
+            let message: String
             do {
-                _ = try PortalApi.shared.login(user: u, pass: p)
-                let rows = PortalApi.shared.dormList()
-                let top = rows.prefix(5).map { r -> String in
-                    let room = "\(r["SSLMC"] as? String ?? "")-\(r["FJH"] as? String ?? "")"
-                    let score = r["FS"] as? Double ?? 0
-                    let date = r["JCRQ"] as? String ?? ""
-                    return "\(room)  \(Int(score)) 分  \(date)"
-                }.joined(separator: "\n")
-                DispatchQueue.main.async {
-                    dormText = rows.isEmpty ? "暂无宿舍卫生记录" : "最新 \(rows.count) 条：\n" + top
-                    if let f = rows.first {
-                        let room = "\(f["SSLMC"] as? String ?? "")-\(f["FJH"] as? String ?? "")"
-                        let score = f["FS"] as? Double ?? 0
-                        let date = f["JCRQ"] as? String ?? ""
-                        dormSub = "\(date) · \(room) · \(Int(score)) 分"
-                        UserDefaults.standard.set(dormSub, forKey: "dorm.latest")
-                    }
-                    showDormAlert = true
-                }
+                let api = PortalApi(forTimetable:true)
+                let name = try api.login(user:user,pass:password)
+                guard !name.isEmpty else { throw DormLoginError() }
+                let rows = try api.dormList()
+                try DormHistory.save(rows,user:user)
+                message = rows.isEmpty ? "本次没有新记录，已保留本机数据。" : ""
             } catch {
-                DispatchQueue.main.async {
-                    dormText = "接口失败：\(error.localizedDescription)"
-                    showDormAlert = true
-                }
+                message = error.localizedDescription
+            }
+            DispatchQueue.main.async {
+                dormBusy = false
+                guard Creds().user(realm:.portal) == user else { return }
+                dormRows = DormHistory.load(user)
+                dormText = message
+                if !alreadyOpen { showDormAlert = true }
             }
         }
+    }
+
+    private struct DormLoginError: LocalizedError {
+        var errorDescription:String? { "教务登录未完成，请在「我的」重新登录。" }
     }
 
     private func fetchBarcode() {

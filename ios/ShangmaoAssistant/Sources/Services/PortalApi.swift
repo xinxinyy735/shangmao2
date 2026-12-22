@@ -365,15 +365,31 @@ final class PortalApi {
     }
 
     /// 宿舍卫生学生查询（sswsapp）
-    func dormList() -> [[String: Any]] {
-        if xgApp != "sswsapp" { xgLogin("sswsapp") }
-        _ = xgPost("/xsfw/sys/funauthapp/api/changeAppRole/sswsapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn")
-        _ = xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4606888687682093&appName=sswsapp&enlink-vpn")
-        let j = xgPost("/xsfw/sys/sswsapp/modules/dorm_health_student/sswsxs_sswsxsbg.do?enlink-vpn",
-                       "pageSize=30&pageNumber=1")
-        let d = j["datas"] as? [String: Any] ?? [:]
-        let m = d["sswsxs_sswsxsbg"] as? [String: Any] ?? [:]
-        return m["rows"] as? [[String: Any]] ?? []
+    func dormList() throws -> [DormRecord] {
+        let service = "http://xgxt.jsbc.edu.cn/xsfw/sys/sswsapp/*default/index.do"
+        let encoded = TimetableParser.queryValue(service).replacingOccurrences(of:"%2A",with:"*")
+        let entry = follow(client + casPath + "/authserver/login?service=" + encoded)
+        guard (200..<300).contains(entry.status), TimetableParser.pageDescription(entry.text) != "登录页" else {
+            throw PortalError.message("学工系统登录未完成（HTTP \(entry.status)）")
+        }
+        func request(_ path:String,_ stage:String,_ form:String = "") throws -> Resp {
+            let headers = ["Content-Type":"application/x-www-form-urlencoded; charset=UTF-8",
+                           "X-Requested-With":"XMLHttpRequest","Accept":"application/json, text/javascript, */*; q=0.01",
+                           "Origin":client,"Referer":client + xgPath + "/xsfw/sys/sswsapp/*default/index.do"]
+            let r = raq(client + xgPath + path,method:"POST",headers:headers,body:form)
+            guard (200..<300).contains(r.status) else {
+                throw PortalError.message("\(stage)失败（HTTP \(r.status)）")
+            }
+            return r
+        }
+        _ = try request("/xsfw/sys/funauthapp/api/changeAppRole/sswsapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn","学生身份确认")
+        _ = try request("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4606888687682093&appName=sswsapp&enlink-vpn","宿舍卫生配置")
+        let page = try request("/xsfw/sys/sswsapp/modules/dorm_health_student/sswsxs_sswsxsbg.do?enlink-vpn",
+                               "宿舍卫生查询","pageSize=30&pageNumber=1")
+        guard let json = try? JSONSerialization.jsonObject(with:Data(page.text.utf8)) as? [String:Any] else {
+            throw PortalError.message("宿舍卫生查询返回\(TimetableParser.pageDescription(page.text))（HTTP \(page.status)）")
+        }
+        return try DormHistory.parse(json)
     }
 
     /// 我的报修（ssbxapp）
