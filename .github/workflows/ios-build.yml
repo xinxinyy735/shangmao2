@@ -19,7 +19,18 @@ jobs:
         run: xcodebuild -version
 
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o gen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  gen.zip" | shasum -a 256 -c -
+          unzip -q gen.zip
+          tool=$(find "$RUNNER_TEMP" -type f -name xcodegen | head -1)
+          chmod +x "$tool"
+          dirname "$tool" >> "$GITHUB_PATH"
+
+      - name: Test course parsing
+        working-directory: ios/ShangmaoCore
+        run: swift test
 
       - name: Generate Xcode project
         working-directory: ios/ShangmaoAssistant
