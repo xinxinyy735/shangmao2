@@ -51,6 +51,11 @@ jobs:
           for tab in 5 4 3 0; do
             xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -onboarding2171 YES -nick 小明 -remind.on NO -previewTab "$tab" -AppleLanguages '(zh-Hans)'
             sleep 8
+            # Busy simulators sometimes still show the launch screen at 8s.
+            if [ "$tab" = 3 ]; then
+              xcrun simctl io "$device" screenshot screenshots/life-start.png
+              sleep 55
+            fi
             xcrun simctl io "$device" screenshot "screenshots/$tab.png"
           done
           sleep 10
