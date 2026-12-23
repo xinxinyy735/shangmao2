@@ -1,0 +1,16 @@
+(function () {
+  if (location.protocol !== 'https:' || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return null;
+  const points = document.querySelectorAll('div[id^="cur"]');
+  let total = 0, done = 0, locked = 0;
+  for (const point of points) {
+    if (!/^cur\d+$/.test(point.id) || !point.querySelector('a.clicktitle')) continue;
+    const tip = point.querySelector('span.bntHoverTips');
+    if (!tip) continue;
+    const label = tip.textContent.trim();
+    if (label.includes('解锁')) locked++;
+    else if (label.includes('已完成')) done++;
+    else if (!label.includes('未完成') && !label.includes('未学') && !label.includes('进行中')) continue;
+    total++;
+  }
+  return total ? '已识别章节  ' + done + ' / ' + total + ' 已完成' + (locked ? ' · ' + locked + ' 待解锁' : '') : null;
+})()

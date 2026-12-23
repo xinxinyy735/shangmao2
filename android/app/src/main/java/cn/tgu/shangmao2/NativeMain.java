@@ -778,6 +778,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
 
+        page.addView(lifeTile("📚", "学习通", "我的课程 · 章节进度 · 通知",
+                v -> startActivity(new Intent(this, CxStudyActivity.class))));
+
         // 成绩查询卡（对齐参考仓库的 GradeEntryCard）
         LinearLayout grade = Ui.card(this);
         grade.setBackground(Ui.round(this, Ui.cardColor(this), 22));

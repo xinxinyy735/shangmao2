@@ -1,0 +1,38 @@
+(function () {
+  'use strict';
+  if (location.origin !== 'https://mooc1-api.chaoxing.com' ||
+      location.pathname !== '/mycourse/backclazzdata') return null;
+  const response = JSON.parse(document.body.innerText);
+  if (!Array.isArray(response.channelList) || response.result === 0 || response.result === false || response.result === '0') return null;
+  const courses = [], seen = new Set();
+  function count(value) {
+    return /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) ? Number(value) : null;
+  }
+  for (const channel of response.channelList) {
+    const group = channel && channel.content;
+    const items = group && group.course && group.course.data;
+    if (!Array.isArray(items)) continue;
+    for (const item of items) {
+      if (!item || typeof item.name !== 'string' || !item.name.trim() || !item.id) continue;
+      let url = 'https://v8.chaoxing.com/';
+      for (const candidate of [item.courseUrl, item.courseSquareUrl]) {
+        if (!candidate) continue;
+        try {
+          const page = new URL(candidate);
+          if (page.protocol === 'https:' && /(^|\.)chaoxing\.com$/.test(page.hostname) &&
+              !page.username && !page.password && !page.port) { url = page.href; break; }
+        } catch (_) {}
+      }
+      const id = item.id + ':' + (group.id || item.clazzId || url);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      let progress = null;
+      for (const row of [item, group]) {
+        const total = count(row.jobCount), done = count(row.jobFinishCount);
+        if (total && done !== null && done <= total) { progress = {done, total}; break; }
+      }
+      courses.push({name: item.name.trim(), teacher: String(item.teacherfactor || ''), url, progress});
+    }
+  }
+  return response.channelList.length && !courses.length ? null : courses;
+})()
