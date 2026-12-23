@@ -50,6 +50,28 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private String pgLastCode = "";
 
     @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        Uri data = intent == null ? null : intent.getData();
+        if (data != null && "shangmao2".equalsIgnoreCase(data.getScheme())) {
+            // 支付完成后支付宝/微信跳到 shangmao2://pay/result?... → 回到助手界面刷新余额
+            if (lifeCard != null) lifeCard.reload();
+            Toast.makeText(this, "已从支付返回，正在刷新余额", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (PayWebActivity.returned) {
+            PayWebActivity.returned = false;
+            if (lifeCard != null) lifeCard.reload();
+            Toast.makeText(this, "已从支付返回，正在刷新余额", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         try {
@@ -895,7 +917,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         page.addView(washLive);
         page.addView(lifeTile("🎧", "四级倒计时", "2026 年 12 月 · 还剩 " + daysToCet() + " 天",
                 v -> Toast.makeText(this, "四级考试：2026-12-19", Toast.LENGTH_SHORT).show()));
-        page.addView(new LifeCampusCard(this, this::apiOnecard, this::apiOnecardQr));
+        lifeCard = new LifeCampusCard(this, this::apiOnecard, this::apiOnecardQr);
+        page.addView(lifeCard);
         page.addView(lifeTile("🧹", "宿舍卫生", dormSummary(savedDorm()), v -> {
             JSONArray cached = savedDorm();
             if (cached.length() > 0) showDormRecords(cached);
@@ -1358,6 +1381,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     // ---------- 洗衣（胖乖） ----------
 
     private WashLiveCard washLive;
+    private LifeCampusCard lifeCard;
     private int pgRequest;
     private boolean creatingWashOrder;
     private LinearLayout pgBox;

@@ -21,7 +21,10 @@ import android.widget.TextView;
  */
 public class PayWebActivity extends Activity {
 
+    /** 支付页被回跳（校方结果页 / shangmao2://）截获后置位，主界面 onResume 刷新余额 */
+    static volatile boolean returned = false;
     private WebView web;
+    private boolean loaded = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,13 +68,21 @@ public class PayWebActivity extends Activity {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri u = request.getUrl();
-                return u != null && openExternal(u);
+                if (u == null) return false;
+                if (isPayReturn(u)) return true;
+                return openExternal(u);
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String link) {
-                return link != null && openExternal(Uri.parse(link));
+                if (link == null) return false;
+                Uri u = Uri.parse(link);
+                if (isPayReturn(u)) return true;
+                return openExternal(u);
             }
+
+            @Override
+            public void onPageFinished(WebView view, String u) { loaded = true; }
 
             @Override
             public void onPageStarted(WebView view, String u, Bitmap f) { }
@@ -93,6 +104,20 @@ public class PayWebActivity extends Activity {
                 web.loadUrl(url);
             }
         }
+    }
+
+    /** 校方支付结果页 / App scheme 回跳：视为支付走完，直接回助手界面 */
+    private boolean isPayReturn(Uri u) {
+        String scheme = u.getScheme() == null ? "" : u.getScheme().toLowerCase();
+        boolean app = scheme.equals("shangmao2");
+        boolean result = loaded && "onecard.jsbc.edu.cn".equalsIgnoreCase(u.getHost())
+                && u.getPath() != null && u.getPath().contains("/payment");
+        if (app || result) {
+            returned = true;
+            finish();
+            return true;
+        }
+        return false;
     }
 
     private boolean openExternal(Uri u) {

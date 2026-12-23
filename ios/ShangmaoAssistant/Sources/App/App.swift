@@ -11,8 +11,18 @@ struct ShangmaoApp: App {
         WindowGroup { RootView().environmentObject(model).environmentObject(checkout)
             .onChange(of:phase) { state in
                 if state == .active { checkout.resume() }
+            }
+            .onOpenURL { url in
+                // 支付完成后微信/支付宝会跳到 shangmao2://pay/result?...（App 自定义 scheme）→ 回到助手界面
+                if url.scheme?.lowercased() == "shangmao2" {
+                    NotificationCenter.default.post(name: .tguPayReturn, object: url)
+                }
             } }
     }
+}
+
+extension Notification.Name {
+    static let tguPayReturn = Notification.Name("tgu.pay.return")
 }
 
 final class AppModel: ObservableObject {

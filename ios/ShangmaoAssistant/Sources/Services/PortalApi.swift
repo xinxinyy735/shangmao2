@@ -569,7 +569,7 @@ final class PortalApi {
             "paytype": paycode.isEmpty ? "CAMPUSCARD" : paycode,
             "paystep": "2",
             "orderid": orderid,
-            "redirect_url": "http://onecard.jsbc.edu.cn:28992/payment/?name=result",
+            "redirect_url": "shangmao2://pay/result",
             "userAgent": "h5",
             "synAccessSource": "h5"
         ], signed: true)
@@ -675,16 +675,64 @@ final class PortalApi {
                    "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}")
     }
 
+    /// 报修照片上传：学工 emap 组件的 cache-upload 链路（原来 POST modules/wybx/upload.do 会 403）
+    /// 1) POST /xsfw/sys/emapcomponent/file/uploadTempFile/{scope}/{token}.do（multipart，字段 files[]）
+    /// 2) POST /xsfw/sys/emapcomponent/file/saveAttachment/{scope}/{token}.do（attachmentParam JSON，orderMap 为文件顺序）
+    /// 返回的 token（scope + "1"）就是表单 GZTP 字段的值。
     func uploadRepair(_ images:[Data], reference:String) -> String? {
-        let boundary = "Repair-" + UUID().uuidString
-        guard let session = timetableSession, let url = URL(string:client + xgPath + "/xsfw/sys/ssbxapp/modules/wybx/upload.do?enlink-vpn") else { return nil }
-        let headers = ["Content-Type":"multipart/form-data; boundary=" + boundary,
+        guard let session = timetableSession, !images.isEmpty else { return nil }
+        let scope = UUID().uuidString.replacingOccurrences(of:"-",with:"").lowercased()
+            + String(Int.random(in: 0...99))
+        let token = scope + "1"
+        let base = client + xgPath + "/xsfw/sys/emapcomponent/file/"
+        let referer = client + xgPath + "/xsfw/sys/ssbxapp/*default/index.do"
+        func post(_ urlString:String,_ headers:[String:String],_ binary:Data, _ text:String?) -> [String:Any]? {
+            guard let url = URL(string:urlString) else { return nil }
+            let result = send(session,url,"POST",headers,text,binary: text == nil ? binary : nil)
+            guard (200..<300).contains(result.status),
+                  let json = try? JSONSerialization.jsonObject(with:Data(result.text.utf8)) as? [String:Any] else { return nil }
+            return json
+        }
+        var ids:[String] = []
+        for (index, bytes) in images.enumerated() {
+            let boundary = "----WebKitFormBoundary" + UUID().uuidString.replacingOccurrences(of:"-",with:"")
+            let fields = ["scope":scope,"fileToken":token,"size":"0","type":"jpg,jpeg,png",
+                          "storeId":"file","isSingle":"0","fileName":"repair\(index).jpg"]
+            let body = emapMultipart(fields:fields,fieldName:"files[]",filename:"repair\(index).jpg",
+                                     mime:"image/jpeg",data:bytes,boundary:boundary)
+            let headers = ["Content-Type":"multipart/form-data; boundary=" + boundary,
+                           "User-Agent":ua, "Origin":client, "X-Requested-With":"XMLHttpRequest",
+                           "Referer":referer]
+            guard let json = post(base + "uploadTempFile/\(scope)/\(token).do?enlink-vpn", headers, body, nil),
+                  json["success"] as? Bool == true, let id = json["id"] as? String, !id.isEmpty else { return nil }
+            ids.append(id)
+        }
+        var order:[String:Int] = [:]
+        for (i, id) in ids.enumerated() { order[id] = i + 1 }
+        let attachment:[String:Any] = ["storeId":"file","scope":scope,"fileToken":token,
+                                       "params":[String:Any](),"orderMap":order]
+        guard let data = try? JSONSerialization.data(withJSONObject:attachment),
+              let text = String(data:data, encoding:.utf8) else { return nil }
+        let form = "attachmentParam=" + TimetableParser.queryValue(text) + "&fileToken=" + token + "&scope=" + scope
+        let headers = ["Content-Type":"application/x-www-form-urlencoded; charset=UTF-8",
                        "User-Agent":ua, "Origin":client, "X-Requested-With":"XMLHttpRequest",
-                       "Referer":client + xgPath + "/xsfw/sys/ssbxapp/*default/index.do"]
-        let result = send(session,url,"POST",headers,nil,binary:RepairApplication.multipart(images,boundary:boundary,reference:reference))
-        guard (200..<300).contains(result.status),
-              let json = try? JSONSerialization.jsonObject(with:Data(result.text.utf8)) as? [String:Any] else { return nil }
-        return RepairApplication.attachment(json)
+                       "Referer":referer]
+        guard let saved = post(base + "saveAttachment/\(scope)/\(token).do?enlink-vpn", headers, Data(), form),
+              saved["success"] as? Bool == true else { return nil }
+        return token
+    }
+
+    private func emapMultipart(fields:[String:String], fieldName:String, filename:String,
+                               mime:String, data:Data, boundary:String) -> Data {
+        var body = Data()
+        func add(_ s:String) { body.append(Data(s.utf8)) }
+        for (k, v) in fields {
+            add("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(k)\"\r\n\r\n\(v)\r\n")
+        }
+        add("--\(boundary)\r\nContent-Disposition: form-data; name=\"\(fieldName)\"; filename=\"\(filename)\"\r\nContent-Type: \(mime)\r\n\r\n")
+        body.append(data)
+        add("\r\n--\(boundary)--\r\n")
+        return body
     }
 
     func repairList(userId: String) throws -> [RepairRecord] {

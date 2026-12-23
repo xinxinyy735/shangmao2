@@ -48,6 +48,17 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>cn.tgu.shangmao2</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>shangmao2</string>
+			</array>
+		</dict>
+	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
 		<string>cainiao</string>

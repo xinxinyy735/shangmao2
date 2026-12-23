@@ -572,7 +572,7 @@ final class PortalApi {
         p.put("paytype", paytype == null || paytype.isEmpty() ? "CAMPUSCARD" : paytype);
         p.put("paystep", "2");
         p.put("orderid", orderid);
-        p.put("redirect_url", "http://onecard.jsbc.edu.cn:28992/payment/?name=result");
+        p.put("redirect_url", "shangmao2://pay/result");
         p.put("userAgent", "h5");
         p.put("synAccessSource", "h5");
         Resp r = chargePost("/blade-pay/pay", true, p);
@@ -667,17 +667,79 @@ final class PortalApi {
                 "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}");
     }
 
+    /** 报修照片上传：学工 emap 组件 cache-upload 链路（原来的 modules/wybx/upload.do 会 403）。
+     *  1) POST /xsfw/sys/emapcomponent/file/uploadTempFile/{scope}/{token}.do（multipart，字段 files[]）
+     *  2) POST /xsfw/sys/emapcomponent/file/saveAttachment/{scope}/{token}.do（attachmentParam JSON，orderMap 为顺序）
+     *  返回 token（scope + "1"），就是表单 GZTP 字段的值。 */
     String uploadRepair(List<byte[]> pictures, String reference) throws Exception {
-        String boundary = "Repair-" + java.util.UUID.randomUUID();
-        Map<String,String> h = new LinkedHashMap<>();
-        h.put("Referer", CLIENT + XG + "/xsfw/sys/ssbxapp/*default/index.do");
-        h.put("Origin",CLIENT);
-        h.put("X-Requested-With","XMLHttpRequest");
-        h.put("Content-Type","multipart/form-data; boundary=" + boundary);
-        Resp r = requestBytes(CLIENT + XG + RepairApplication.BASE + "wybx/upload.do?enlink-vpn","POST",
-                h,RepairApplication.multipart(pictures,boundary,reference));
-        if (r.status < 200 || r.status >= 300) return "";
-        return RepairApplication.attachment(new JSONObject(r.text));
+        if (pictures == null || pictures.isEmpty()) return "";
+        String scope = java.util.UUID.randomUUID().toString().replace("-", "").toLowerCase(java.util.Locale.ROOT)
+                + new java.util.Random().nextInt(100);
+        String token = scope + "1";
+        String base = CLIENT + XG + "/xsfw/sys/emapcomponent/file/";
+        String referer = CLIENT + XG + "/xsfw/sys/ssbxapp/*default/index.do";
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; i < pictures.size(); i++) {
+            String boundary = "----WebKitFormBoundary" + java.util.UUID.randomUUID().toString().replace("-", "");
+            Map<String, String> fields = new LinkedHashMap<>();
+            fields.put("scope", scope);
+            fields.put("fileToken", token);
+            fields.put("size", "0");
+            fields.put("type", "jpg,jpeg,png");
+            fields.put("storeId", "file");
+            fields.put("isSingle", "0");
+            fields.put("fileName", "repair" + i + ".jpg");
+            byte[] body = emapMultipart(fields, "files[]", "repair" + i + ".jpg", "image/jpeg",
+                    pictures.get(i), boundary);
+            Map<String, String> h = new LinkedHashMap<>();
+            h.put("Referer", referer);
+            h.put("Origin", CLIENT);
+            h.put("X-Requested-With", "XMLHttpRequest");
+            h.put("Content-Type", "multipart/form-data; boundary=" + boundary);
+            Resp r = requestBytes(base + "uploadTempFile/" + scope + "/" + token + ".do?enlink-vpn", "POST", h, body);
+            if (r.status < 200 || r.status >= 300) return "";
+            JSONObject json = new JSONObject(r.text == null ? "{}" : r.text);
+            if (!json.optBoolean("success", false)) return "";
+            String id = json.optString("id", "");
+            if (id.isEmpty()) return "";
+            ids.add(id);
+        }
+        JSONObject orderMap = new JSONObject();
+        for (int i = 0; i < ids.size(); i++) orderMap.put(ids.get(i), i + 1);
+        JSONObject attachment = new JSONObject();
+        attachment.put("storeId", "file");
+        attachment.put("scope", scope);
+        attachment.put("fileToken", token);
+        attachment.put("params", new JSONObject());
+        attachment.put("orderMap", orderMap);
+        String form = "attachmentParam=" + URLEncoder.encode(attachment.toString(), "UTF-8")
+                + "&fileToken=" + URLEncoder.encode(token, "UTF-8")
+                + "&scope=" + URLEncoder.encode(scope, "UTF-8");
+        Map<String, String> h = new LinkedHashMap<>();
+        h.put("Content-Type", "application/x-www-form-urlencoded; charset=UTF-8");
+        h.put("X-Requested-With", "XMLHttpRequest");
+        h.put("Accept", "application/json, text/javascript, */*; q=0.01");
+        h.put("Origin", CLIENT);
+        h.put("Referer", referer);
+        Resp saved = raq(base + "saveAttachment/" + scope + "/" + token + ".do?enlink-vpn", "POST", h, form);
+        if (saved.status < 200 || saved.status >= 300) return "";
+        JSONObject s = new JSONObject(saved.text == null ? "{}" : saved.text);
+        if (!s.optBoolean("success", false)) return "";
+        return token;
+    }
+
+    private static byte[] emapMultipart(Map<String, String> fields, String fieldName, String filename,
+                                        String mime, byte[] data, String boundary) throws Exception {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (Map.Entry<String, String> e : fields.entrySet()) {
+            out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + e.getKey()
+                    + "\"\r\n\r\n" + e.getValue() + "\r\n").getBytes("UTF-8"));
+        }
+        out.write(("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + fieldName
+                + "\"; filename=\"" + filename + "\"\r\nContent-Type: " + mime + "\r\n\r\n").getBytes("UTF-8"));
+        out.write(data);
+        out.write(("\r\n--" + boundary + "--\r\n").getBytes("UTF-8"));
+        return out.toByteArray();
     }
 
     JSONArray repairList(String userId) throws Exception {

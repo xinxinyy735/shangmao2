@@ -168,6 +168,13 @@ private struct CardTopUpSheet: View {
         }.navigationViewStyle(.stack)
         .onAppear { loadFee() }
         .onDisappear { requestID = UUID(); busy = false }
+        .onReceive(NotificationCenter.default.publisher(for: .tguPayReturn)) { _ in
+            // 支付完成回到助手：关掉支付页/充值页，回到生活页并刷新余额
+            pay = nil
+            status = "支付已完成，正在刷新余额…"
+            onDone()
+            dismiss()
+        }
         .sheet(item:$pay, onDismiss: { onDone() }) { request in
             PaymentWebSheet(urlString: request.url, html: request.html, baseURLString: request.base)
         }

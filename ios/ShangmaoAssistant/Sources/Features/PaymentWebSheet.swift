@@ -71,22 +71,38 @@ struct PaymentWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate {
         private let parent: PaymentWebView
+        private var loaded = false
         init(_ parent: PaymentWebView) { self.parent = parent }
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased(),
-               !["http", "https", "about", "data", "blob"].contains(scheme) {
-                DispatchQueue.main.async {
-                    UIApplication.shared.open(url, options: [:], completionHandler: nil)
+            if let url = navigationAction.request.url, let scheme = url.scheme?.lowercased() {
+                // 回到助手自己的 scheme，或校方支付结果页（支付已走完）→ 直接回助手界面刷新余额，不打开网页/浏览器
+                let returned = scheme == "shangmao2"
+                    || (loaded && url.host?.lowercased() == "onecard.jsbc.edu.cn" && url.path.contains("/payment"))
+                if returned {
+                    loaded = false
+                    DispatchQueue.main.async {
+                        NotificationCenter.default.post(name: .tguPayReturn, object: url)
+                    }
+                    decisionHandler(.cancel)
+                    return
                 }
-                decisionHandler(.cancel)
-                return
+                if !["http", "https", "about", "data", "blob"].contains(scheme) {
+                    DispatchQueue.main.async {
+                        UIApplication.shared.open(url, options: [:], completionHandler: nil)
+                    }
+                    decisionHandler(.cancel)
+                    return
+                }
             }
             decisionHandler(.allow)
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) { parent.loading = false }
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            loaded = true
+            parent.loading = false
+        }
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { parent.loading = false }
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { parent.loading = false }
     }

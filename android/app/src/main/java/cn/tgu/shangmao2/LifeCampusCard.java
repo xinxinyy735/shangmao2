@@ -23,6 +23,16 @@ final class LifeCampusCard extends LinearLayout {
     private boolean busy;
     private final int soft, accent;
     private final int gap;
+    private AlertDialog sheet;
+
+    /** 支付返回后：关掉充值弹窗并刷新余额 */
+    void reload() {
+        if (sheet != null) {
+            try { sheet.dismiss(); } catch (Throwable ignored) { }
+            sheet = null;
+        }
+        refresh();
+    }
 
     LifeCampusCard(Activity screen, Runnable history, Runnable payment) {
         super(screen);
@@ -153,6 +163,7 @@ final class LifeCampusCard extends LinearLayout {
                 .setNegativeButton("关闭",null).setPositiveButton("确认充值",null).create();
         dialog.setOnShowListener(dd -> dialog.getButton(AlertDialog.BUTTON_POSITIVE)
                 .setOnClickListener(v -> startTopUp(choice[0], choice[1], summary)));
+        sheet = dialog;
         dialog.show();
     }
 
