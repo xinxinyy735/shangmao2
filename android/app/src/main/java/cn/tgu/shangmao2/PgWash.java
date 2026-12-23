@@ -10,8 +10,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.security.MessageDigest;
+import java.text.SimpleDateFormat;
+import java.util.Date;
 import java.util.LinkedHashMap;
+import java.util.Locale;
 import java.util.Map;
+import java.util.TimeZone;
 
 /**
  * 胖乖生活（qiekj）洗衣机状态查询，纯接口。
@@ -191,6 +195,50 @@ final class PgWash {
         return out;
     }
 
+    /** 正在进行的已支付订单（/order/list）：倒计时 = createTime + markMinutes */
+    static JSONObject runningOrder() {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String, String> f = new LinkedHashMap<>();
+            f.put("page", "1");
+            f.put("pageSize", "10");
+            f.put("orderStatus", "");
+            JSONObject r = call("/order/list", f);
+            if (r == null || r.optInt("code", -1) != 0) return out;
+            JSONArray rows = null;
+            JSONObject d = r.optJSONObject("data");
+            if (d != null) rows = d.optJSONArray("items");
+            if (rows == null) rows = r.optJSONArray("data");
+            if (rows == null) return out;
+            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
+            fmt.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
+            long now = System.currentTimeMillis();
+            long bestEnd = 0;
+            JSONObject best = null;
+            int bestMinutes = 0;
+            for (int i = 0; i < rows.length(); i++) {
+                JSONObject row = rows.optJSONObject(i);
+                if (row == null) continue;
+                if (!"2".equals(row.optString("orderStatus", ""))) continue;
+                int minutes = row.optInt("markMinutes", 0);
+                if (minutes <= 0) continue;
+                Date start = null;
+                try { start = fmt.parse(row.optString("createTime", "")); } catch (Throwable ignored) { }
+                if (start == null) continue;
+                long end = start.getTime() + minutes * 60000L;
+                if (end > now && end > bestEnd) { bestEnd = end; best = row; bestMinutes = minutes; }
+            }
+            if (best != null) {
+                out.put("ok", true);
+                out.put("end", bestEnd);
+                out.put("orderNo", best.optString("orderNo", ""));
+                out.put("machineName", best.optString("machineName", ""));
+                out.put("minutes", bestMinutes);
+            }
+        } catch (Throwable ignored) { }
+        return out;
+    }
+
     static JSONObject details(String goodsId, JSONObject sd) {
         JSONObject out = new JSONObject();
         try {
@@ -223,6 +271,14 @@ final class PgWash {
             out.put("remain", remain);
             out.put("tel", dd.optString("tel", ""));
             out.put("errMsg", dd.optString("deviceErrorMsg", ""));
+            // 官方没有「剩余时间」接口：已支付且未到期的订单按 createTime + markMinutes 倒计时
+            JSONObject order = runningOrder();
+            if (order.optBoolean("ok", false)) {
+                out.put("end", order.optLong("end", 0));
+                out.put("orderNo", order.optString("orderNo", ""));
+                out.put("orderMinutes", order.optInt("minutes", 0));
+                out.put("status", "running");
+            }
         } catch (Exception e) {
             try { out.put("ok", false).put("msg", "暂时无法获取设备状态，请刷新重试"); }
             catch (Exception ignored) {}

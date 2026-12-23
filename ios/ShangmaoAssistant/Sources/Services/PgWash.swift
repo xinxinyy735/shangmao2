@@ -99,6 +99,37 @@ enum PgWash {
         return ["ok": false, "msg": (r?["msg"] as? String) ?? "登录失败"]
     }
 
+    /// 正在进行的已支付订单（官方没有「剩余时间」接口：倒计时 = 订单 createTime + markMinutes，
+    /// 与 pangguai-ios 参考实现一致；details 的 remainTime 常常是 0/缺失，不能作为唯一来源）
+    static func runningOrder() -> [String: Any]? {
+        guard let r = call("/order/list", ["page": "1", "pageSize": "10", "orderStatus": ""]),
+              CampusValue.success(r["code"]) else { return nil }
+        var rows: [[String: Any]] = []
+        if let d = r["data"] as? [String: Any], let items = d["items"] as? [[String: Any]] { rows = items }
+        else if let arr = r["data"] as? [[String: Any]] { rows = arr }
+        guard !rows.isEmpty else { return nil }
+        let fmt = DateFormatter()
+        fmt.locale = Locale(identifier: "en_US_POSIX")
+        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
+        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
+        let now = Date()
+        var best: [String: Any]?
+        var bestEnd = Date.distantPast
+        for row in rows {
+            guard CampusValue.text(row["orderStatus"]) == "2" else { continue }
+            let minutes = Int(CampusValue.amount(row["markMinutes"]) ?? 0)
+            guard minutes > 0 else { continue }
+            guard let start = fmt.date(from: CampusValue.text(row["createTime"])) else { continue }
+            let end = start.addingTimeInterval(Double(minutes * 60))
+            if end > now && end > bestEnd {
+                bestEnd = end
+                best = ["end": end, "orderNo": CampusValue.text(row["orderNo"]),
+                        "machineName": CampusValue.text(row["machineName"]), "minutes": minutes]
+            }
+        }
+        return best
+    }
+
     static func query(_ raw: String, trackingID: String? = nil) -> [String: Any] {
         let code = normalizeCode(raw)
         if code.isEmpty { return ["ok": false, "msg": "先扫码或粘贴机器码"] }
@@ -123,7 +154,7 @@ enum PgWash {
         let errCode = CampusValue.text(det["deviceErrorCode"])
         let value = CampusValue.amount(det["remainTime"]) ?? CampusValue.amount(sd?["remainTime"]) ?? 0
         let remain = value > 0 && value <= 1440 ? Int(ceil(value)) : 0
-        let kind: String
+        var kind: String
         if (errCode.isEmpty || errCode == "0") && remain == 0 { kind = "idle" }
         else if errCode == "2" || remain > 0 { kind = "running" }
         else if errCode == "7" { kind = "reserved" }
@@ -131,11 +162,14 @@ enum PgWash {
         else if errCode == "4204" || errCode == "99" { kind = "offline" }
         else if errCode == "-100" || errCode == "4000" || errCode == "4107" || errCode == "5023" { kind = "fault" }
         else { kind = "unknown" }
+        // 订单推算的结束时间：有已支付且未到期的订单，就按订单倒计时（设备刚启动时 details 可能还是空闲）
+        let order = runningOrder()
+        if order != nil { kind = "running" }
         let reply = trackingID == nil && kind == "idle" ? call("/goods/normal/skus", ["goodsId": goodsId]) : nil
         let sku = reply?["data"] as? [[String: Any]] ?? []
         let reason = CampusValue.success(reply?["code"]) ? "" : (reply?["msg"] as? String ?? "套餐查询失败")
         let orgId = CampusValue.text(det["orgId"] ?? sd?["orgId"])
-        return [
+        var out: [String: Any] = [
             "ok": true,
             "goodsId": goodsId,
             "name": det["name"] as? String ?? "",
@@ -145,6 +179,13 @@ enum PgWash {
             "remain": remain,
             "skus": sku, "skuError":reason, "errMsg":CampusValue.text(det["deviceErrorMsg"])
         ]
+        if let order = order {
+            out["endAt"] = order["end"]
+            out["orderNo"] = order["orderNo"]
+            out["orderMinutes"] = order["minutes"]
+            out["machineName"] = order["machineName"]
+        }
+        return out
     }
 
     static func statusText(_ k: String) -> String {

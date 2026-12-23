@@ -30,6 +30,13 @@ struct WashSession: Codable, Identifiable {
     mutating func apply(_ result: [String:Any], at now: Date) {
         goods = CampusValue.text(result["goodsId"])
         let next = CampusValue.text(result["status"])
+        if let end = result["endAt"] as? Date, end > now {
+            // 已支付且未到结束时间的订单：官方倒计时 = 订单 createTime + markMinutes
+            state = "running"
+            timing.setEnd(end, now: now)
+            synced = now
+            return
+        }
         if next == "idle" && state == "waiting" && now.timeIntervalSince(started) < 180 {
             synced = now
             return

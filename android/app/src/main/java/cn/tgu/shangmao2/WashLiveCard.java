@@ -139,6 +139,14 @@ final class WashLiveCard extends LinearLayout {
 
     private void apply(JSONObject r) {
         updated = System.currentTimeMillis();
+        long orderEnd = r.optLong("end", 0);
+        if (orderEnd > updated) {
+            // 已支付且未到结束时间的订单：倒计时 = 订单 createTime + markMinutes
+            state = "running";
+            clock.setEnd(orderEnd, updated);
+            nextCheck = updated + 45000;
+            return;
+        }
         String next = r.optString("status","unknown");
         if (!("waiting".equals(state) && "idle".equals(next) && updated-started < 180000)) state = next;
         clock.update("running".equals(state) ? r.optInt("remain",0) : 0,updated);
