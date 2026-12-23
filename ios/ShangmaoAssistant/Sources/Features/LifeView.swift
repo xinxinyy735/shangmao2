@@ -355,7 +355,13 @@ struct LifeView: View {
     private enum Pickup {
         case taobao, pinduoduo
 
+        /// 淘宝「身份码」实际页面：菜鸟 xn-h5 的 combined-pickup-code-relink
+        /// （淘宝里 我的快递 → 身份码 的地址，含驿站 stationCode）
         static let taobaoIdentity =
+            "https://page.cainiao.com/xiniao-web/xn-h5-earningsTab/#/combined-pickup-code-relink?_ariver_appid=3000000091151181&from=XY&stationCode=531263"
+
+        /// 旧版淘宝身份码入口（备用）
+        static let taobaoIdentityLegacy =
             "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code"
 
         var web: String {
@@ -371,10 +377,13 @@ struct LifeView: View {
             case .taobao:
                 var allowed = CharacterSet.alphanumerics
                 allowed.insert(charactersIn: "-._~")
-                let enc = Pickup.taobaoIdentity.addingPercentEncoding(withAllowedCharacters: allowed)
-                    ?? Pickup.taobaoIdentity
-                return ["taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc,
-                        "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc]
+                func enc(_ s: String) -> String {
+                    s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+                }
+                return ["taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(Pickup.taobaoIdentity),
+                        "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(Pickup.taobaoIdentity),
+                        "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(Pickup.taobaoIdentityLegacy),
+                        "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(Pickup.taobaoIdentityLegacy)]
             case .pinduoduo:
                 return ["pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
                         "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"]

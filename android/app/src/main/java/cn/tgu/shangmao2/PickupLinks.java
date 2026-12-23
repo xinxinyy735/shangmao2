@@ -41,17 +41,22 @@ final class PickupLinks {
         }
     }
 
-    /** 淘宝官方身份码页面（handycode 2026-12 使用的入口，不带 x-ssr 参数） */
+    /** 淘宝「身份码」实际页面：菜鸟 xn-h5 的 combined-pickup-code-relink（淘宝里 我的快递 → 身份码 的地址，含驿站 stationCode） */
     static final String TAOBAO_IDENTITY =
+            "https://page.cainiao.com/xiniao-web/xn-h5-earningsTab/#/combined-pickup-code-relink?_ariver_appid=3000000091151181&from=XY&stationCode=531263";
+
+    /** 旧版淘宝身份码入口（备用候选） */
+    static final String TAOBAO_IDENTITY_LEGACY =
             "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code";
 
     private static final Target[] ALL = new Target[] {
             new Target("taobao", "淘宝身份码", "com.taobao.taobao",
-                    new String[] { TAOBAO_IDENTITY },
+                    new String[] { TAOBAO_IDENTITY, TAOBAO_IDENTITY_LEGACY },
                     new String[] {
                             "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY),
                             "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY),
-                            "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY + "?x-ssr=true")
+                            "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY_LEGACY),
+                            "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY_LEGACY)
                     },
                     TAOBAO_IDENTITY),
 
