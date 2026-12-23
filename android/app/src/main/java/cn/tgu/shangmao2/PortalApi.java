@@ -499,6 +499,37 @@ final class PortalApi {
         return oneGet("/charge/pay/getpayinfo?orderid=" + orderid + "&userAgent=h5&synAccessSource=h5&enlink-vpn");
     }
 
+    /** 从微信 paysubmit 表单的 action 取 prepay_id / package / ct / sign，拼 weixin://wap/pay 深链 */
+    static String weixinPayLink(String paysubmit) {
+        if (paysubmit == null) return "";
+        try {
+            int a = paysubmit.indexOf("action=\"");
+            if (a < 0) return "";
+            int s = a + 8;
+            int e = paysubmit.indexOf('"', s);
+            if (e < 0) return "";
+            String action = paysubmit.substring(s, e).replace("&amp;", "&");
+            int qi = action.indexOf('?');
+            if (qi < 0) return "";
+            Map<String, String> q = new LinkedHashMap<>();
+            for (String kv : action.substring(qi + 1).split("&")) {
+                int eq = kv.indexOf('=');
+                if (eq <= 0) continue;
+                String k = java.net.URLDecoder.decode(kv.substring(0, eq), "UTF-8");
+                if (!q.containsKey(k)) q.put(k, java.net.URLDecoder.decode(kv.substring(eq + 1), "UTF-8"));
+            }
+            String prepay = q.containsKey("prepay_id") ? q.get("prepay_id") : "";
+            String pkg = q.containsKey("package") ? q.get("package") : "";
+            String ct = q.containsKey("ct") ? q.get("ct") : "";
+            String sign = q.containsKey("sign") ? q.get("sign") : "";
+            if (prepay.isEmpty() || pkg.isEmpty() || ct.isEmpty() || sign.isEmpty()) return "";
+            return "weixin://wap/pay?prepayid%3D" + URLEncoder.encode(prepay, "UTF-8")
+                    + "&package=" + URLEncoder.encode(pkg, "UTF-8")
+                    + "&noncestr=" + URLEncoder.encode(ct, "UTF-8")
+                    + "&sign=" + URLEncoder.encode(sign, "UTF-8");
+        } catch (Throwable t) { return ""; }
+    }
+
     JSONObject oneBladePay(String orderid, String payid, String paytype) throws Exception {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("opAppId", "");

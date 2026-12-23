@@ -3,6 +3,7 @@ package cn.tgu.shangmao2;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
+import android.net.Uri;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -167,7 +168,7 @@ final class LifeCampusCard extends LinearLayout {
         final int chargeAmount = amount;
         summary.setText("正在创建充值订单…");
         new Thread(() -> {
-            String url = "", html = "", base = "", error = "";
+            String url = "", html = "", base = "", weixin = "", error = "";
             try {
                 PortalApi api = new PortalApi();
                 JSONObject identity = api.login(user, password).optJSONObject("data");
@@ -203,6 +204,7 @@ final class LifeCampusCard extends LinearLayout {
                 if (data != null) {
                     url = data.optString("webUrl", "");
                     html = data.optString("paysubmit", "");
+                    weixin = PortalApi.weixinPayLink(html);
                 }
                 if (url.isEmpty() && html.isEmpty()) {
                     String msg = pay.optString("msg", "");
@@ -211,12 +213,22 @@ final class LifeCampusCard extends LinearLayout {
             } catch (Throwable t) {
                 error = t.getMessage() == null ? "充值失败，请稍后重试。" : t.getMessage();
             }
-            final String fUrl = url, fHtml = html, fBase = base, fErr = error;
+            final String fUrl = url, fHtml = html, fBase = base, fWeixin = weixin, fErr = error;
             screen.runOnUiThread(() -> {
                 if (screen.isFinishing() || screen.isDestroyed()) return;
                 if (!fErr.isEmpty()) {
                     summary.setText(fErr);
                     return;
+                }
+                if (!fWeixin.isEmpty()) {
+                    // 微信 H5 支付：直接拉起 weixin://wap/pay 深链（与 checkmweb 页面 onload 的跳转一致）
+                    try {
+                        screen.startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(fWeixin)));
+                        summary.setText("已跳转到微信支付，付款完成后返回点「刷新」");
+                        return;
+                    } catch (Throwable ignored) {
+                        // 未安装微信：回退到内置支付页
+                    }
                 }
                 Intent i = new Intent(screen, PayWebActivity.class);
                 if (!fUrl.isEmpty()) i.putExtra("url", fUrl);

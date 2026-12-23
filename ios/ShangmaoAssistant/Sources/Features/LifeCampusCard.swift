@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import ShangmaoCore
 
 struct LifeCampusCard: View {
@@ -206,6 +207,22 @@ private struct CardTopUpSheet: View {
                     guard id == requestID else { return }
                     busy = false
                     status = ""
+                    if let link = result.weixinUrl, let u = URL(string: link) {
+                        // 微信 H5 支付：直接打开 weixin://wap/pay 深链（与 checkmweb 页面 onload 的跳转一致），
+                        // 不再依赖网页 JS 跳转（WKWebView 里常停在空白页）
+                        UIApplication.shared.open(u, options: [:]) { ok in
+                            DispatchQueue.main.async {
+                                if ok {
+                                    status = "已跳转到微信支付，付款完成后返回点「刷新」"
+                                    onDone()
+                                } else {
+                                    pay = PayRequest(url: result.webUrl, html: result.paysubmit,
+                                                     base: "http://onecard.jsbc.edu.cn:28992/payment/?name=result&orderid=\(result.orderid)&payid=\(result.payid)")
+                                }
+                            }
+                        }
+                        return
+                    }
                     pay = PayRequest(url: result.webUrl, html: result.paysubmit,
                                      base: "http://onecard.jsbc.edu.cn:28992/payment/?name=result&orderid=\(result.orderid)&payid=\(result.payid)")
                 }

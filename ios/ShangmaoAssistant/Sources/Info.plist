@@ -53,6 +53,11 @@
 		<string>cainiao</string>
 		<string>taobao</string>
 		<string>pinduoduo</string>
+		<string>weixin</string>
+		<string>weixinULAPI</string>
+		<string>weixinURLParamsAPI</string>
+		<string>alipays</string>
+		<string>alipay</string>
 	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>

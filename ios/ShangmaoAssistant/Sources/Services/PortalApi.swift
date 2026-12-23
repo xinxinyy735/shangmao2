@@ -398,6 +398,27 @@ final class PortalApi {
         let payid: String
         let webUrl: String?
         let paysubmit: String?
+        let weixinUrl: String?
+    }
+
+    /// 从微信 paysubmit 表单的 action 取 prepay_id / package / ct / sign，拼出 weixin://wap/pay 深链
+    /// （与 checkmweb 页面 window.onload 里 top.location.href 的地址一致），直接交给微信 App 打开收银台。
+    static func weixinPayLink(from paysubmit: String) -> String? {
+        guard let r = paysubmit.range(of: "action=\""),
+              let end = paysubmit[r.upperBound...].firstIndex(of: "\"") else { return nil }
+        let action = String(paysubmit[r.upperBound..<end]).replacingOccurrences(of: "&amp;", with: "&")
+        guard let comps = URLComponents(string: action) else { return nil }
+        var q: [String: String] = [:]
+        for it in comps.queryItems ?? [] where q[it.name] == nil { q[it.name] = it.value ?? "" }
+        guard let prepay = q["prepay_id"], !prepay.isEmpty,
+              let pkg = q["package"], !pkg.isEmpty,
+              let ct = q["ct"], !ct.isEmpty,
+              let sign = q["sign"], !sign.isEmpty else { return nil }
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        func enc(_ s: String) -> String { s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s }
+        return "weixin://wap/pay?prepayid%3D" + enc(prepay)
+            + "&package=" + enc(pkg) + "&noncestr=" + enc(ct) + "&sign=" + enc(sign)
     }
 
     private static let formCharset: CharacterSet = {
@@ -548,7 +569,9 @@ final class PortalApi {
         let webUrl = CampusValue.text(data["webUrl"])
         let paysubmit = CampusValue.text(data["paysubmit"])
         if !webUrl.isEmpty || !paysubmit.isEmpty {
-            return RechargePayment(orderid: orderid, payid: payid, webUrl: webUrl.isEmpty ? nil : webUrl, paysubmit: paysubmit.isEmpty ? nil : paysubmit)
+            let wxLink = paysubmit.isEmpty ? nil : PortalApi.weixinPayLink(from: paysubmit)
+            return RechargePayment(orderid: orderid, payid: payid, webUrl: webUrl.isEmpty ? nil : webUrl,
+                                   paysubmit: paysubmit.isEmpty ? nil : paysubmit, weixinUrl: wxLink)
         }
         let msg = CampusValue.text(pay.json["msg"])
         throw PortalError.message(msg.isEmpty ? "发起支付失败，请稍后重试。" : msg)
