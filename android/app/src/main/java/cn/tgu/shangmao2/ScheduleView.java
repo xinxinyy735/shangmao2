@@ -46,6 +46,9 @@ final class ScheduleView extends View {
     private float downX, downY;
     private boolean draggingWeek, draggingDraft;
     private int draftStartPeriod;
+    private float slide;
+    private android.animation.ValueAnimator animator;
+    private List<Data.Course> previous, following;
 
     ScheduleView(Context c, Data data) {
         super(c);
@@ -61,6 +64,8 @@ final class ScheduleView extends View {
     void setListener(Listener l) { listener = l; }
 
     void setWeek(int w) {
+        cancelSlide();
+        previous = following = null;
         week = w;
         courses.clear();
         courses.addAll(data.coursesOfWeek(week));
@@ -71,6 +76,7 @@ final class ScheduleView extends View {
     void setRows(int r) { rows = Math.max(8, r); requestLayout(); invalidate(); }
 
     void setArrangeMode(boolean on) {
+        cancelSlide();
         arrangeMode = on;
         draftStart = 0;
         draftEnd = 0;
@@ -101,12 +107,26 @@ final class ScheduleView extends View {
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
+        drawPage(canvas,slide,week,courses);
+        if (slide < 0 && week < data.totalWeeks()) {
+            if (following == null) following = data.coursesOfWeek(week+1);
+            drawPage(canvas,slide+getWidth(),week+1,following);
+        } else if (slide > 0 && week > 1) {
+            if (previous == null) previous = data.coursesOfWeek(week-1);
+            drawPage(canvas,slide-getWidth(),week-1,previous);
+        }
+    }
+
+    private void drawPage(Canvas canvas,float translation,int week,List<Data.Course> courses) {
+        int save = canvas.save();
+        canvas.translate(translation,0);
+        canvas.clipRect(0,0,getWidth(),getHeight());
         boolean dark = Ui.dark(getContext());
         int sub = Ui.sub(getContext());
         int line = Ui.line(getContext());
         int text = Ui.text(getContext());
 
-        drawHeader(canvas, dark, sub, text);
+        drawHeader(canvas, dark, sub, text, week);
 
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(1, Ui.dp(getContext(), 0.7f)));
@@ -125,7 +145,7 @@ final class ScheduleView extends View {
 
         // 今天的列底纹
         int today = Data.todayIndex();
-        if (week == data.currentWeek()) {
+        if (week == data.teachingWeek()) {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(dark ? 0x14FFFFFF : 0x0A2F6BDD);
             canvas.drawRect(timeCol + (today - 1) * colW(), headerH,
@@ -174,9 +194,10 @@ final class ScheduleView extends View {
             canvas.drawText("第 " + s + (e > s ? "-" + e : "") + " 节",
                     r.centerX(), r.top + Ui.dpf(getContext(), 16), textPaint);
         }
+        canvas.restoreToCount(save);
     }
 
-    private void drawHeader(Canvas canvas, boolean dark, int sub, int text) {
+    private void drawHeader(Canvas canvas, boolean dark, int sub, int text,int week) {
         Calendar monday = data.dateOf(week, 1);
 
         // 左侧月份
@@ -194,7 +215,7 @@ final class ScheduleView extends View {
 
         String[] cn = {"一", "二", "三", "四", "五", "六", "日"};
         int today = Data.todayIndex();
-        boolean sameWeek = week == data.currentWeek();
+        boolean sameWeek = week == data.teachingWeek();
 
         for (int d = 1; d <= 7; d++) {
             float cx = timeCol + (d - 0.5f) * colW();
@@ -345,10 +366,45 @@ final class ScheduleView extends View {
         };
     }
 
+    private void cancelSlide() {
+        if (animator != null) {
+            animator.removeAllListeners();
+            animator.cancel();
+            animator = null;
+        }
+        draggingWeek = false;
+        slide = 0;
+        invalidate();
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        cancelSlide();
+        super.onDetachedFromWindow();
+    }
+
+    void turn(int delta) {
+        if (animator != null || week+delta < 1 || week+delta > data.totalWeeks()) return;
+        draggingWeek = false;
+        animator = android.animation.ValueAnimator.ofFloat(slide,-delta * getWidth());
+        animator.setDuration(230);
+        animator.setInterpolator(new android.view.animation.DecelerateInterpolator());
+        animator.addUpdateListener(frame -> { slide = (float)frame.getAnimatedValue(); invalidate(); });
+        animator.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator animation) {
+                animator = null;
+                slide = 0;
+                if (delta != 0 && listener != null) listener.onWeekSwipe(delta);
+                invalidate();
+            }
+        });
+        animator.start();
+    }
+
     // ---------- 触摸 ----------
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        if (animator != null) return true;
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downX = e.getX();
@@ -356,6 +412,7 @@ final class ScheduleView extends View {
                 draggingWeek = false;
                 draggingDraft = false;
                 if (arrangeMode && downY > headerH) {
+                    getParent().requestDisallowInterceptTouchEvent(true);
                     draftDay = dayAt(downX);
                     draftStartPeriod = periodAt(downY);
                     draftStart = draftStartPeriod;
@@ -372,7 +429,15 @@ final class ScheduleView extends View {
                     invalidate();
                     return true;
                 }
-                if (Math.abs(e.getX() - downX) > Ui.dp(getContext(), 24)) draggingWeek = true;
+                float offset = e.getX()-downX;
+                if (!arrangeMode && (draggingWeek || (Math.abs(offset)>Ui.dp(getContext(),8)
+                        && Math.abs(offset)>Math.abs(e.getY()-downY)*1.25f))) {
+                    draggingWeek = true;
+                    getParent().requestDisallowInterceptTouchEvent(true);
+                    slide = Math.max(-getWidth(),Math.min(getWidth(),offset));
+                    if ((week==1 && slide>0) || (week==data.totalWeeks() && slide<0)) slide *= 0.16f;
+                    invalidate();
+                }
                 return true;
 
             case MotionEvent.ACTION_UP:
@@ -383,10 +448,9 @@ final class ScheduleView extends View {
                     invalidate();
                     return true;
                 }
-                float dx = e.getX() - downX;
-                if (draggingWeek && Math.abs(dx) > Ui.dp(getContext(), 48)) {
-                    if (listener != null) listener.onWeekSwipe(dx < 0 ? 1 : -1);
-                    draggingWeek = false;
+                if (draggingWeek) {
+                    int target = TeachingClock.swipe(week,data.totalWeeks(),slide,getWidth(),getResources().getDisplayMetrics().density);
+                    turn(target-week);
                     return true;
                 }
                 // 点按：看落点是不是课程块
@@ -402,7 +466,7 @@ final class ScheduleView extends View {
                 return true;
 
             case MotionEvent.ACTION_CANCEL:
-                draggingWeek = false;
+                if (draggingWeek) turn(0);
                 draggingDraft = false;
                 invalidate();
                 return true;

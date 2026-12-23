@@ -218,11 +218,16 @@ final class Data {
     // ---------- 时间 ----------
 
     /** 学期起始日（周一） */
+    static Calendar schoolNow() {
+        return Calendar.getInstance(java.util.TimeZone.getTimeZone("Asia/Shanghai"));
+    }
+
     Calendar semesterStart() {
-        Calendar c = Calendar.getInstance();
+        Calendar c = schoolNow();
         String s = semester().optString("start", "");
         try {
             SimpleDateFormat f = new SimpleDateFormat("yyyy-MM-dd", Locale.CHINA);
+            f.setTimeZone(c.getTimeZone());
             java.util.Date d = f.parse(s);
             if (d != null) { c.setTime(d); }
         } catch (Throwable ignored) { }
@@ -237,16 +242,26 @@ final class Data {
 
     /** 现在是第几周（1..totalWeeks） */
     int currentWeek() {
-        Calendar start = semesterStart();
-        Calendar now = Calendar.getInstance();
-        long ms = now.getTimeInMillis() - start.getTimeInMillis();
-        int week = (int) Math.floor(ms / (7L * 24 * 3600 * 1000)) + 1;
-        return Math.max(1, Math.min(totalWeeks(), week));
+        return Math.max(1, Math.min(totalWeeks(), weekAt(System.currentTimeMillis())));
+    }
+
+    int weekAt(long time) {
+        return TeachingClock.week(time,semesterStart().getTimeInMillis());
+    }
+
+    int teachingWeek() {
+        int current = weekAt(System.currentTimeMillis());
+        return current >= 1 && current <= totalWeeks() ? current : 0;
+    }
+
+    List<Course> todayCourses() {
+        int actual = teachingWeek();
+        return actual == 0 ? new ArrayList<>() : coursesOfDay(actual,todayIndex());
     }
 
     /** 今天周几（1=周一 … 7=周日） */
     static int todayIndex() {
-        int d = Calendar.getInstance().get(Calendar.DAY_OF_WEEK);
+        int d = schoolNow().get(Calendar.DAY_OF_WEEK);
         return d == Calendar.SUNDAY ? 7 : d - 1;
     }
 

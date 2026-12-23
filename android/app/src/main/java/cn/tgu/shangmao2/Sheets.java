@@ -443,7 +443,7 @@ final class Sheets {
 
     // ---------- 手动排课 ----------
 
-    static void arrange(final Activity a, final Data data, final int day, final int start, final int end,
+    static void arrange(final Activity a, final Data data, final int pageWeek, final int day, final int start, final int end,
                         final Runnable after) {
         Context ctx = a;
         LinearLayout body = Ui.col(ctx);
@@ -455,7 +455,7 @@ final class Sheets {
         final EditText name = input(ctx, "如：高等数学", "");
         final EditText room = input(ctx, "如：崇德楼305", "");
         final EditText teacher = input(ctx, "如：张老师", "");
-        final EditText weeks = input(ctx, "1-16", "1-" + data.totalWeeks());
+        final EditText weeks = input(ctx, "例如 3 或 3-8", String.valueOf(pageWeek));
 
         body.addView(label(ctx, "课程名"));
         body.addView(name);
@@ -468,15 +468,26 @@ final class Sheets {
         body.addView(weeks);
 
         final Dialog[] holder = new Dialog[1];
-        final boolean[] conflict = {false};
-        for (Data.Course c : data.coursesOfWeek(data.currentWeek())) {
-            if (c.day == day && !(end < c.start || start > c.end)) conflict[0] = true;
-        }
-        if (conflict[0]) {
-            TextView warn = Ui.text(ctx, 11.5f, Ui.RED, true);
-            warn.setText("和已有课程冲突");
-            body.addView(warn, Ui.margin(Ui.lp(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(ctx, 8), 0, 0));
-        }
+        TextView warning = Ui.text(ctx,12,Ui.RED,true);
+        body.addView(warning);
+        java.util.List<Data.Course> existing = data.allCourses();
+        Runnable checkRange = () -> {
+            int[] range = TeachingClock.range(weeks.getText().toString(),data.totalWeeks());
+            if (range==null) { warning.setText("请输入有效周次，例如 3 或 3-8"); return; }
+            for (Data.Course course:existing) {
+                if (course.day!=day || end<course.start || start>course.end) continue;
+                for (int w=range[0];w<=range[1];w++) {
+                    if (course.inWeek(w)) { warning.setText("第 "+w+" 周和已有课程冲突"); return; }
+                }
+            }
+            warning.setText("");
+        };
+        weeks.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {}
+            public void afterTextChanged(android.text.Editable s) { checkRange.run(); }
+        });
+        checkRange.run();
 
         LinearLayout bar = Ui.row(ctx);
         Button cancel = primary(ctx, "取消", Ui.text(ctx), v -> { if (holder[0] != null) holder[0].dismiss(); });
@@ -490,11 +501,10 @@ final class Sheets {
             c.room = room.getText().toString().trim();
             c.teacher = teacher.getText().toString().trim();
             c.day = day; c.start = start; c.end = end;
-            String[] wh = weeks.getText().toString().trim().split("-");
-            try {
-                c.w0 = wh.length > 0 ? Integer.parseInt(wh[0].trim()) : 1;
-                c.w1 = wh.length > 1 ? Integer.parseInt(wh[1].trim()) : data.totalWeeks();
-            } catch (Throwable t) { c.w0 = 1; c.w1 = data.totalWeeks(); }
+            int[] range = TeachingClock.range(weeks.getText().toString(),data.totalWeeks());
+            if (range == null) { weeks.setError("周次无效"); return; }
+            c.w0 = range[0];
+            c.w1 = range[1];
             String[] palette = {"sky", "mint", "sand", "rose", "violet", "green"};
             c.color = palette[data.coursesJson().length() % palette.length];
             data.addCourse(c);

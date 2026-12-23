@@ -41,7 +41,50 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private TextView dormSubtitle;
     private boolean dormBusy;
     private Data data;
-    private int week;
+    private int week; // Only the timetable pager can change this value.
+    private TextView weekLabel, emptyWeek, courseDate, agendaDate;
+    private LinearLayout todayBox, agendaBox;
+    private long lastMinute = -1;
+    private int lastDay = -1;
+    private final Runnable minuteTick = this::updateClock;
+
+    private String teachingLabel() {
+        int current = data.teachingWeek();
+        return current == 0 ? "学期外" : "第 " + current + " 周";
+    }
+
+    private void updateClock() {
+        if (contentHost == null || data == null) return;
+        long now = System.currentTimeMillis();
+        Calendar date = Data.schoolNow();
+        int day = date.get(Calendar.YEAR)*1000 + date.get(Calendar.DAY_OF_YEAR);
+        if (lastDay != -1 && lastDay != day) {
+            week = data.currentWeek();
+            if (schedule != null && schedule.isAttachedToWindow()) {
+                showWeek(week);
+                courseDate.setText(dayLabel()+" · "+data.city());
+            }
+        }
+        if (lastMinute != now/60000) {
+            if (todayBox != null && todayBox.isAttachedToWindow()) {
+                todayBox.removeAllViews();
+                todayBox.addView(statusCard());
+            }
+            if (agendaBox != null && agendaBox.isAttachedToWindow()) {
+                agendaDate.setText(dayLabel()+" · "+teachingLabel());
+                renderAgenda(agendaBox);
+            }
+        }
+        lastMinute = now/60000;
+        lastDay = day;
+        contentHost.removeCallbacks(minuteTick);
+        contentHost.postDelayed(minuteTick,60010-now%60000);
+    }
+
+    @Override protected void onPause() {
+        if (contentHost != null) contentHost.removeCallbacks(minuteTick);
+        super.onPause();
+    }
     private GlassNav nav;
     private FrameLayout contentHost;
     private ScheduleView schedule;
@@ -64,6 +107,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     @Override
     protected void onResume() {
         super.onResume();
+        updateClock();
         if (PayWebActivity.returned) {
             PayWebActivity.returned = false;
             if (lifeCard != null) lifeCard.reload();
@@ -192,6 +236,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         boolean rightward = index >= (curTab < 0 ? 0 : curTab);
         curTab = index;
         contentHost.removeAllViews();
+        agendaBox = null;
+        todayBox = null;
+        schedule = null;
         arrangeMode = false;
         arrangeTip = null;
         View page = null;
@@ -241,6 +288,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView h1 = Ui.text(this, 25, Ui.text(this), true);
         h1.setText(greeting() + "，" + (data.nick().isEmpty() ? "同学" : data.nick() + "同学"));
         TextView meta = Ui.text(this, 12.5f, Ui.sub(this), false);
+        courseDate = meta;
         meta.setText(dayLabel() + " · " + data.city());
         names.addView(h1);
         names.addView(meta);
@@ -250,13 +298,17 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 14)));
 
         // 状态卡
-        page.addView(statusCard(), Ui.margin(new LinearLayout.LayoutParams(
+        todayBox = Ui.col(this);
+        todayBox.addView(statusCard());
+        page.addView(todayBox, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 16)));
 
         // 周次 + 操作
         LinearLayout bar = Ui.row(this);
         TextView wk = Ui.text(this, 15, Ui.text(this), true);
-        wk.setText("第 " + week + " 周");
+        weekLabel = wk;
+        wk.setOnClickListener(v -> showWeek(data.currentWeek()));
+        wk.setContentDescription("返回本周");
         TextView sem = Ui.text(this, 11.5f, Ui.sub(this), false);
         sem.setText(data.semester().optString("label", ""));
         sem.setPadding(Ui.dp(this, 8), 0, 0, 0);
@@ -267,8 +319,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         bar.addView(roundBtn("⌕", v -> Sheets.search(this, data, () -> refreshCourse())));
         bar.addView(roundBtn("＋", v -> toggleArrange()));
-        bar.addView(roundBtn("‹", v -> { week = Math.max(1, week - 1); refreshCourse(); }));
-        bar.addView(roundBtn("›", v -> { week = Math.min(data.totalWeeks(), week + 1); refreshCourse(); }));
+        bar.addView(roundBtn("‹", v -> schedule.turn(-1)));
+        bar.addView(roundBtn("›", v -> schedule.turn(1)));
         page.addView(bar);
 
         arrangeTip = Ui.text(this, 11.5f, Ui.sub(this), false);
@@ -291,16 +343,12 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         schedule = new ScheduleView(this, data);
         schedule.setListener(this);
-        schedule.setWeek(week);
         page.addView(schedule);
-
-        if (data.coursesOfWeek(week).isEmpty()) {
-            TextView empty = Ui.text(this, 13, Ui.sub(this), false);
-            empty.setText("第 " + week + " 周没有课");
-            empty.setGravity(Gravity.CENTER);
-            empty.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 10));
-            page.addView(empty);
-        }
+        emptyWeek = Ui.text(this,13,Ui.sub(this),false);
+        emptyWeek.setGravity(Gravity.CENTER);
+        emptyWeek.setPadding(0,Ui.dp(this,18),0,Ui.dp(this,10));
+        page.addView(emptyWeek);
+        showWeek(week);
 
         TextView foot = Ui.text(this, 11.5f, Ui.sub(this), false);
         foot.setText("点课程看详情与笔记；＋ 进入手动排课");
@@ -331,6 +379,14 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         Toast.makeText(this, arrangeMode ? "排课模式：在网格上拖出节次" : "已退出排课", Toast.LENGTH_SHORT).show();
     }
 
+    private void showWeek(int target) {
+        week = Math.max(1,Math.min(target,data.totalWeeks()));
+        weekLabel.setText("第 " + week + " 周" + (week == data.currentWeek() ? "" : " ↩"));
+        emptyWeek.setText("第 " + week + " 周没有课");
+        emptyWeek.setVisibility(data.coursesOfWeek(week).isEmpty() ? View.VISIBLE : View.GONE);
+        schedule.setWeek(week);
+    }
+
     private void refreshCourse() {
         if (schedule != null) schedule.setWeek(week);
         buildTab(0);
@@ -348,7 +404,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private View statusCard() {
         LinearLayout card = Ui.card(this);
 
-        List<Data.Course> today = data.coursesOfDay(week, Data.todayIndex());
+        List<Data.Course> today = data.todayCourses();
         int nowM = nowMinutes();
         Data.Course live = null, next = null;
         int liveEnd = 0, nextStart = 0;
@@ -357,7 +413,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         for (Data.Course c : today) {
             int s = times[Math.min(12, c.start - 1)][0];
             int e = times[Math.min(12, c.end - 1)][1];
-            if (nowM >= s && nowM < e) { live = c; liveEnd = e; }
+            if (TeachingClock.live(nowM,s,e)) { live = c; liveEnd = e; }
             else if (nowM < s && next == null) { next = c; nextStart = s; }
         }
 
@@ -378,7 +434,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             tag = "今天";
             head = today.isEmpty() ? "没有课" : ("今天 " + today.size() + " 节 · 已上完");
             title = today.isEmpty() ? "今天没有课" : "今天的课都上完了";
-            sub = ahead == null ? "这一周都没有课，好好休息" : ("明天 " + ahead.name);
+            sub = ahead == null ? "近期暂无后续课程" : ("下一次 · 周" + "一二三四五六日".charAt(ahead.day-1) + " " + ahead.name);
         }
 
         LinearLayout top = Ui.row(this);
@@ -411,8 +467,10 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     private Data.Course firstAhead() {
         for (int i = 1; i <= 7; i++) {
             int d = Data.todayIndex() + i;
-            int w = week;
+            int w = data.teachingWeek();
+            if (w == 0) return null;
             while (d > 7) { d -= 7; w++; }
+            if (w > data.totalWeeks()) break;
             List<Data.Course> l = data.coursesOfDay(w, d);
             if (!l.isEmpty()) return l.get(0);
         }
@@ -428,12 +486,12 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     }
 
     private int nowMinutes() {
-        Calendar c = Calendar.getInstance();
+        Calendar c = Data.schoolNow();
         return c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE);
     }
 
     private String greeting() {
-        int h = Calendar.getInstance().get(Calendar.HOUR_OF_DAY);
+        int h = Data.schoolNow().get(Calendar.HOUR_OF_DAY);
         if (h >= 5 && h < 9) return "早上好";
         if (h < 11) return "上午好";
         if (h < 13) return "中午好";
@@ -442,7 +500,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     }
 
     private String dayLabel() {
-        Calendar c = Calendar.getInstance();
+        Calendar c = Data.schoolNow();
         String[] cn = {"日", "一", "二", "三", "四", "五", "六"};
         return (c.get(Calendar.MONTH) + 1) + "月" + c.get(Calendar.DAY_OF_MONTH) + "日 周" + cn[c.get(Calendar.DAY_OF_WEEK) - 1];
     }
@@ -462,12 +520,23 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView title = Ui.text(this, 28, Ui.text(this), true);
         title.setText("日程");
         TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
-        sub.setText(dayLabel() + " · 第 " + week + " 周");
+        agendaDate = sub;
+        sub.setText(dayLabel() + " · " + teachingLabel());
         page.addView(title);
         page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
 
-        List<Data.Course> list = data.coursesOfDay(week, Data.todayIndex());
+        agendaBox = Ui.col(this);
+        page.addView(agendaBox,Ui.lp(-1,-2));
+        renderAgenda(agendaBox);
+        addReminderSection(page);
+        rescheduleAlarms();
+        return scroll(page);
+    }
+
+    private void renderAgenda(LinearLayout page) {
+        page.removeAllViews();
+        List<Data.Course> list = data.todayCourses();
         if (list.isEmpty()) {
             LinearLayout card = Ui.card(this);
             TextView em = Ui.text(this, 30, Ui.sub(this), false);
@@ -484,42 +553,67 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         int[][] times = periodMinutes();
         int nowM = nowMinutes();
         for (Data.Course c : list) {
+            if (c.start > times.length || c.end > times.length) continue;
+            int start = times[c.start-1][0], end = times[c.end-1][1];
+            boolean live = TeachingClock.live(nowM,start,end);
             LinearLayout row = Ui.card(this);
+            if (live) {
+                android.graphics.drawable.GradientDrawable gradient = new android.graphics.drawable.GradientDrawable(
+                        android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                        new int[]{0xffab2f9d,0xff861f81,0xff6d1a72});
+                gradient.setCornerRadius(Ui.dp(this,26));
+                row.setBackground(gradient);
+                int pad = Ui.dp(this,18);
+                row.setPadding(pad,Ui.dp(this,16),pad,pad);
+                row.setElevation(Ui.dp(this,5));
+            }
+            int ink = live ? 0xffffffff : Ui.text(this);
             LinearLayout head = Ui.row(this);
-            TextView tm = Ui.text(this, 13, Ui.text(this), true);
-            int s = times[Math.min(12, c.start - 1)][0];
-            int e = times[Math.min(12, c.end - 1)][1];
-            tm.setText(fmt(s) + " - " + fmt(e));
-            head.addView(tm, Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-
-            boolean live = nowM >= s && nowM < e;
-            boolean done = nowM >= e;
-            TextView st = Sheets.chip(this, live ? "上课中" : (done ? "已结束" : "待上课"),
-                    live ? Ui.RED : (done ? Ui.sub(this) : Ui.BLUE));
-            head.addView(st);
+            if (live) {
+                TextView dot = Ui.text(this,11,0xffffd34d,true);
+                dot.setText("●  ");
+                head.addView(dot);
+            }
+            String range = fmt(start)+" - "+fmt(end);
+            TextView time = Ui.text(this,13,ink,true);
+            time.setText(live ? "正在进行" : range);
+            head.addView(time,Ui.lp(0,-2,1));
+            if (live) {
+                TextView left = Ui.text(this,12,ink,true);
+                left.setText("还剩 "+(end-nowM)+" 分钟下课");
+                head.addView(left);
+            } else {
+                boolean done = nowM >= end;
+                head.addView(Sheets.chip(this,done ? "已结束" : "待上课",done ? Ui.sub(this) : Ui.BLUE));
+            }
             row.addView(head);
-
-            TextView nm = Ui.text(this, 16.5f, Ui.text(this), true);
-            nm.setText(c.name);
-            nm.setPadding(0, Ui.dp(this, 8), 0, 0);
-            row.addView(nm);
-
-            TextView meta = Ui.text(this, 12.5f, Ui.sub(this), false);
-            meta.setText(join(c.teacher, c.room) + " · 第 " + c.start + (c.end > c.start ? "-" + c.end : "") + " 节");
-            meta.setPadding(0, Ui.dp(this, 4), 0, 0);
-            row.addView(meta);
-
-            final Data.Course cc = c;
-            row.setOnClickListener(v -> Sheets.course(this, data, cc, () -> {
+            TextView name = Ui.text(this,live ? 23 : 16.5f,ink,true);
+            name.setText(c.name);
+            row.addView(name,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,live ? 10 : 8),0,0));
+            String periods = "第 "+c.start+(c.end>c.start ? "-"+c.end : "")+" 节";
+            if (live) {
+                LinearLayout line = Ui.row(this);
+                TextView hours = Ui.text(this,13,ink,false);
+                hours.setText(range);
+                line.addView(hours);
+                TextView badge = Ui.text(this,11,ink,true);
+                badge.setBackground(Ui.round(this,0x33ffffff,7));
+                badge.setPadding(Ui.dp(this,7),Ui.dp(this,3),Ui.dp(this,7),Ui.dp(this,3));
+                badge.setText(periods);
+                line.addView(badge,Ui.margin(Ui.lp(-2,-2),Ui.dp(this,8),0,0,0));
+                row.addView(line,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,10),0,0));
+            }
+            TextView meta = Ui.text(this,live ? 13 : 12.5f,live ? ink : Ui.sub(this),false);
+            meta.setText(live ? "📍 "+join(Sheets.empty(c.room) ? "地点待定" : c.room,c.teacher)
+                    : join(join(c.teacher,c.room),periods));
+            row.addView(meta,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,live ? 8 : 4),0,0));
+            row.setOnClickListener(v -> Sheets.course(this,data,c,() -> {
                 data.save(this);
-                buildTab(0);
+                renderAgenda(page);
+                rescheduleAlarms();
             }));
-            page.addView(row, Ui.margin(new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, 0, 0, Ui.dp(this, 10)));
+            page.addView(row,live ? 0 : -1,Ui.margin(Ui.lp(-1,-2),0,0,0,Ui.dp(this,live ? 18 : 10)));
         }
-        addReminderSection(page);
-        rescheduleAlarms();
-        return scroll(page);
     }
 
     private void showDormRecords(JSONArray dorm) {
@@ -605,8 +699,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             int minutes = Math.max(0, st.optInt("remindMinutes", 10));
             int[][] times = periodMinutes();
             JSONArray arr = new JSONArray();
-            Calendar now = Calendar.getInstance();
-            long startMs = data.semesterStart().getTimeInMillis();
+            Calendar now = Data.schoolNow();
             for (int off = 0; off < 7; off++) {
                 Calendar d = (Calendar) now.clone();
                 d.add(Calendar.DAY_OF_YEAR, off);
@@ -617,7 +710,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
                 sd.set(Calendar.MINUTE, 0);
                 sd.set(Calendar.SECOND, 0);
                 sd.set(Calendar.MILLISECOND, 0);
-                int wk = (int) Math.floor((sd.getTimeInMillis() - startMs) / (7L * 24 * 3600 * 1000)) + 1;
+                int wk = data.weekAt(sd.getTimeInMillis());
+                if (wk < 1 || wk > data.totalWeeks()) continue;
                 for (Data.Course c : data.allCourses()) {
                     if (c.day != dayIdx || !c.inWeek(wk)) continue;
                     int sm = times[Math.min(12, Math.max(0, c.start - 1))][0];
@@ -656,6 +750,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     private void showAgendaPage() {
         contentHost.removeAllViews();
+        agendaBox = null;
+        todayBox = null;
+        schedule = null;
         LinearLayout wrap = Ui.col(this);
         wrap.setBackgroundColor(Ui.bg(this));
         LinearLayout top = Ui.row(this);
@@ -676,7 +773,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView title = Ui.text(this, 28, Ui.text(this), true);
         title.setText("学习");
         TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
-        sub.setText(data.school() + " · 第 " + week + " 周");
+        sub.setText(data.school() + " · " + teachingLabel());
         page.addView(title);
         page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
@@ -907,7 +1004,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         TextView title = Ui.text(this, 28, Ui.text(this), true);
         title.setText("生活");
         TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
-        sub.setText(data.school() + " · 第 " + week + " 周");
+        sub.setText(data.school() + " · " + teachingLabel());
         page.addView(title);
         page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
@@ -926,38 +1023,47 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         }));
         page.addView(new LifeRepairCard(this, this::apiRepair));
         page.addView(pgInlineCard());
-        page.addView(lifeTile("🚿", "宿舍淋浴", "浴室预约 · 用水码 · 今日记录（nct 接口）", v -> showerDialog()));
-
-        TextView sec = Ui.text(this, 12, Ui.sub(this), true);
-        sec.setText("取快递");
-        sec.setPadding(0, Ui.dp(this, 18), 0, Ui.dp(this, 8));
-        page.addView(sec);
-
-        LinearLayout pk = Ui.row(this);
-        String[] names = {"淘宝", "拼多多", "菜鸟"};
-        String[] keys = {"taobao", "pinduoduo", "cainiao"};
-        for (int i = 0; i < 3; i++) {
-            final String key = keys[i];
-            LinearLayout box = Ui.card(this);
-            box.setGravity(Gravity.CENTER);
-            TextView ic = Ui.text(this, 20, Ui.text(this), false);
-            ic.setText(i == 0 ? "🛍️" : (i == 1 ? "🍑" : "📦"));
-            ic.setGravity(Gravity.CENTER);
-            TextView nm = Ui.text(this, 12.5f, Ui.text(this), true);
-            nm.setText(names[i]);
-            nm.setGravity(Gravity.CENTER);
-            box.addView(ic);
-            box.addView(nm);
-            box.setOnClickListener(v -> {
-                try { PickupLinks.open(this, key); } catch (Throwable t) {
-                    Toast.makeText(this, "没装这个 App", Toast.LENGTH_SHORT).show();
-                }
-            });
-            pk.addView(box, Ui.margin(Ui.lp(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1),
-                    i == 0 ? 0 : Ui.dp(this, 8), 0, 0, 0));
+        if (getSharedPreferences("local_features",MODE_PRIVATE).getBoolean("shower",false)) {
+            page.addView(lifeTile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录",v -> showerDialog()));
         }
-        page.addView(pk);
+        page.addView(parcelCard());
         return scroll(page);
+    }
+
+    private View parcelCard() {
+        LinearLayout card = Ui.card(this);
+        TextView title = Ui.text(this,16,Ui.dark(this) ? 0xffaacfff : Ui.BLUE,true);
+        title.setText("📦  取快递");
+        card.addView(title);
+        LinearLayout row = Ui.row(this);
+        String[] names = {"菜鸟","淘宝","拼多多"};
+        String[] keys = {"cainiao","taobao","pinduoduo"};
+        int[] colors = {0xff1b66ce,0xffe85408,0xffd92d42};
+        for (int i=0;i<names.length;i++) {
+            final String key = keys[i];
+            LinearLayout box = Ui.col(this);
+            box.setGravity(Gravity.CENTER);
+            int pad = Ui.dp(this,13);
+            box.setPadding(0,pad,0,pad);
+            box.setBackground(Ui.round(this,(colors[i]&0xffffff)|(Ui.dark(this) ? 0x35000000 : 0x15000000),17));
+            TextView mark = Ui.text(this,20,0xffffffff,true);
+            mark.setText(names[i].substring(0,1));
+            mark.setGravity(Gravity.CENTER);
+            mark.setBackground(Ui.round(this,colors[i],13));
+            box.addView(mark,Ui.lp(Ui.dp(this,38),Ui.dp(this,38)));
+            TextView name = Ui.text(this,14,Ui.text(this),true);
+            name.setGravity(Gravity.CENTER);
+            name.setText(names[i]+" ↗");
+            box.addView(name,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,8),0,0));
+            box.setContentDescription("打开"+names[i]);
+            box.setOnClickListener(v -> {
+                try { PickupLinks.open(this,key); }
+                catch (Exception e) { Toast.makeText(this,"暂时无法打开应用",Toast.LENGTH_SHORT).show(); }
+            });
+            row.addView(box,Ui.margin(Ui.lp(0,-2,1),i==0 ? 0 : Ui.dp(this,8),0,0,0));
+        }
+        card.addView(row,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,12),0,0));
+        return card;
     }
 
     private View lifeTile(String icon, String title, String sub, View.OnClickListener l) {
@@ -985,7 +1091,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     }
 
     private long daysToCet() {
-        Calendar exam = Calendar.getInstance();
+        Calendar exam = Data.schoolNow();
         exam.set(2026, Calendar.DECEMBER, 19);
         long d = (exam.getTimeInMillis() - System.currentTimeMillis()) / (24L * 3600 * 1000);
         return Math.max(0, d);
@@ -1042,6 +1148,8 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
         page.addView(sectionLabel("其它"));
         LinearLayout g3 = Ui.card(this);
+        g3.addView(meRow("⚙️","设置","课程与提醒",v -> showSettings()));
+        g3.addView(Ui.divider(this));
         g3.addView(meRow("🔋", "后台运行权限", "允许后台常驻，提醒才准时", v -> askBattery()));
         g3.addView(Ui.divider(this));
         g3.addView(meRow("📁", "存储权限", "日志与报告写到 Yxin助手 文件夹", v -> askStorage()));
@@ -1060,6 +1168,50 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         page.addView(foot);
 
         return scroll(page);
+    }
+
+    private void showSettings() {
+        LinearLayout body = page();
+        TextView heading = Ui.text(this,22,Ui.text(this),true);
+        heading.setText("设置");
+        heading.setPadding(0,Ui.dp(this,6),0,Ui.dp(this,10));
+        body.addView(heading);
+        body.addView(sectionLabel(data.semester().optString("label","")+" · "+teachingLabel()));
+        addReminderSection(body);
+        android.content.SharedPreferences prefs = getSharedPreferences("local_features",MODE_PRIVATE);
+        android.widget.Switch enabled = new android.widget.Switch(this);
+        enabled.setText("宿舍淋浴");
+        enabled.setTextColor(Ui.text(this));
+        enabled.setChecked(prefs.getBoolean("shower",false));
+        enabled.setVisibility(enabled.isChecked() ? View.VISIBLE : View.GONE);
+        enabled.setOnCheckedChangeListener((v,checked) -> {
+            prefs.edit().putBoolean("shower",checked).apply();
+            enabled.setVisibility(checked ? View.VISIBLE : View.GONE);
+        });
+        body.addView(enabled,Ui.margin(Ui.lp(-1,Ui.dp(this,48)),0,Ui.dp(this,10),0,0));
+        heading.setOnLongClickListener(v -> {
+            EditText input = Sheets.input(this,"输入代码","");
+            input.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setSaveEnabled(false);
+            new AlertDialog.Builder(this).setView(input).setNegativeButton("取消",null)
+                    .setPositiveButton("确定",(dialog,index) -> {
+                        try {
+                            byte[] digest = java.security.MessageDigest.getInstance("SHA-256")
+                                    .digest(input.getText().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                            StringBuilder hash = new StringBuilder();
+                            for (byte b:digest) hash.append(String.format(Locale.ROOT,"%02x",b&255));
+                            if ("b18548644669a4218e9a46cb4a30a74f5e6e882f6b3b3a8feaac9b6b9cacad50".contentEquals(hash))
+                                enabled.setChecked(true);
+                        } catch (java.security.NoSuchAlgorithmException ignored) {}
+                        input.setText("");
+                    }).show();
+            return true;
+        });
+        body.setBackgroundColor(Ui.bg(this));
+        ScrollView settingsScroll = new ScrollView(this);
+        settingsScroll.addView(body);
+        new AlertDialog.Builder(this).setView(settingsScroll)
+                .setPositiveButton("完成",null).show();
     }
 
     private TextView sectionLabel(String text) {
@@ -1748,13 +1900,12 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
     public void onWeekSwipe(int delta) {
         int w = Math.max(1, Math.min(data.totalWeeks(), week + delta));
         if (w == week) return;
-        week = w;
-        refreshCourse();
+        if (schedule != null) showWeek(w);
     }
 
     @Override
     public void onArrangeDraft(int day, int start, int end) {
-        Sheets.arrange(this, data, day, start, end, () -> {
+        Sheets.arrange(this, data, week, day, start, end, () -> {
             data.save(this);
             refreshCourse();
         });
