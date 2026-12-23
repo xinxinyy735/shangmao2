@@ -99,27 +99,30 @@ enum PgWash {
         return ["ok": false, "msg": (r?["msg"] as? String) ?? "登录失败"]
     }
 
-    static func query(_ raw: String) -> [String: Any] {
+    static func query(_ raw: String, trackingID: String? = nil) -> [String: Any] {
         let code = normalizeCode(raw)
         if code.isEmpty { return ["ok": false, "msg": "先扫码或粘贴机器码"] }
-        guard let scan = call("/goods/scan/v2", ["NQT": code]) else {
-            return ["ok": false, "msg": "扫码接口没返回"]
+        var sd: [String:Any]?
+        var goodsId = trackingID ?? ""
+        if goodsId.isEmpty {
+            guard let scan = call("/goods/scan/v2", ["NQT": code]) else {
+                return ["ok": false, "msg": "扫码接口没返回"]
+            }
+            if !CampusValue.success(scan["code"]) {
+                return ["ok": false, "msg": (scan["msg"] as? String) ?? "扫码失败"]
+            }
+            sd = scan["data"] as? [String: Any]
+            goodsId = CampusValue.text(sd?["id"])
+            guard !goodsId.isEmpty else {
+                return ["ok": false, "msg": "这台机器没绑定商家"]
+            }
         }
-        if !CampusValue.success(scan["code"]) {
-            return ["ok": false, "msg": (scan["msg"] as? String) ?? "扫码失败"]
-        }
-        let sd = scan["data"] as? [String: Any]
-        let goodsId = CampusValue.text(sd?["id"])
-        guard !goodsId.isEmpty else {
-            return ["ok": false, "msg": "这台机器没绑定商家"]
-        }
-        let det = call("/goods/normal/details", ["goodsId": goodsId])?["data"] as? [String: Any]
-        guard let det = det else { return ["ok":false,"msg":"无法获取设备详情，请重新查询"] }
-        let reply = call("/goods/normal/skus", ["goodsId": goodsId])
-        let sku = reply?["data"] as? [[String: Any]] ?? []
-        let reason = CampusValue.success(reply?["code"]) ? "" : (reply?["msg"] as? String ?? "套餐查询失败")
+        let details = call("/goods/normal/details", ["goodsId": goodsId])
+        guard CampusValue.success(details?["code"]), let det = details?["data"] as? [String:Any],
+              !det.isEmpty else { return ["ok":false,"msg":"无法获取设备详情，请重新查询"] }
         let errCode = CampusValue.text(det["deviceErrorCode"])
-        let remain = Int(CampusValue.text(det["remainTime"])) ?? 0
+        let value = CampusValue.amount(det["remainTime"]) ?? CampusValue.amount(sd?["remainTime"]) ?? 0
+        let remain = value > 0 && value <= 1440 ? Int(ceil(value)) : 0
         let kind: String
         if (errCode.isEmpty || errCode == "0") && remain == 0 { kind = "idle" }
         else if errCode == "2" || remain > 0 { kind = "running" }
@@ -128,6 +131,9 @@ enum PgWash {
         else if errCode == "4204" || errCode == "99" { kind = "offline" }
         else if errCode == "-100" || errCode == "4000" || errCode == "4107" || errCode == "5023" { kind = "fault" }
         else { kind = "unknown" }
+        let reply = trackingID == nil && kind == "idle" ? call("/goods/normal/skus", ["goodsId": goodsId]) : nil
+        let sku = reply?["data"] as? [[String: Any]] ?? []
+        let reason = CampusValue.success(reply?["code"]) ? "" : (reply?["msg"] as? String ?? "套餐查询失败")
         let orgId = CampusValue.text(det["orgId"] ?? sd?["orgId"])
         return [
             "ok": true,

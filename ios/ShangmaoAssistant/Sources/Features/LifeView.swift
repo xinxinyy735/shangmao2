@@ -44,11 +44,20 @@ struct LifeView: View {
         Button(action: action) { TguCard { TguRow(icon: icon,title: title,sub: sub) } }.buttonStyle(.plain).padding(.horizontal,18)
     }
     var body: some View {
+        ScrollViewReader { proxy in
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 TguPageHeader(title: "生活", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
                     .padding(.horizontal, 18)
 
+                #if targetEnvironment(simulator)
+                if UserDefaults.standard.bool(forKey:"previewWash") {
+                    WashLiveCard(session:WashSession.preview).padding(.horizontal,18)
+                }
+                #endif
+                if let session = checkout.live, laundryReady {
+                    WashLiveCard(session:session).id(session.id).padding(.horizontal,18)
+                }
                 tile("🎧","四级倒计时","2026 年 12 月 · 还剩 \(daysToCet()) 天") { exam = true }
                 LifeCampusCard().padding(.horizontal,18)
                 tile("🧹","宿舍卫生",dormSub) {
@@ -56,9 +65,21 @@ struct LifeView: View {
                     else { dormText = ""; showDormAlert = true }
                 }.disabled(dormBusy)
                 LifeRepairCard().padding(.horizontal,18)
-                VStack(alignment:.leading,spacing:6) {
-                    Text("洗衣（胖乖）").font(.system(size:12,weight:.bold)).foregroundColor(.tguSub)
-                    TguCard {
+                TguCard {
+                    VStack(alignment:.leading,spacing:14) {
+                        HStack(spacing:10) {
+                            Image(systemName:"drop.fill").foregroundColor(.tguBlue)
+                                .frame(width:36,height:36).background(Color.tguBlueSoft).clipShape(Circle())
+                            VStack(alignment:.leading,spacing:2) {
+                                Text("胖乖洗衣").font(.system(size:17,weight:.bold)).foregroundColor(.tguInk)
+                                Text(laundryReady ? "扫码选机 · 查看洗衣进度" : "绑定手机号，开始洗衣").font(.caption).foregroundColor(.tguSub)
+                            }
+                            Spacer()
+                            if laundryReady {
+                                Button("重新登录") { showPgLogin = true }.font(.footnote)
+                                    .disabled(checkout.order != nil || checkout.busy)
+                            }
+                        }
                         if laundryReady { laundry } else { pgLoginSheet }
                     }
                 }.padding(.horizontal,18)
@@ -80,6 +101,13 @@ struct LifeView: View {
                 .padding(.horizontal, 18)
             }
             .padding(.bottom, 30)
+        }
+        .onChange(of:checkout.live?.id) { id in
+            if let id = id {
+                withAnimation { proxy.scrollTo(id,anchor:.top) }
+                if checkout.live?.code == machineCode { pgText = ""; pgSkus = []; idle = false }
+            }
+        }
         }
         .background(Color.tguBg)
         .onAppear {
@@ -158,6 +186,8 @@ struct LifeView: View {
                 sending = false
                 if !sendCode && response["ok"] as? Bool == true {
                     checkout.reset()
+                    checkout.live = nil
+                    pgCode = ""
                     pgSkus = []
                     pgText = ""
                     machineCode = ""
@@ -201,7 +231,17 @@ struct LifeView: View {
                 pgOrgId = CampusValue.text(r["orgId"])
                 let rows = r["skus"] as? [[String:Any]] ?? []
                 pgSkus = rows.compactMap { WashPlan($0) }
-                if pgSkus.isEmpty {
+                if r["status"] as? String == "running" {
+                    if checkout.live == nil || checkout.live?.code == code || checkout.live?.state == "idle" {
+                        let item = checkout.live?.code == code ? checkout.live : nil
+                        var session = item ?? WashSession(code:code,name:machineName,plan:"")
+                        session.apply(r,at:Date())
+                        checkout.live = session
+                        pgText = ""
+                    } else if let minutes = r["remain"] as? Int, minutes > 0 {
+                        pgText += "\n预计剩余 \(minutes) 分钟"
+                    }
+                } else if idle && pgSkus.isEmpty {
                     let reason = CampusValue.text(r["skuError"])
                     pgText += "\n" + (reason.isEmpty ? "暂无有效套餐，请刷新设备状态。" : reason)
                 }
@@ -224,8 +264,7 @@ struct LifeView: View {
         let org = r["orgName"] as? String ?? ""
         if !org.isEmpty { lines.append("位置：\(org)") }
         let st = PgWash.statusText(r["status"] as? String ?? "")
-        let remain = r["remain"] as? Int ?? 0
-        lines.append("状态：\(st)" + (remain > 0 ? "（还剩 \(remain) 分钟）" : ""))
+        lines.append("状态：\(st)")
         let error = CampusValue.text(r["errMsg"])
         if !error.isEmpty { lines.append(error) }
         return lines.joined(separator: "\n")
@@ -306,40 +345,42 @@ struct LifeView: View {
     }
     private var laundry: some View {
             VStack(alignment: .leading, spacing: 12) {
-                Text("查询洗衣机").font(.system(size: 16, weight: .bold))
+                HStack(spacing:8) {
+                    Image(systemName:"number").foregroundColor(.tguSub)
+                    TextField("机器码或扫码链接", text:$pgCode)
+                        .autocorrectionDisabled().textInputAutocapitalization(.never)
+                        .onSubmit { queryPg(pgCode) }
+                    if !pgCode.isEmpty {
+                        Button { pgCode = ""; pgText = ""; pgSkus = []; idle = false } label: {
+                            Image(systemName:"xmark.circle.fill").foregroundColor(.tguSub)
+                        }.accessibilityLabel("清空机器码")
+                    }
+                }.padding(.horizontal,14).frame(height:46).background(Color.tguCard2).cornerRadius(15)
+                HStack(spacing:10) {
+                    LifeCardAction(querying ? "查询中" : "查询设备","magnifyingglass",false) { queryPg(pgCode) }
+                    LifeCardAction("扫码洗衣","qrcode.viewfinder",true) { showScanner = true }
+                }.disabled(querying)
                 if !pgFavs.isEmpty {
-                    Text("常用机器").font(.system(size: 12, weight: .bold)).foregroundColor(.tguSub)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(pgFavs, id: \.self) { f in
-                                Button(f.components(separatedBy: "|").first ?? f) {
-                                    pgCode = f.components(separatedBy: "|").last ?? f
+                    ScrollView(.horizontal,showsIndicators:false) {
+                        HStack(spacing:8) {
+                            Text("最近").font(.caption).foregroundColor(.tguSub)
+                            ForEach(Array(pgFavs.reversed()),id:\.self) { f in
+                                Button(f.components(separatedBy:"|").first ?? f) {
+                                    pgCode = f.components(separatedBy:"|").last ?? f
                                     queryPg(pgCode)
-                                }
-                                .font(.system(size: 12))
-                                .foregroundColor(.tguBlue)
+                                }.font(.footnote).padding(.horizontal,12).frame(height:34)
+                                    .background(Color.tguBlueSoft).clipShape(Capsule())
                             }
                         }
-                    }
+                    }.disabled(querying)
                 }
-                HStack(spacing: 8) {
-                    TextField("机器码 / 扫码链接（NQT=…）", text: $pgCode)
-                        .textFieldStyle(.roundedBorder)
-                        .autocorrectionDisabled()
-                        .textInputAutocapitalization(.never)
-                    Button("扫码") { showScanner = true }
-                        .font(.system(size: 13))
-                        .foregroundColor(.tguBlue)
+                if !pgText.isEmpty {
+                    Text(pgText).font(.subheadline).lineSpacing(4).foregroundColor(.tguInk)
+                        .frame(maxWidth:.infinity,alignment:.leading).padding(12).background(Color.tguCard2).cornerRadius(14)
                 }
-                HStack(spacing: 14) {
-                    Button("查这台机器") { queryPg(pgCode) }
-                    Button("刷新状态") { queryPg(pgCode) }
-                }
-                .font(.system(size: 13))
-                .foregroundColor(.tguBlue)
-                if !pgText.isEmpty { Text(pgText).font(.system(size:13)).foregroundColor(.tguInk) }
                 WashOrderPanel()
-                if !pgSkus.isEmpty && machineCode == PgWash.normalizeCode(pgCode) {
+                if idle && !pgSkus.isEmpty && machineCode == PgWash.normalizeCode(pgCode)
+                    && (checkout.live?.code != machineCode || checkout.live?.state == "idle") {
                     Text("可选套餐").font(.subheadline).bold()
                     ForEach(pgSkus) { plan in
                         HStack {
@@ -348,25 +389,16 @@ struct LifeView: View {
                                 if !plan.feature.isEmpty { Text(plan.feature).font(.caption).foregroundColor(.secondary) }
                             }
                             Spacer()
-                            Text("¥" + plan.price).font(.subheadline)
+                            Text("¥" + plan.price).font(.headline).foregroundColor(.tguBlue)
                             Button("下单") {
                                 selectedPlan = plan
                                 confirmingPlan = true
-                            }.buttonStyle(.bordered)
+                            }.buttonStyle(.borderedProminent).buttonBorderShape(.capsule)
                              .disabled(!idle || querying || checkout.order != nil || checkout.busy)
-                        }
+                        }.padding(12).background(Color.tguCard2).cornerRadius(16)
                     }
-                    if !idle { Text("设备当前非空闲，暂不可下单").font(.caption) }
                 }
-                HStack(spacing: 12) {
-                    Button("重新登录") { showPgLogin = true }.disabled(checkout.order != nil || checkout.busy)
-                        .font(.system(size: 13)).foregroundColor(.tguBlue)
-                    Text(PgWash.loggedIn ? "已登录，可下单支付" : "当前 guest（仅查询）")
-                        .font(.system(size: 12)).foregroundColor(.tguSub)
-                }
-
             }
-
             .onAppear { checkout.resume() }
             .sheet(isPresented: $showPgLogin) { pgLoginSheet.padding(20) }
             .sheet(isPresented: $showScanner) {

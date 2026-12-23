@@ -2,6 +2,13 @@ import SwiftUI
 import ShangmaoCore
 
 final class WashCheckout: ObservableObject {
+    @Published var live: WashSession? = WashSession.restore() {
+        didSet {
+            if let value = live, let data = try? JSONEncoder().encode(value) {
+                UserDefaults.standard.set(data, forKey:"wash.live")
+            } else { UserDefaults.standard.removeObject(forKey:"wash.live") }
+        }
+    }
     @Published private(set) var order:WashOrder? {
         didSet {
             if let order = order, let bytes = try? JSONEncoder().encode(order) {
@@ -106,8 +113,9 @@ final class WashCheckout: ObservableObject {
                 }
                 self.needsCheck = false
                 if r["paid"] as? Bool == true {
+                    self.live = WashSession(code:current.code, name:current.machine, plan:current.plan)
                     self.order = nil
-                    self.notice = "已确认支付成功，请查看机器运行状态。"
+                    self.notice = "支付成功，正在同步设备状态。"
                 } else {
                     self.notice = "暂未确认到账。如已扣款，请稍后再查询，勿重复付款。"
                 }
