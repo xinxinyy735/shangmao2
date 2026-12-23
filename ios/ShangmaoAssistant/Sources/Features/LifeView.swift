@@ -7,6 +7,7 @@ struct LifeView: View {
     @AppStorage("local.shower") private var shower = false
     @State private var webTitle = ""
     @State private var webURL = ""
+    @State private var showShower = false
     @State private var showWeb = false
     @State private var dormText = ""
     @State private var showDormAlert = false
@@ -86,7 +87,7 @@ struct LifeView: View {
                 }.padding(.horizontal,18)
                 if shower {
                     tile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录") {
-                        open("宿舍淋浴","https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/")
+                        showShower = true
                     }
                 }
                 TguCard {
@@ -130,6 +131,7 @@ struct LifeView: View {
         .alert("洗衣（胖乖）", isPresented: $showPgAlert) {
             Button("好", role: .cancel) { }
         } message: { Text(pgAlertText) }
+        .sheet(isPresented: $showShower) { ShowerEntry() }
         .sheet(isPresented: $showWeb) {
             WebSheet(title: webTitle, urlString: webURL)
         }
