@@ -12,6 +12,7 @@ struct StudyView: View {
         let points = items.reduce(0.0) { $0 + $1.score * $1.credit }
         return String(format:"已录 %d 门 · 加权 %.1f",items.count,points/credit)
     }
+    @State private var showCx = false
     @State private var showStats = false
     @State private var showGrades = false
     @State private var showAll = false
@@ -22,6 +23,21 @@ struct StudyView: View {
             VStack(alignment: .leading, spacing: 14) {
                 TguPageHeader(title: "学习", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
                     .padding(.horizontal, 18)
+
+                Button { showCx = true } label: {
+                    TguCard {
+                        HStack(spacing: 14) {
+                            Image(systemName: "books.vertical.fill").font(.title2).foregroundColor(.tguBlue)
+                                .frame(width: 52, height: 52).background(Color.tguBlueSoft).clipShape(Circle())
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("学习通").bold()
+                                Text("我的课程 · 章节进度 · 通知").font(.system(size: 12)).foregroundColor(.tguSub)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right").foregroundColor(.tguSub)
+                        }
+                    }
+                }.buttonStyle(.plain).padding(.horizontal, 18)
 
                 TguCard {
                     HStack(spacing: 14) {
@@ -68,6 +84,7 @@ struct StudyView: View {
             .padding(.bottom, 30)
         }
         .background(Color.tguBg)
+        .sheet(isPresented: $showCx) { CxStudyView() }
         .sheet(isPresented: $showStats) { AcademicStats() }
         .sheet(isPresented: $showGrades) { GradeBook() }
         .sheet(isPresented: $showAll) {
