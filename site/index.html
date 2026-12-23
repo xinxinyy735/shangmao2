@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>商贸助手 · 江苏商贸职业学院校园助手</title>
+<meta name="description" content="商贸助手，为江苏商贸职业学院同学打造的非官方校园工具。查课表、看日程、用一卡通、看洗衣倒计时。提供 Android 和 iOS 安装包。">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="assets/icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body id="top">
+<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute" aria-hidden="true">
+<symbol id="down" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="apple" viewBox="0 0 24 24"><path fill="currentColor" stroke="none" d="M17.1 1c.1 1.4-.5 2.7-1.3 3.6-.9 1-2.2 1.7-3.5 1.6-.2-1.2.5-2.6 1.3-3.5C14.5 1.7 16 1 17.1 1Zm3.8 15.8c-.4 1.2-.9 2.3-1.7 3.4-1 1.5-2 2.8-3.6 2.8-1.3 0-1.8-.8-3.6-.8s-2.4.8-3.7.8c-1.5 0-2.6-1.4-3.6-2.9-2.1-3-3.6-8.3-1.4-11.4 1-1.6 2.6-2.5 4.5-2.5 1.4 0 2.9 1 3.9 1 1 0 2.8-1.2 4.6-1.1 1.9.1 3.4.8 4.4 2.3-3.9 2.2-3.3 6.8.2 8.4Z"/></symbol>
+<symbol id="android" viewBox="0 0 24 24"><path d="m7.2 8.4-2-3.6m11.6 3.6 2-3.6" stroke-width="1.4"/><path fill="currentColor" stroke="none" fill-rule="evenodd" d="M.5 18.5a11.5 11.5 0 0 1 23 0ZM7 13a1.2 1.2 0 1 0 .01 0Zm10 0a1.2 1.2 0 1 0 .01 0Z"/></symbol>
+<symbol id="spark" viewBox="0 0 44 48"><path d="M22 1C20 17 16 22 1 24c15 2 19 7 21 23 2-16 6-21 21-23C28 22 24 17 22 1Z" fill="currentColor" stroke="none"/></symbol>
+</svg>
+<header><div class="wrap bar">
+<a href="#top" class="brand"><img src="assets/icon.png" alt="" width="39" height="39">商贸助手</a>
+<nav aria-label="主导航"><a href="#features">功能介绍</a><a href="#downloads">应用下载</a><a href="#guide">安装指南</a></nav>
+<a href="#downloads" class="pill small"><svg><use href="#down"/></svg>立即下载</a>
+</div></header>
+<main>
+<section class="hero">
+<div class="intro">
+<div class="school"><i></i>江苏商贸职业学院 · 非官方校园助手</div>
+<h1>从早八，<span>到晚自习<svg viewBox="0 0 300 18" preserveAspectRatio="none" aria-hidden="true"><path d="M3 15Q113 -6 296 10Q136 3 3 18Z" fill="#65debc" stroke="none"/></svg></span></h1>
+<p>查课表、看日程、用一卡通，<wbr>商贸助手陪你过好每一天。</p>
+<div class="actions"><a class="pill primary" href="#android-download"><svg><use href="#android"/></svg>Android 下载</a><a class="pill light" href="#ios-download"><svg><use href="#apple"/></svg>iOS 下载</a></div>
+</div>
+<div class="scene">
+<svg class="trail" viewBox="0 0 240 180" aria-hidden="true">
+<path d="M1 166C77 176 161 105 97 104S98 188 189 60" stroke="#76b9c8" stroke-dasharray="5 7" stroke-width="2"/>
+<g stroke="#29a9aa" stroke-width="3"><path d="m149 42 78-30-24 70-19-26-16 11 4-16Z" fill="#eafff9"/><path d="m172 51 55-39-43 44-16 11Z" fill="#8ce2d2"/></g></svg>
+<svg class="star a"><use href="#spark"/></svg><svg class="star b"><use href="#spark"/></svg><svg class="star c"><use href="#spark"/></svg>
+<svg class="sprig" viewBox="0 0 110 125" aria-hidden="true"><g stroke="#30b493" stroke-width="3"><path fill="#adf3db" d="M45 71Q3 70 9 12q48 13 36 59ZM55 88q1-49 50-54Q96 87 55 88Z"/><path d="M43 119Q60 90 26 40M49 102Q58 80 83 59"/></g></svg>
+<div class="device left"><img src="assets/agenda.png" alt="今日日程与正在进行的课程"></div>
+<div class="device right"><img src="assets/wash.png" alt="生活页的洗衣剩余时间"></div>
+<div class="device front"><img src="assets/course.png" fetchpriority="high" alt="商贸助手一周课表"></div>
+</div>
+</section>
+<section id="features" class="wrap chapter">
+<div class="copy"><small>功能介绍</small><h2>今天，先看哪一页？</h2>
+<div id="options" role="group" aria-label="切换功能预览">
+<button aria-pressed="true" data-page="course"><b>一周课表</b><span>同步教务课表，左右翻周，提前看看下周的安排。</span></button>
+<button aria-pressed="false" data-page="agenda"><b>今日日程</b><span>正在上的课会放大显示，下一节课的时间、教室一眼可见。</span></button>
+<button aria-pressed="false" data-page="life"><b>校园生活</b><span>查一卡通余额、出示付款码，也能申请宿舍报修、跟进进度。</span></button>
+<button aria-pressed="false" data-page="wash"><b>胖乖洗衣</b><span>在生活页看剩余时间，洗完再下楼取衣服。</span></button>
+</div></div>
+<div class="preview"><div class="device"><img id="shot" src="assets/course.png" alt="一周课表"></div></div>
+</section>
+<section id="downloads"><div class="wrap chapter">
+<small>应用下载</small><h2>把商贸助手带到手机上</h2>
+<p class="version">GitHub 预发布版 v2.16.40 · 页面截图来自 v2.17.17</p>
+<div class="platforms">
+<article id="android-download"><svg><use href="#android"/></svg><h3>Android</h3><p>APK 安装包 · 支持 Android 6.0 及以上</p>
+<a class="pill primary" download href="https://github.com/xinxinyy735/shangmao2/releases/download/v2.16.40/Tgu-Native2-1.0.0-debug.apk"><svg><use href="#down"/></svg>下载 APK</a></article>
+<article id="ios-download"><svg><use href="#apple"/></svg><h3>iOS</h3><p>未签名 IPA · 支持 iOS 15 及以上，需自行签名</p>
+<a class="pill primary" download href="https://github.com/xinxinyy735/shangmao2/releases/download/v2.16.40/ShangmaoAssistant2-22216.ipa"><svg><use href="#down"/></svg>下载 IPA</a></article>
+</div><a class="guide-link" href="#guide">如何安装？查看安装指南 ↓</a>
+</div></section>
+<section id="guide" class="wrap chapter"><div><small>安装指南</small><h2>第一次使用</h2></div>
+<div>
+<details open><summary>Android 怎么安装？</summary><p>下载 APK 后，在手机的「下载」中打开文件。确认来源后，按系统提示允许本次安装。若提示签名冲突，请先确认旧版来源并备份数据。</p></details>
+<details><summary>iPhone 能直接打开 IPA 吗？</summary><p>这个安装包没有签名，无法在 Safari 中直接安装。请在电脑上用自己信任的签名工具和有效的开发者证书为 IPA 签名，再安装到 iPhone。证书过期后需重新签名。</p></details>
+<details><summary>怎么同步学校课表？</summary><p>首次打开商贸助手，完成学期设置后用教务账号登录。若之前跳过登录，可从「我的」进入教务登录，再同步课表。请确认设置中的教务学期正确。</p></details>
+<details><summary>这是学校官方应用吗？</summary><p>商贸助手是面向江苏商贸职业学院同学的非官方校园工具。课表、成绩与校园服务信息以学校和相应服务方的记录为准。</p></details>
+</div></section>
+</main>
+<footer><div class="wrap bar"><a href="#top" class="brand"><img src="assets/icon.png" alt="" width="32" height="32">商贸助手</a><a href="https://github.com/xinxinyy735/shangmao2">GitHub ↗</a><a href="#top">回到顶部 ↑</a></div></footer>
+<script>
+const buttons=document.querySelectorAll('#options button'),shot=document.getElementById('shot');
+for(const button of buttons)button.addEventListener('click',()=>{
+  for(const item of buttons)item.setAttribute('aria-pressed',String(item===button));
+  shot.src='assets/'+button.dataset.page+'.png';
+  shot.alt=button.querySelector('b').textContent;
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches && shot.animate)shot.animate([{opacity:.3,transform:'translateY(6px)'},{opacity:1,transform:'none'}],{duration:260});
+});
+</script>
+</body>
+</html>
