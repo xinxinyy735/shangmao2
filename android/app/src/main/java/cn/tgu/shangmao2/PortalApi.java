@@ -70,6 +70,10 @@ final class PortalApi {
     }
 
     Resp raq(String url, String method, Map<String, String> headers, String body) throws Exception {
+        return requestBytes(url,method,headers,body == null ? null : body.getBytes("UTF-8"));
+    }
+
+    private Resp requestBytes(String url,String method,Map<String,String> headers,byte[] body) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(15000);
@@ -83,8 +87,10 @@ final class PortalApi {
         }
         if (body != null && !"GET".equals(method)) {
             c.setDoOutput(true);
+            if (url.contains("/ssbxapp/modules/repairApply/repairApplyAdd.do") ||
+                    url.contains("/ssbxapp/modules/wybx/upload.do")) c.setFixedLengthStreamingMode(body.length);
             OutputStream os = c.getOutputStream();
-            os.write(body.getBytes("UTF-8"));
+            os.write(body);
             os.close();
         }
         Resp r = new Resp();
@@ -632,7 +638,7 @@ final class PortalApi {
         h.put("X-Requested-With", "XMLHttpRequest");
         h.put("Accept", "application/json, text/javascript, */*; q=0.01");
         h.put("Origin", CLIENT);
-        h.put("Referer", CLIENT + XG + "/xsfw/sys/sswsapp/*default/index.do");
+        h.put("Referer", CLIENT + XG + "/xsfw/sys/" + xgApp + "/*default/index.do");
         Resp r = raq(CLIENT + XG + path, "POST", h, body == null ? "" : body);
         try { return new JSONObject(r.text == null ? "{}" : r.text); } catch (Throwable t) { return new JSONObject(); }
     }
@@ -653,12 +659,29 @@ final class PortalApi {
     }
 
     /** 我的报修（xgxt ssbxapp）: POST bxjl/bxjlcxbg.do BXR=学号 */
-    JSONArray repairList(String userId) throws Exception {
+    void prepareRepair() throws Exception {
         if (!"ssbxapp".equals(xgApp)) xgLogin("ssbxapp");
         xgPost("/xsfw/sys/funauthapp/api/changeAppRole/ssbxapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn", "");
         xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4800608052951664&appName=ssbxapp&enlink-vpn", "");
         xgPost("/xsfw/sys/swpubapp/userinfo/setXgCommonAppRole.do?enlink-vpn",
                 "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}");
+    }
+
+    String uploadRepair(List<byte[]> pictures, String reference) throws Exception {
+        String boundary = "Repair-" + java.util.UUID.randomUUID();
+        Map<String,String> h = new LinkedHashMap<>();
+        h.put("Referer", CLIENT + XG + "/xsfw/sys/ssbxapp/*default/index.do");
+        h.put("Origin",CLIENT);
+        h.put("X-Requested-With","XMLHttpRequest");
+        h.put("Content-Type","multipart/form-data; boundary=" + boundary);
+        Resp r = requestBytes(CLIENT + XG + RepairApplication.BASE + "wybx/upload.do?enlink-vpn","POST",
+                h,RepairApplication.multipart(pictures,boundary,reference));
+        if (r.status < 200 || r.status >= 300) return "";
+        return RepairApplication.attachment(new JSONObject(r.text));
+    }
+
+    JSONArray repairList(String userId) throws Exception {
+        prepareRepair();
         JSONObject j = xgPost("/xsfw/sys/ssbxapp/modules/bxjl/bxjlcxbg.do?enlink-vpn",
                 "BXR=" + URLEncoder.encode(userId, "UTF-8") + "&pageSize=12&pageNumber=1");
         JSONObject d = j.optJSONObject("datas");

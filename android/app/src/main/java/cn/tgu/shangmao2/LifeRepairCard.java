@@ -2,14 +2,10 @@ package cn.tgu.shangmao2;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.net.Uri;
-import android.os.Bundle;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -29,17 +25,7 @@ final class LifeRepairCard extends LinearLayout {
     }
 
     private static void apply(Activity screen) {
-        Uri form = Uri.parse(PortalApi.CLIENT + PortalApi.XG + "/xsfw/sys/ssbxapp/*default/index.do#/wybx");
-        Intent open = new Intent(Intent.ACTION_VIEW, form);
-        // Use a Custom Tab where available. The browser handles sign-in and attachments.
-        Bundle extras = new Bundle();
-        extras.putBinder("android.support.customtabs.extra.SESSION", null);
-        open.putExtras(extras);
-        try {
-            screen.startActivity(open);
-        } catch (ActivityNotFoundException | SecurityException e) {
-            Toast.makeText(screen, "无法打开学校报修页面，请检查浏览器", Toast.LENGTH_LONG).show();
-        }
+        screen.startActivity(new Intent(screen, RepairApplyActivity.class));
     }
 
     static void showProgress(Activity screen, String user, String password) {
