@@ -191,6 +191,45 @@ final class PgWash {
         return out;
     }
 
+    static JSONObject details(String goodsId, JSONObject sd) {
+        JSONObject out = new JSONObject();
+        try {
+            Map<String,String> fields = new LinkedHashMap<>();
+            fields.put("goodsId", goodsId);
+            JSONObject reply = call("/goods/normal/details", fields);
+            JSONObject dd = reply == null ? null : reply.optJSONObject("data");
+            if (dd == null || dd.length() == 0 || reply.optInt("code", -1) != 0)
+                throw new IllegalStateException();
+            String errCode = dd.optString("deviceErrorCode", "");
+            double minutes = dd.optDouble("remainTime", sd == null ? 0 : sd.optDouble("remainTime", 0));
+            int remain = minutes > 0 && minutes <= 1440 ? (int)Math.ceil(minutes) : 0;
+            String kind;
+            if ((errCode.isEmpty() || "0".equals(errCode)) && remain == 0) kind = "idle";
+            else if ("2".equals(errCode) || remain > 0) kind = "running";
+            else if ("7".equals(errCode)) kind = "reserved";
+            else if ("4111".equals(errCode)) kind = "disabled";
+            else if ("4204".equals(errCode) || "99".equals(errCode)) kind = "offline";
+            else if ("-100".equals(errCode) || "4000".equals(errCode)
+                    || "4107".equals(errCode) || "5023".equals(errCode)) kind = "fault";
+            else kind = "unknown";
+
+            out.put("ok", true);
+            out.put("goodsId", goodsId);
+            out.put("name", dd.optString("name", ""));
+            out.put("orgName", dd.optString("orgName", ""));
+            out.put("orgId", dd.optString("orgId", sd == null ? "" : sd.optString("orgId", "")));
+            out.put("category", sd == null ? "" : sd.optString("categoryName", "洗衣机"));
+            out.put("status", kind);
+            out.put("remain", remain);
+            out.put("tel", dd.optString("tel", ""));
+            out.put("errMsg", dd.optString("deviceErrorMsg", ""));
+        } catch (Exception e) {
+            try { out.put("ok", false).put("msg", "暂时无法获取设备状态，请刷新重试"); }
+            catch (Exception ignored) {}
+        }
+        return out;
+    }
+
     static JSONObject query(String raw) {
         JSONObject out = new JSONObject();
         try {
@@ -216,37 +255,12 @@ final class PgWash {
                 out.put("msg", "这台机器没绑定商家");
                 return out;
             }
-            Map<String, String> f2 = new LinkedHashMap<>();
-            f2.put("goodsId", goodsId);
-            JSONObject det = call("/goods/normal/details", f2);
-            JSONObject dd = det == null ? null : det.optJSONObject("data");
+            out = details(goodsId, sd);
+            if (!"idle".equals(out.optString("status"))) return out;
             Map<String, String> f3 = new LinkedHashMap<>();
             f3.put("goodsId", goodsId);
             JSONObject sku = call("/goods/normal/skus", f3);
             JSONArray skus = sku == null ? null : sku.optJSONArray("data");
-
-            String errCode = dd == null ? "" : String.valueOf(dd.opt("deviceErrorCode") == null
-                    ? "" : dd.opt("deviceErrorCode"));
-            int remain = dd == null ? 0 : Math.max(0, dd.optInt("remainTime", 0));
-            String kind;
-            if (errCode.isEmpty() && remain == 0) kind = "idle";
-            else if ("2".equals(errCode) || remain > 0) kind = "running";
-            else if ("7".equals(errCode)) kind = "reserved";
-            else if ("4111".equals(errCode)) kind = "disabled";
-            else if ("4204".equals(errCode) || "99".equals(errCode)) kind = "offline";
-            else if ("-100".equals(errCode) || "4000".equals(errCode)
-                    || "4107".equals(errCode) || "5023".equals(errCode)) kind = "fault";
-            else kind = "unknown";
-
-            out.put("ok", true);
-            out.put("goodsId", goodsId);
-            out.put("name", dd == null ? "" : dd.optString("name", ""));
-            out.put("orgName", dd == null ? "" : dd.optString("orgName", ""));
-            out.put("orgId", dd == null ? "" : dd.optString("orgId", sd == null ? "" : sd.optString("orgId", "")));
-            out.put("category", sd == null ? "" : sd.optString("categoryName", "洗衣机"));
-            out.put("status", kind);
-            out.put("remain", remain);
-            out.put("tel", dd == null ? "" : dd.optString("tel", ""));
             out.put("skus", skus == null ? new JSONArray() : skus);
         } catch (Throwable t) {
             try { out.put("ok", false); out.put("msg", "查询失败：" + t); } catch (Throwable ignored) { }
