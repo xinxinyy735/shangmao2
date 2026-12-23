@@ -530,6 +530,35 @@ final class PortalApi {
         } catch (Throwable t) { return ""; }
     }
 
+    /**
+     * 微信 H5 支付深链：checkmweb 页面会用自己重新生成的 sign 拼 weixin://wap/pay（与表单 action 的 sign 不同），
+     * 直接用 action 的 sign 会被微信报「签名验证失败」。所以带校方 Referer POST 表单拿页面，从页面里提取深链；
+     * 失败再退回用 action 拼（旧逻辑）。
+     */
+    String weixinPayFromPage(String paysubmit, String referer) {
+        try {
+            String action = "";
+            int a = paysubmit == null ? -1 : paysubmit.indexOf("action=\"");
+            if (a >= 0) {
+                int s = a + 8;
+                int e = paysubmit.indexOf('"', s);
+                if (e > s) action = paysubmit.substring(s, e).replace("&amp;", "&");
+            }
+            if (!action.isEmpty()) {
+                Map<String, String> h = new LinkedHashMap<>();
+                h.put("Content-Type", "application/x-www-form-urlencoded");
+                h.put("Referer", referer);
+                h.put("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1");
+                Resp r = raq(action, "POST", h, "=");
+                String page = r.text == null ? "" : r.text;
+                java.util.regex.Matcher m = java.util.regex.Pattern
+                        .compile("weixin://wap/pay\\?[^\"'<>\\s]+").matcher(page);
+                if (m.find()) return m.group().replace("&amp;", "&");
+            }
+        } catch (Throwable ignored) { }
+        return weixinPayLink(paysubmit);
+    }
+
     JSONObject oneBladePay(String orderid, String payid, String paytype) throws Exception {
         Map<String, String> p = new LinkedHashMap<>();
         p.put("opAppId", "");

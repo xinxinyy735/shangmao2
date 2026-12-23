@@ -401,8 +401,15 @@ final class PortalApi {
         let weixinUrl: String?
     }
 
-    /// 从微信 paysubmit 表单的 action 取 prepay_id / package / ct / sign，拼出 weixin://wap/pay 深链
-    /// （与 checkmweb 页面 window.onload 里 top.location.href 的地址一致），直接交给微信 App 打开收银台。
+    /// 从微信 paysubmit 表单取 action 地址
+    static func paysubmitAction(_ paysubmit: String) -> String? {
+        guard let r = paysubmit.range(of: "action=\""),
+              let end = paysubmit[r.upperBound...].firstIndex(of: "\"") else { return nil }
+        return String(paysubmit[r.upperBound..<end]).replacingOccurrences(of: "&amp;", with: "&")
+    }
+
+    /// 用 action 的 prepay_id/package/ct/sign 拼 weixin://wap/pay（兜底用：sign 与 checkmweb 页面生成的签名不同，
+    /// 直接打开会被微信报「签名验证失败」，优先用 weixinDeeplink 从页面里取）
     static func weixinPayLink(from paysubmit: String) -> String? {
         guard let r = paysubmit.range(of: "action=\""),
               let end = paysubmit[r.upperBound...].firstIndex(of: "\"") else { return nil }
@@ -569,12 +576,34 @@ final class PortalApi {
         let webUrl = CampusValue.text(data["webUrl"])
         let paysubmit = CampusValue.text(data["paysubmit"])
         if !webUrl.isEmpty || !paysubmit.isEmpty {
-            let wxLink = paysubmit.isEmpty ? nil : PortalApi.weixinPayLink(from: paysubmit)
+            var wxLink: String? = nil
+            if !paysubmit.isEmpty {
+                // 微信 H5 支付：checkmweb 页面会用自己重新生成的 sign 拼 weixin://wap/pay，
+                // 与表单 action 里的 sign 不同；直接用 action 的 sign 会被微信报「签名验证失败」。
+                // 所以先带校方 Referer POST 表单拿到页面，再从页面里提取深链。
+                let referer = "http://onecard.jsbc.edu.cn:28992/payment/?name=result&orderid=\(orderid)&payid=\(payid)"
+                if let action = PortalApi.paysubmitAction(paysubmit) {
+                    wxLink = weixinDeeplink(action: action, referer: referer)
+                }
+                if wxLink == nil { wxLink = PortalApi.weixinPayLink(from: paysubmit) }
+            }
             return RechargePayment(orderid: orderid, payid: payid, webUrl: webUrl.isEmpty ? nil : webUrl,
                                    paysubmit: paysubmit.isEmpty ? nil : paysubmit, weixinUrl: wxLink)
         }
         let msg = CampusValue.text(pay.json["msg"])
         throw PortalError.message(msg.isEmpty ? "发起支付失败，请稍后重试。" : msg)
+    }
+
+    /// POST 微信 checkmweb 表单（带校方 Referer，否则微信报「商家存在未配置的参数」），从返回页面提取 weixin://wap/pay 深链
+    private func weixinDeeplink(action: String, referer: String) -> String? {
+        let headers = ["Content-Type": "application/x-www-form-urlencoded",
+                       "Referer": referer,
+                       "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"]
+        let raw = RawHttp.send(action, method: "POST", headers: headers, body: "=")
+        guard (200..<400).contains(raw.status), let rng = raw.body.range(of: "weixin://wap/pay?") else { return nil }
+        var link = String(raw.body[rng.lowerBound...])
+        if let end = link.firstIndex(where: { "\"'<> \n\r".contains($0) }) { link = String(link[..<end]) }
+        return link.replacingOccurrences(of: "&amp;", with: "&")
     }
 
     // MARK: - 学工系统（xgxt）：宿舍卫生 / 报修

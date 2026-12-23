@@ -204,7 +204,7 @@ final class LifeCampusCard extends LinearLayout {
                 if (data != null) {
                     url = data.optString("webUrl", "");
                     html = data.optString("paysubmit", "");
-                    weixin = PortalApi.weixinPayLink(html);
+                    weixin = api.weixinPayFromPage(html, base);
                 }
                 if (url.isEmpty() && html.isEmpty()) {
                     String msg = pay.optString("msg", "");
