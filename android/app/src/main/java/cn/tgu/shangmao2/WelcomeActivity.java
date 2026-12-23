@@ -21,7 +21,7 @@ import android.widget.Toast;
  * 第一次进来先打个招呼，让用户起个名字；存进 prefs 后回首页显示「好，<名字>」。
  * 只在没有昵称时出现，之后不再打扰。
  */
-public class WelcomeActivity extends Activity {
+public class WelcomeActivity extends CampusScreen {
 
     public static final String PREF_NICK = "nick_name";
     /** 欢迎页是否走完过一次（走完就不再自动弹） */
@@ -33,7 +33,7 @@ public class WelcomeActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.parseColor("#F4F4F7"));
+        root.setBackgroundColor(Ui.bg(this));
         root.setPadding(dp(26), dp(56), dp(26), dp(26));
         root.setGravity(Gravity.CENTER_HORIZONTAL);
 
@@ -50,9 +50,9 @@ public class WelcomeActivity extends Activity {
 
         TextView title = new TextView(this);
         title.setText("欢迎使用商贸助手");
-        title.setTextSize(23);
+        title.setTextSize(27);
         title.setTypeface(Typeface.DEFAULT_BOLD);
-        title.setTextColor(Color.parseColor("#1B1B20"));
+        title.setTextColor(Ui.text(this));
         title.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -60,16 +60,30 @@ public class WelcomeActivity extends Activity {
         root.addView(title, tlp);
 
         TextView sub = new TextView(this);
-        sub.setText("先给自己起个名字，首页会用它跟你打招呼");
+        sub.setText("江苏商贸职业学院 · 校园生活一站管理");
         sub.setTextSize(13.5f);
-        sub.setTextColor(Color.parseColor("#7B7B85"));
+        sub.setTextColor(Ui.sub(this));
         sub.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         slp.topMargin = dp(8);
         root.addView(sub, slp);
 
+        LinearLayout features=Ui.card(this);
+        String[] icons={"🗓","💳","💧"};
+        String[] lines={"课表   同步课程与上课提醒","校园   一卡通与宿舍服务","洗衣   查看设备与剩余时间"};
+        for (int i=0;i<lines.length;i++){
+            LinearLayout row=Ui.row(this);
+            row.addView(new CampusBadge(this,icons[i]));
+            TextView txt=Ui.text(this,14,Ui.text(this),false);
+            txt.setText(lines[i]);
+            row.addView(txt,Ui.margin(Ui.lp(0,-2,1),dp(10),0,0,0));
+            features.addView(row,Ui.lp(-1,dp(46)));
+        }
+        root.addView(features,Ui.margin(Ui.lp(-1,-2),0,dp(20),0,0));
         EditText name = new EditText(this);
+        name.setTextColor(Ui.text(this));
+        name.setHintTextColor(Ui.sub(this));
         name.setHint("欢迎同学，写下你的名字");
         name.setTextSize(16);
         name.setSingleLine(true);
@@ -78,7 +92,7 @@ public class WelcomeActivity extends Activity {
         name.setGravity(Gravity.CENTER);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(dp(14));
-        bg.setColor(Color.WHITE);
+        bg.setColor(Ui.cardColor(this));
         name.setBackground(bg);
         name.setPadding(dp(16), dp(14), dp(16), dp(14));
         LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams(
@@ -93,7 +107,7 @@ public class WelcomeActivity extends Activity {
         go.setTextColor(Color.WHITE);
         GradientDrawable bb = new GradientDrawable();
         bb.setCornerRadius(dp(14));
-        bb.setColor(Color.parseColor("#2C5BD6"));
+        bb.setColor(Ui.BLUE);
         go.setBackground(bb);
         LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
@@ -102,7 +116,7 @@ public class WelcomeActivity extends Activity {
 
         final TextView hi = new TextView(this);
         hi.setTextSize(18);
-        hi.setTextColor(Color.parseColor("#1B1B20"));
+        hi.setTextColor(Ui.text(this));
         hi.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -148,8 +162,12 @@ public class WelcomeActivity extends Activity {
             }
         });
 
-        setContentView(root);
-        name.requestFocus();
+        android.widget.ScrollView scroll=new android.widget.ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(root);
+        root.setFocusableInTouchMode(true);
+        setContentView(scroll);
+        root.requestFocus();
     }
 
     @Override

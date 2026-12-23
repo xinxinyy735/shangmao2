@@ -26,7 +26,7 @@ import org.json.JSONObject;
  * 首次进入 / 换账号时的登录页：学工号 + 密码 + 记住密码。
  * 密码用 Keystore 加密后存本机，门户、学工、学习通三处共用同一份凭据。
  */
-public class LoginActivity extends Activity {
+public class LoginActivity extends CampusScreen {
 
     private EditText userInput;
     private EditText passInput;
@@ -42,7 +42,7 @@ public class LoginActivity extends Activity {
         firstRun = getIntent().getBooleanExtra("first", false);
 
         ScrollView scroll = new ScrollView(this);
-        scroll.setBackgroundColor(Color.parseColor("#F4F4F7"));
+        scroll.setBackgroundColor(Ui.bg(this));
         scroll.setFillViewport(true);
 
         LinearLayout root = new LinearLayout(this);
@@ -70,14 +70,14 @@ public class LoginActivity extends Activity {
         title.setText("cx".equals(mode) ? "学习通" : "商贸助手");
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 34);
         title.setTypeface(null, Typeface.BOLD);
-        title.setTextColor(0xFF17171B);
+        title.setTextColor(Ui.text(this));
         title.setPadding(0, dp(18), 0, dp(4));
         root.addView(title);
 
         TextView sub = new TextView(this);
         sub.setText("cx".equals(mode) ? "用学习通账号登录，抓作业和成绩" : "登录教务系统，导入本学期课表");
         sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        sub.setTextColor(0xFF7A7A85);
+        sub.setTextColor(Ui.sub(this));
         sub.setPadding(0, 0, 0, dp(22));
         root.addView(sub);
 
@@ -85,7 +85,7 @@ public class LoginActivity extends Activity {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(Color.WHITE);
+        cardBg.setColor(Ui.cardColor(this));
         cardBg.setCornerRadius(dp(24));
         card.setBackground(cardBg);
         card.setPadding(dp(18), dp(18), dp(18), dp(18));
@@ -125,7 +125,7 @@ public class LoginActivity extends Activity {
         remember = new CheckBox(this);
         remember.setText("记住密码，下次导入免输入");
         remember.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        remember.setTextColor(0xFF3A3A44);
+        remember.setTextColor(Ui.text(this));
         remember.setChecked(true);
         remember.setPadding(0, dp(6), 0, dp(12));
         card.addView(remember);
@@ -158,7 +158,7 @@ public class LoginActivity extends Activity {
                 ? "学习通账号单独保存，和门户账号互不影响\n可在「我的」里随时换账号"
                 : "账号密码加密保存在本机，课表数据直连学校系统\n欢迎与初次设置 · 可在「我的」里随时换账号");
         foot.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        foot.setTextColor(0xFF9A9AA3);
+        foot.setTextColor(Ui.sub(this));
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(dp(6), dp(18), dp(6), 0);
         foot.setLineSpacing(dp(3), 1f);
@@ -179,7 +179,7 @@ public class LoginActivity extends Activity {
             TextView skip = new TextView(this);
             skip.setText("先逛逛，稍后在「我的」里登录");
             skip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            skip.setTextColor(0xFF6A6A75);
+            skip.setTextColor(Ui.sub(this));
             skip.setGravity(Gravity.CENTER);
             skip.setPadding(0, dp(16), 0, 0);
             skip.setOnClickListener(new View.OnClickListener() {
@@ -201,7 +201,7 @@ public class LoginActivity extends Activity {
         TextView t = new TextView(this);
         t.setText(text);
         t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        t.setTextColor(0xFF6A6A75);
+        t.setTextColor(Ui.sub(this));
         t.setPadding(dp(2), dp(8), 0, dp(6));
         return t;
     }
@@ -213,7 +213,9 @@ public class LoginActivity extends Activity {
         e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         e.setSingleLine(true);
         e.setPadding(dp(14), 0, dp(14), 0);
-        e.setBackground(roundRect(Color.WHITE, 0xFFD6D6DE, dp(12)));
+        e.setBackground(roundRect(Ui.cardColor(this), Ui.line(this), dp(12)));
+        e.setTextColor(Ui.text(this));
+        e.setHintTextColor(Ui.sub(this));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(50));
         e.setLayoutParams(lp);

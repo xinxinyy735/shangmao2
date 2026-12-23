@@ -45,7 +45,7 @@ final class LifeCampusCard extends LinearLayout {
         LinearLayout box = Ui.card(screen);
         addView(box,Ui.lp(-1,-2));
         LinearLayout head = Ui.row(screen);
-        head.addView(label("💳  一卡通",16,Ui.text(screen),true),Ui.lp(0,-2,1));
+        head.addView(Ui.heading(screen,"💳","一卡通"),Ui.lp(0,-2,1));
         TextView log = label("消费记录",13,accent,false);
         log.setOnClickListener(v -> history.run());
         head.addView(log,Ui.lp(-2,dp(40)));

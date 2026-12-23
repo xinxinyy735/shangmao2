@@ -186,7 +186,7 @@ final class ScheduleView extends View {
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(Ui.dpf(getContext(), 1.5f));
             paint.setColor(Ui.BLUE);
-            canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+            canvas.drawRoundRect(r, Ui.dpf(getContext(), 6), Ui.dpf(getContext(), 6), paint);
             textPaint.setColor(Ui.BLUE);
             textPaint.setTypeface(Typeface.DEFAULT_BOLD);
             textPaint.setTextAlign(Paint.Align.CENTER);
@@ -220,22 +220,28 @@ final class ScheduleView extends View {
         for (int d = 1; d <= 7; d++) {
             float cx = timeCol + (d - 0.5f) * colW();
             boolean isToday = sameWeek && d == today;
+            if (isToday) {
+                float half=colW()/2-2;
+                paint.setStyle(Paint.Style.FILL);
+                paint.setColor(Ui.BLUE);
+                canvas.drawRoundRect(cx-half,2,cx+half,headerH-3,Ui.dp(getContext(),10),Ui.dp(getContext(),10),paint);
+            }
 
             textPaint.setTypeface(isToday ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             textPaint.setTextSize(Ui.dpf(getContext(), 10.5f));
             textPaint.setTextAlign(Paint.Align.CENTER);
-            textPaint.setColor(isToday ? Ui.RED : sub);
+            textPaint.setColor(isToday ? 0xffffffff : sub);
             canvas.drawText(isToday ? "今" : cn[d - 1], cx, headerH - Ui.dpf(getContext(), 26), textPaint);
 
             textPaint.setTypeface(Typeface.DEFAULT_BOLD);
             textPaint.setTextSize(Ui.dpf(getContext(), 13));
-            textPaint.setColor(isToday ? Ui.RED : text);
+            textPaint.setColor(isToday ? 0xffffffff : text);
             canvas.drawText(String.valueOf(data.dateOf(week, d).get(Calendar.DAY_OF_MONTH)),
                     cx, headerH - Ui.dpf(getContext(), 10), textPaint);
 
             if (isToday) {
                 paint.setStyle(Paint.Style.FILL);
-                paint.setColor(Ui.RED);
+                paint.setColor(0xffffffff);
                 canvas.drawCircle(cx, headerH - Ui.dpf(getContext(), 3), Ui.dpf(getContext(), 1.8f), paint);
             }
         }
@@ -250,7 +256,7 @@ final class ScheduleView extends View {
 
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(colors[0]);
-        canvas.drawRoundRect(r, Ui.dpf(getContext(), 11), Ui.dpf(getContext(), 11), paint);
+        canvas.drawRoundRect(r, Ui.dpf(getContext(), 6), Ui.dpf(getContext(), 6), paint);
 
         float pad = Ui.dpf(getContext(), 6);
         float maxW = r.width() - pad * 2;

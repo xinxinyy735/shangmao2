@@ -322,7 +322,7 @@ final class Sheets {
         PillButton b = new PillButton(c);
         b.setText(text);
         b.setTextSize(15.5f);
-        b.setTextColor(color);
+        b.setTextColor(color==Ui.BLUE && Ui.dark(c) ? 0xffaacfff : color);
         b.setBackground(Ui.round(c, color == Color.WHITE ? Ui.BLUE : 0x14000000, 14));
         b.setOnClickListener(l);
         return b;

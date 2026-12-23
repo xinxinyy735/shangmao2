@@ -35,6 +35,14 @@ final class Data {
         if (o == null) o = seed();
         Data d = new Data(o);
         d.ensure();
+        if (d.nick().trim().isEmpty()) {
+            String nick = c.getSharedPreferences("tgu",Context.MODE_PRIVATE)
+                    .getString(WelcomeActivity.PREF_NICK,"");
+            if (!nick.isEmpty()) {
+                try { d.profile().put("name",nick); d.save(c); }
+                catch (org.json.JSONException ignored) {}
+            }
+        }
         return d;
     }
 

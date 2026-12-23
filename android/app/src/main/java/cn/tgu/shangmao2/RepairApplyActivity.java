@@ -19,7 +19,7 @@ import java.util.List;
 import org.json.*;
 import static cn.tgu.shangmao2.RepairApplication.*;
 
-public final class RepairApplyActivity extends Activity {
+public final class RepairApplyActivity extends CampusScreen {
     private static final int PICK = 83;
     private final PortalApi api = new PortalApi();
     private final List<byte[]> photos = new ArrayList<>();

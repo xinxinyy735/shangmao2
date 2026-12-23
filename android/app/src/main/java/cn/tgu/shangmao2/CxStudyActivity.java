@@ -9,7 +9,7 @@ import android.widget.*;
 import java.io.*;
 import org.json.*;
 
-public final class CxStudyActivity extends Activity {
+public final class CxStudyActivity extends CampusScreen {
     private static final String HOME = "https://v8.chaoxing.com/";
     private static final String LIST = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
     private static final String NOTICE = "https://notice.chaoxing.com/pc/notice/myNotice";

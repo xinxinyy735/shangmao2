@@ -16,9 +16,7 @@ final class LifeRepairCard extends LinearLayout {
         setOrientation(VERTICAL);
         setLayoutParams(Ui.margin(Ui.lp(-1, -2), 0, 0, 0, Ui.dp(screen, 10)));
         LinearLayout box = Ui.card(screen);
-        TextView title = Ui.text(screen, 16, Ui.text(screen), true);
-        title.setText("🛠️  我的报修");
-        box.addView(title);
+        box.addView(Ui.heading(screen,"🔧","我的报修"));
         LinearLayout actions = Ui.lifeActions(screen, "申请报修", () -> apply(screen), "报修进度", progress);
         box.addView(actions, Ui.margin(Ui.lp(-1, -2), 0, Ui.dp(screen, 12), 0, 0));
         addView(box, Ui.lp(-1, -2));

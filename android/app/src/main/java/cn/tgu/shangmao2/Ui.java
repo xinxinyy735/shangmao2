@@ -28,10 +28,10 @@ final class Ui {
         return mode == android.content.res.Configuration.UI_MODE_NIGHT_YES;
     }
 
-    static int bg(Context c) { return dark(c) ? 0xFF08080B : 0xFFF7F7F9; }
+    static int bg(Context c) { return dark(c) ? 0xFF060608 : 0xFFF5F5F7; }
     static int cardColor(Context c) { return dark(c) ? 0xFF1C1C20 : 0xFFFFFFFF; }
     static int text(Context c) { return dark(c) ? 0xF5FFFFFF : 0xFF1D1D1F; }
-    static int sub(Context c) { return dark(c) ? 0xBDC9C9D6 : 0xB83C3C43; }
+    static int sub(Context c) { return dark(c) ? 0xFFAEBBD1 : 0xFF606B7D; }
     static int line(Context c) { return dark(c) ? 0x24FFFFFF : 0xFFE0E0E0; }
 
     static int dp(Context c, float v) {
@@ -56,7 +56,7 @@ final class Ui {
     static TextView text(Context c, float sp, int color, boolean bold) {
         TextView t = new TextView(c);
         t.setTextSize(sp);
-        t.setTextColor(color);
+        t.setTextColor(color == BLUE && dark(c) ? 0xffaacfff : color);
         if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setIncludeFontPadding(false);
         return t;
@@ -83,6 +83,63 @@ final class Ui {
         return actions;
     }
 
+    // Nishi campus palette, MIT, see assets/Nishi-LICENSE.txt.
+    static android.graphics.drawable.Drawable campusSurface(Context c, boolean banner) {
+        boolean night=dark(c);
+        return new android.graphics.drawable.Drawable() {
+            final android.graphics.Paint fill=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            final android.graphics.RectF rect=new android.graphics.RectF();
+            @Override protected void onBoundsChange(android.graphics.Rect bounds) {
+                rect.set(bounds);
+                if (bounds.isEmpty()) return;
+                if (banner) {
+                    fill.setShader(new android.graphics.LinearGradient(0,0,bounds.width(),0,
+                            night?0xff25466f:0xffd8e8fc,night?0xff193455:0xffb9cff0,android.graphics.Shader.TileMode.CLAMP));
+                } else {
+                    fill.setShader(new android.graphics.LinearGradient(0,0,0,bounds.height()*(night?.42f:.46f),
+                            night?0xff293c58:0xffeaf1fd,night?0xff111824:0xfff5f7fb,android.graphics.Shader.TileMode.CLAMP));
+                }
+            }
+            @Override public void draw(android.graphics.Canvas canvas) {
+                if (!banner) { canvas.drawRect(rect,fill); return; }
+                float r=dp(c,24);
+                canvas.drawRoundRect(rect,r,r,fill);
+                android.graphics.Path outline=new android.graphics.Path();
+                outline.addRoundRect(rect,r,r,android.graphics.Path.Direction.CW);
+                int saved=canvas.save();
+                canvas.clipPath(outline);
+                android.graphics.Paint ring=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+                ring.setColor(night?0x1cffffff:0x15174b8e);
+                ring.setStyle(android.graphics.Paint.Style.STROKE);
+                ring.setStrokeWidth(dp(c,1));
+                for (int n=1;n<=3;n++)canvas.drawCircle(rect.right,rect.top,dp(c,n*31),ring);
+                canvas.restoreToCount(saved);
+            }
+            @Override public void setAlpha(int alpha){fill.setAlpha(alpha);}
+            @Override public void setColorFilter(android.graphics.ColorFilter filter){fill.setColorFilter(filter);}
+            @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        };
+    }
+
+    static LinearLayout heading(Context c,String symbol,String label) {
+        LinearLayout line = row(c);
+        line.addView(new CampusBadge(c,symbol));
+        TextView title=text(c,16,text(c),true);
+        title.setText(label);
+        line.addView(title,margin(lp(0,-2,1),dp(c,10),0,0,0));
+        return line;
+    }
+
+    static void systemBars(android.app.Activity screen) {
+        android.view.Window w=screen.getWindow();
+        boolean light=!dark(screen);
+        w.setStatusBarColor(bg(screen));
+        w.setNavigationBarColor(android.os.Build.VERSION.SDK_INT<26?Color.BLACK:bg(screen));
+        int flags=light?View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR:0;
+        if(light && android.os.Build.VERSION.SDK_INT>=26) flags|=View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        w.getDecorView().setSystemUiVisibility(flags);
+    }
+
     static LinearLayout col(Context c) {
         LinearLayout l = new LinearLayout(c);
         l.setOrientation(LinearLayout.VERTICAL);
@@ -105,7 +162,7 @@ final class Ui {
     /** 通用的白色圆角卡片 */
     static LinearLayout card(Context c) {
         LinearLayout l = col(c);
-        l.setBackground(roundStroke(c, cardColor(c), 21, dark(c) ? 0x14FFFFFF : 0x0D000000, 1));
+        l.setBackground(roundStroke(c, cardColor(c), 18, dark(c) ? 0x14FFFFFF : 0x0D000000, 1));
         int p = dp(c, 16);
         pad(l, p, p, p, p);
         if (!dark(c)) { l.setElevation(dp(c, 1.5f)); l.setClipToOutline(false); }

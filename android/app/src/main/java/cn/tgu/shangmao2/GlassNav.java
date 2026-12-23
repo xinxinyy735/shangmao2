@@ -13,7 +13,7 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * 底部液态玻璃 dock：半透明圆角胶囊 + 5 个「图标 + 文字」，
+ * 底部液态玻璃 dock：半透明圆角胶囊 + 4 个「图标 + 文字」，
  * 选中项有一块玻璃指示胶囊，切换时用动画滑过去（带一点回弹的缓动）。
  * 全部 Canvas 绘制。
  */
@@ -21,7 +21,7 @@ final class GlassNav extends View {
 
     interface Listener { void onSelect(int index); }
 
-    private static final String[] LABELS = {"课程", "日程", "学习", "生活", "我的"};
+    private static final String[] LABELS = {"首页", "日程", "学习", "我的"};
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -42,7 +42,7 @@ final class GlassNav extends View {
     GlassNav(Context c) {
         super(c);
         barH = Ui.dpf(c, 60);
-        iconSize = Ui.dpf(c, 22);
+        iconSize = Ui.dpf(c, 19);
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(Ui.dpf(c, 1.7f));
         stroke.setStrokeCap(Paint.Cap.ROUND);
@@ -68,7 +68,7 @@ final class GlassNav extends View {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        if (w > 0 && animX < 0) {
+        if (w > 0) {
             animX = cxOf(selected);
             animW = indWidth();
         }
@@ -85,10 +85,7 @@ final class GlassNav extends View {
     }
 
     private float indWidth() {
-        Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
-        p.setTextSize(Ui.dpf(getContext(), 12.5f));
-        return iconSize + Ui.dpf(getContext(), 5) + p.measureText(LABELS[selected]) + Ui.dpf(getContext(), 18);
+        return Math.max(0,itemW()-Ui.dpf(getContext(),6));
     }
 
     private void animateIndicator(boolean animate) {
@@ -130,7 +127,7 @@ final class GlassNav extends View {
         float top = Ui.dpf(getContext(), 6);
         rect.set(pad, top, getWidth() - pad, getHeight() - Ui.dpf(getContext(), 6));
 
-        float radius = Ui.dpf(getContext(), 26);
+        float radius = rect.height()/2;
         // 玻璃底：上亮下暗的渐变 + 细描边
         paint.setStyle(Paint.Style.FILL);
         paint.setShader(new LinearGradient(0, rect.top, 0, rect.bottom,
@@ -148,9 +145,9 @@ final class GlassNav extends View {
         if (animX > 0 && animW > 0) {
             ind.set(animX - animW / 2f, top + Ui.dpf(getContext(), 5),
                     animX + animW / 2f, rect.bottom - Ui.dpf(getContext(), 5));
-            float ir = Ui.dpf(getContext(), 20);
+            float ir = ind.height()/2;
             paint.setShader(new LinearGradient(0, ind.top, 0, ind.bottom,
-                    dark ? 0x40FFFFFF : 0xFAFFFFFF, dark ? 0x14FFFFFF : 0x9EFFFFFF, Shader.TileMode.CLAMP));
+                    dark ? 0xff183860 : 0xffe2edfc, dark ? 0xff102949 : 0xffd2e5fa, Shader.TileMode.CLAMP));
             paint.setShadowLayer(Ui.dpf(getContext(), 3), 0, Ui.dpf(getContext(), 1.5f), 0x382F6BDD);
             canvas.drawRoundRect(ind, ir, ir, paint);
             paint.setShader(null);
@@ -161,57 +158,49 @@ final class GlassNav extends View {
 
         for (int i = 0; i < LABELS.length; i++) {
             boolean on = i == selected;
-            int color = on ? Ui.BLUE : Ui.sub(getContext());
+            int color = on ? (dark ? 0xffb4d4ff : Ui.BLUE) : Ui.sub(getContext());
             float cx = pad + itemW() * (i + 0.5f);
 
             textPaint.setTypeface(on ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             textPaint.setTextSize(textSize);
             textPaint.setColor(color);
-            textPaint.setTextAlign(Paint.Align.LEFT);
-            float tw = textPaint.measureText(LABELS[i]);
-            float total = iconSize + gap + tw;
-            float x0 = cx - total / 2f;
-
-            drawIcon(canvas, i, x0 + iconSize / 2f, cy, color);
-            canvas.drawText(LABELS[i], x0 + iconSize + gap,
-                    cy + textSize * 0.36f, textPaint);
+            textPaint.setTextAlign(Paint.Align.CENTER);
+            drawIcon(canvas,i,cx,cy-Ui.dpf(getContext(),8),color);
+            canvas.drawText(LABELS[i],cx,cy+Ui.dpf(getContext(),18),textPaint);
         }
     }
 
-    /** 五个简单的线性图标（Path 手绘） */
     private void drawIcon(Canvas canvas, int index, float cx, float cy, int color) {
         stroke.setColor(color);
         paint.setColor(color);
         float s = iconSize / 2f;
 
         switch (index) {
-            case 0: // 日历
+            case 0:
+                android.graphics.Path house = new android.graphics.Path();
+                house.moveTo(cx-s,cy); house.lineTo(cx,cy-s); house.lineTo(cx+s,cy);
+                house.lineTo(cx+s*.74f,cy); house.lineTo(cx+s*.74f,cy+s*.84f);
+                house.lineTo(cx+s*.22f,cy+s*.84f); house.lineTo(cx+s*.22f,cy+s*.2f);
+                house.lineTo(cx-s*.22f,cy+s*.2f); house.lineTo(cx-s*.22f,cy+s*.84f);
+                house.lineTo(cx-s*.74f,cy+s*.84f); house.lineTo(cx-s*.74f,cy);house.close();
+                canvas.drawPath(house,stroke);
+                break;
+            case 1: // 日历
                 rect.set(cx - s, cy - s * 0.86f, cx + s, cy + s * 0.86f);
                 canvas.drawRoundRect(rect, s * 0.3f, s * 0.3f, stroke);
                 canvas.drawLine(cx - s, cy - s * 0.25f, cx + s, cy - s * 0.25f, stroke);
                 canvas.drawLine(cx - s * 0.45f, cy - s * 1.1f, cx - s * 0.45f, cy - s * 0.6f, stroke);
                 canvas.drawLine(cx + s * 0.45f, cy - s * 1.1f, cx + s * 0.45f, cy - s * 0.6f, stroke);
                 break;
-            case 1: // 时钟
-                canvas.drawCircle(cx, cy, s * 0.92f, stroke);
-                canvas.drawLine(cx, cy, cx, cy - s * 0.5f, stroke);
-                canvas.drawLine(cx, cy, cx + s * 0.42f, cy + s * 0.2f, stroke);
+            case 2:
+                android.graphics.Path hat = new android.graphics.Path();
+                hat.moveTo(cx-s,cy-s*.25f); hat.lineTo(cx,cy-s*.86f);
+                hat.lineTo(cx+s,cy-s*.25f); hat.lineTo(cx,cy+s*.34f);hat.close();
+                canvas.drawPath(hat,stroke);
+                canvas.drawLine(cx+s,cy-s*.25f,cx+s,cy+s*.6f,stroke);
+                canvas.drawArc(new RectF(cx-s*.62f,cy,cx+s*.62f,cy+s*.82f),0,180,false,stroke);
                 break;
-            case 2: // 书（学习）
-                rect.set(cx - s * 0.86f, cy - s * 0.9f, cx + s * 0.86f, cy + s * 0.9f);
-                canvas.drawRoundRect(rect, s * 0.2f, s * 0.2f, stroke);
-                canvas.drawLine(cx, cy - s * 0.9f, cx, cy + s * 0.9f, stroke);
-                canvas.drawLine(cx - s * 0.55f, cy - s * 0.35f, cx - s * 0.2f, cy - s * 0.35f, stroke);
-                canvas.drawLine(cx + s * 0.2f, cy - s * 0.35f, cx + s * 0.55f, cy - s * 0.35f, stroke);
-                break;
-            case 3: // 购物袋
-                rect.set(cx - s * 0.86f, cy - s * 0.55f, cx + s * 0.86f, cy + s);
-                canvas.drawRoundRect(rect, s * 0.28f, s * 0.28f, stroke);
-                rect.set(cx - s * 0.4f, cy - s * 1.05f, cx + s * 0.4f, cy - s * 0.2f);
-                canvas.drawArc(rect, 180, 180, false, stroke);
-                break;
-            case 4: // 人
-            default:
+            case 3:
                 canvas.drawCircle(cx, cy - s * 0.42f, s * 0.42f, stroke);
                 rect.set(cx - s * 0.82f, cy + s * 0.1f, cx + s * 0.82f, cy + s * 1.5f);
                 canvas.drawArc(rect, 180, 180, false, stroke);
