@@ -8,14 +8,17 @@ import android.net.Uri;
 import android.widget.Toast;
 
 /**
- * 取件码直达：按 App 自己的 URL scheme 唤起对应客户端，落在「身份码」页。
+ * 取件码直达：唤起淘宝 / 拼多多 App，直接落到「身份码」页。
  *
- * 移植自 EidenLiu/pickup-code-launcher v1.1.3（Apache-2.0）的 Destination + DeepLinkLauncher，
- * 思路照搬：先逐个试 appUri（带 setPackage，确保是冲到目标 App），
- * 试不通再退回它自带的 HTTPS 页面，最后才交给系统浏览器。
+ * 参考 xianhe51920/handycode（2026-12）的打开方式：
+ *  - 淘宝：用官方 https 入口页面 + setPackage（淘宝 App 自己的 App Links 会直接接管，
+ *    落在「身份码」），老的 taobao://m.taobao.com/tbopen/index.html?h5Url= 外壳现在会白屏，
+ *    只作为第二候选。
+ *  - 拼多多：只用最简 pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE
+ *    （带 entry_source/refer_page_name 的长参数会打开但页面不显示）。
  *
- * 为什么不直接用网页：拼多多那条 https://mdkd.pinduoduo.com/weixin/package 会 302 到
- * open.weixin.qq.com 做微信 OAuth，外部浏览器根本走不完；scheme 才绕开授权直接进 App。
+ * 参考 EidenLiu/pickup-code-launcher v2.1（MIT）：先逐个试 appUri（带 setPackage），
+ * 试不通再退回 HTTPS 页面，最后才交给系统浏览器。
  */
 final class PickupLinks {
 
@@ -23,70 +26,42 @@ final class PickupLinks {
         final String key;
         final String title;
         final String packageName;
-        final String[] appUris;
-        final String webUri;
-        final boolean openAppIfNoDeepLink;
+        final String[] appLinks;   // https 入口，带 setPackage 交给目标 App 的 App Links
+        final String[] appUris;    // 自定义 scheme 深链
+        final String webUri;       // 兜底网页
 
         Target(String key, String title, String packageName,
-               String[] appUris, String webUri, boolean openAppIfNoDeepLink) {
+               String[] appLinks, String[] appUris, String webUri) {
             this.key = key;
             this.title = title;
             this.packageName = packageName;
+            this.appLinks = appLinks;
             this.appUris = appUris;
             this.webUri = webUri;
-            this.openAppIfNoDeepLink = openAppIfNoDeepLink;
         }
     }
 
-    private static final String TAOBAO_IDENTITY =
-            "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code?x-ssr=true";
-    private static final String TAOBAO_PENDING =
-            "https://pages-fast.m.taobao.com/wow/z/uniapp/1100333/last-mile-fe/m-end-school-tab/home";
+    /** 淘宝官方身份码页面（handycode 2026-12 使用的入口，不带 x-ssr 参数） */
+    static final String TAOBAO_IDENTITY =
+            "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code";
 
     private static final Target[] ALL = new Target[] {
             new Target("taobao", "淘宝身份码", "com.taobao.taobao",
+                    new String[] { TAOBAO_IDENTITY },
                     new String[] {
                             "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY),
-                            "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY)
+                            "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY),
+                            "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_IDENTITY + "?x-ssr=true")
                     },
-                    TAOBAO_IDENTITY, false),
-
-            new Target("taobao_pending", "淘宝待取快递", "com.taobao.taobao",
-                    new String[] {
-                            "taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_PENDING),
-                            "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc(TAOBAO_PENDING)
-                    },
-                    TAOBAO_PENDING, false),
+                    TAOBAO_IDENTITY),
 
             new Target("pinduoduo", "拼多多身份码", "com.xunmeng.pinduoduo",
+                    new String[] {},
                     new String[] {
-                            "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11&refer_page_name=login&refer_page_sn=10169",
-                            "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE&entry_source=11",
+                            "pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
                             "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"
                     },
-                    "https://m.pinduoduo.net/mdkd/package?entry_source=18&extra_params=from_wx_jump%3D1&p_channel=0",
-                    false),
-
-            new Target("pinduoduo_pending", "拼多多待取快递", "com.xunmeng.pinduoduo",
-                    new String[] {
-                            "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"
-                    },
-                    "https://m.pinduoduo.net/mdkd/package?entry_source=18&extra_params=from_wx_jump%3D1&p_channel=0",
-                    false),
-            new Target("cainiao", "菜鸟身份码", "com.cainiao.wireless",
-                    new String[] { "cainiao://desktop/station_code" },
-                    "https://market.m.taobao.com/app/cn-yz/multi-activity/authCode.html?bizEntry=ALIPAY_GUOGUO",
-                    true),
-
-            new Target("jd", "京东待取快递", "com.jingdong.app.mall",
-                    new String[] {
-                            "openjd://virtual?params=%7B%22category%22%3A%22jump%22%2C%22des%22%3A%22orderlist%22%7D"
-                    },
-                    "https://order.jd.com/center/list.action", false),
-
-            new Target("xhs", "小红书待取快递", "com.xingin.xhs",
-                    new String[] { "xhsdiscover://rn/lancer-order/order/list" },
-                    "https://www.xiaohongshu.com/", false)
+                    "https://m.pinduoduo.net/mdkd/package?entry_source=18&extra_params=from_wx_jump%3D1&p_channel=0")
     };
 
     private PickupLinks() { }
@@ -113,40 +88,28 @@ final class PickupLinks {
             Toast.makeText(ctx, "不认识的取件码来源：" + key, Toast.LENGTH_SHORT).show();
             return;
         }
+        for (String link : t.appLinks) {
+            if (tryOpen(ctx, link, t.packageName)) {
+                android.util.Log.i("tgu", "pickup " + t.key + " -> applink " + link);
+                return;
+            }
+        }
         for (String uri : t.appUris) {
             if (tryOpen(ctx, uri, t.packageName)) {
                 android.util.Log.i("tgu", "pickup " + t.key + " -> " + uri);
                 return;
             }
         }
-        if (t.openAppIfNoDeepLink && openApp(ctx, t.packageName)) {
-            Toast.makeText(ctx, t.title + "没有公开直达链接，已打开 App，请在里面找取件码",
-                    Toast.LENGTH_LONG).show();
+        if (tryOpen(ctx, t.webUri, null)) {
+            android.util.Log.i("tgu", "pickup " + t.key + " -> web " + t.webUri);
             return;
         }
-        if (tryOpen(ctx, t.webUri, t.packageName)) {
-            android.util.Log.i("tgu", "pickup " + t.key + " -> web(app) " + t.webUri);
-            return;
-        }
-        if (!tryOpen(ctx, t.webUri, null)) {
-            Toast.makeText(ctx, "暂时无法打开" + t.title + "，可能是没装 App", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private static boolean openApp(Context ctx, String pkg) {
-        Intent i = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
-        if (i == null) return false;
-        i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            ctx.startActivity(i);
-            return true;
-        } catch (Exception e) {
-            return false;
-        }
+        Toast.makeText(ctx, "暂时无法打开" + t.title + "，请确认已安装对应 App", Toast.LENGTH_LONG).show();
     }
 
     private static boolean tryOpen(Context ctx, String uri, String pkg) {
         Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(uri));
+        i.addCategory(Intent.CATEGORY_BROWSABLE);
         if (pkg != null) i.setPackage(pkg);
         i.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_NEW_TASK);
         try {

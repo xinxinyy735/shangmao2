@@ -94,9 +94,8 @@ struct LifeView: View {
                         Label("取快递", systemImage:"shippingbox.fill").font(.system(size:16,weight:.bold)).foregroundColor(.tguBlue)
                             .padding(.top, 10).padding(.bottom, 4)
                         HStack(spacing: 8) {
-                            shipButton("菜鸟","菜",0x1b66ce) { openApp("cainiao://", fallback: "https://m.cainiao.com") }
-                            shipButton("淘宝","淘",0xe85408) { openApp("taobao://", fallback: "https://m.taobao.com") }
-                            shipButton("拼多多","拼",0xd92d42) { openApp("pinduoduo://", fallback: "https://mobile.yangkeduo.com") }
+                            shipButton("淘宝","淘",0xe85408) { openPickup(.taobao) }
+                            shipButton("拼多多","拼",0xd92d42) { openPickup(.pinduoduo) }
                         }
                         .padding(.bottom, 10)
                     }
@@ -347,6 +346,51 @@ struct LifeView: View {
         } else if let u = URL(string: fallback) {
             UIApplication.shared.open(u)
         }
+    }
+
+    /// 取件码直达：打开淘宝 / 拼多多 App 的「身份码」页。
+    /// 参考 xianhe51920/handycode（2026-12）与 EidenLiu/pickup-code-launcher v2.1：
+    /// 淘宝先用官方 https 入口（App 的 Universal Link 会直接接管），再退 old taobao:// tbopen 外壳；
+    /// 拼多多只用最简 pinduoduo://…/mdkd/package?tab=ID_CODE（带 entry_source 长参数时页面不显示）。
+    private enum Pickup {
+        case taobao, pinduoduo
+
+        static let taobaoIdentity =
+            "https://pages-fast.m.taobao.com/wow/z/uniapp/1011717/last-mile-fe/end-collect-platform/identity-code"
+
+        var web: String {
+            switch self {
+            case .taobao: return Pickup.taobaoIdentity
+            case .pinduoduo: return "https://m.pinduoduo.net/mdkd/package?entry_source=18&extra_params=from_wx_jump%3D1&p_channel=0"
+            }
+        }
+
+        /// 依次尝试的候选地址（都是 App 自己的 scheme，装了才会 open）
+        var candidates: [String] {
+            switch self {
+            case .taobao:
+                var allowed = CharacterSet.alphanumerics
+                allowed.insert(charactersIn: "-._~")
+                let enc = Pickup.taobaoIdentity.addingPercentEncoding(withAllowedCharacters: allowed)
+                    ?? Pickup.taobaoIdentity
+                return ["taobao://m.taobao.com/tbopen/index.html?h5Url=" + enc,
+                        "tbopen://m.taobao.com/tbopen/index.html?h5Url=" + enc]
+            case .pinduoduo:
+                return ["pinduoduo://com.xunmeng.pinduoduo/mdkd/package?tab=ID_CODE",
+                        "pinduoduo://com.xunmeng.pinduoduo/mdkd/package"]
+            }
+        }
+    }
+
+    private func openPickup(_ kind: Pickup) {
+        for link in kind.candidates {
+            guard let u = URL(string: link) else { continue }
+            if UIApplication.shared.canOpenURL(u) {
+                UIApplication.shared.open(u)
+                return
+            }
+        }
+        open("取快递", kind.web)
     }
     private var laundry: some View {
             VStack(alignment: .leading, spacing: 12) {

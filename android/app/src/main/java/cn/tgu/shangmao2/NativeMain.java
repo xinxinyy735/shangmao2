@@ -1036,9 +1036,9 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
         title.setText("📦  取快递");
         card.addView(title);
         LinearLayout row = Ui.row(this);
-        String[] names = {"菜鸟","淘宝","拼多多"};
-        String[] keys = {"cainiao","taobao","pinduoduo"};
-        int[] colors = {0xff1b66ce,0xffe85408,0xffd92d42};
+        String[] names = {"淘宝","拼多多"};
+        String[] keys = {"taobao","pinduoduo"};
+        int[] colors = {0xffe85408,0xffd92d42};
         for (int i=0;i<names.length;i++) {
             final String key = keys[i];
             LinearLayout box = Ui.col(this);

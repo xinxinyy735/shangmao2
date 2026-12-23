@@ -61,8 +61,8 @@
 	</array>
 	<key>LSApplicationQueriesSchemes</key>
 	<array>
-		<string>cainiao</string>
 		<string>taobao</string>
+		<string>tbopen</string>
 		<string>pinduoduo</string>
 		<string>weixin</string>
 		<string>weixinULAPI</string>
