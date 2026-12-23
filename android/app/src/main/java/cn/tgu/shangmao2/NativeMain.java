@@ -1370,86 +1370,67 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     // ---------- 宿舍淋浴（nct） ----------
 
+    private static final String SHOWER_ENTRY =
+            "https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/";
+    private static final String WECOM_PACKAGE = "com.tencent.wework";
+
     private void showerDialog() {
         LinearLayout box = Ui.col(this);
-        EditText tok = Sheets.input(this, "nct JWT Token（企业微信授权后拿到，可留空）", NctApi.token(this));
-        tok.setSingleLine(true);
-        box.addView(tok);
-        TextView out = Ui.text(this, 13, Ui.text(this), false);
-        out.setText("点下面的按钮查接口；没有 token 时业务接口会返回 401");
-        out.setPadding(0, Ui.dp(this, 12), 0, 0);
-        LinearLayout btns = Ui.row(this);
-        TextView b1 = Sheets.chip(this, "浴室列表", Ui.BLUE);
-        TextView b2 = Sheets.chip(this, "用水码", Ui.BLUE);
-        TextView b3 = Sheets.chip(this, "今日记录", Ui.BLUE);
-        TextView b4 = Sheets.chip(this, "我的预约", Ui.BLUE);
-        btns.addView(b1);
-        btns.addView(b2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        btns.addView(b3, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        btns.addView(b4, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        box.addView(btns, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 12), 0, 0));
-        LinearLayout btns2 = Ui.row(this);
-        TextView b5 = Sheets.chip(this, "企业微信授权码", Ui.BLUE);
-        TextView b6 = Sheets.chip(this, "刷新 Token", Ui.BLUE);
-        TextView b7 = Sheets.chip(this, "怎么拿 Token", Ui.BLUE);
-        TextView b8 = Sheets.chip(this, "粘贴剪贴板", Ui.BLUE);
-        btns2.addView(b5);
-        btns2.addView(b6, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        btns2.addView(b7, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        btns2.addView(b8, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), Ui.dp(this, 8), 0, 0, 0));
-        box.addView(btns2, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 8), 0, 0));
-        box.addView(out);
+        TextView hint = Ui.text(this, 15, Ui.text(this), false);
+        hint.setText("切换到学校身份，把链接发到自己的会话，再点开链接。授权后请留在企业微信内预约浴室、查看用水码和今日记录。");
+        hint.setPadding(0, 0, 0, Ui.dp(this, 16));
+        box.addView(hint);
+        box.addView(Sheets.primary(this, "分享入口到企业微信", Ui.BLUE, v -> {
+            Intent send = new Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .setPackage(WECOM_PACKAGE).putExtra(Intent.EXTRA_TEXT, SHOWER_ENTRY);
+            try { startActivity(send); }
+            catch (RuntimeException unavailable) { copyShowerEntry(); }
+        }));
+        TextView copy = Ui.lifeAction(this, "复制入口并打开企业微信", false);
+        copy.setOnClickListener(v -> copyShowerEntry());
+        box.addView(copy, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)), 0, Ui.dp(this, 10), 0, 0));
+        TextView qr = Ui.lifeAction(this, "显示学校入口二维码", false);
+        qr.setOnClickListener(v -> showNctAuthQr());
+        box.addView(qr, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)), 0, Ui.dp(this, 10), 0, 0));
 
-        final TextView result = out;
-        final EditText tokenField = tok;
-        b1.setOnClickListener(v -> runNct(tokenField, result, "浴室列表", () -> NctApi.bathRooms(this)));
-        b2.setOnClickListener(v -> runNct(tokenField, result, "用水码", () -> NctApi.applyWaterCode(this)));
-        b3.setOnClickListener(v -> runNct(tokenField, result, "今日记录", () -> NctApi.todayRecord(this)));
-        b4.setOnClickListener(v -> runNct(tokenField, result, "我的预约", () -> NctApi.bathRecords(this)));
-        b5.setOnClickListener(v -> showNctAuthQr());
-        b6.setOnClickListener(v -> runNct(tokenField, result, "刷新 Token", () -> NctApi.refreshToken(this)));
-        b7.setOnClickListener(v -> showNctTokenHelp());
-        b8.setOnClickListener(v -> pasteNctTokenFromClipboard(tokenField, result));
-
-        Sheets.bottom(this, "宿舍淋浴（nct）", box, null, null);
+        // Only existing app sessions can query directly. WeCom returns to the school site.
+        if (!NctApi.token(this).isEmpty()) {
+            TextView result = Ui.text(this, 14, Ui.sub(this), false);
+            result.setText("使用本机已有登录查询");
+            box.addView(result);
+            addShowerQuery(box, result, "浴室列表", () -> NctApi.bathRooms(this));
+            addShowerQuery(box, result, "用水码", () -> NctApi.applyWaterCode(this));
+            addShowerQuery(box, result, "今日记录", () -> NctApi.todayRecord(this));
+            addShowerQuery(box, result, "我的预约", () -> NctApi.bathRecords(this));
+        }
+        Sheets.bottom(this, "宿舍淋浴", box, null, null);
     }
 
-    private void showNctTokenHelp() {
-        new AlertDialog.Builder(this).setTitle("怎么拿 Token")
-                .setMessage("1. 用企业微信/微信扫码进入「校园生活服务」页面（授权后已登录）\n\n"
-                        + "2. 在手机上打开抓包工具（Reqable / HttpCanary），或电脑 mitmproxy + 手机 Wi-Fi 代理\n\n"
-                        + "3. 抓到任意一条 /api/v1/app/ 请求，复制请求头 Authorization 里 Bearer 后面那串（eyJ 开头），或 Set-Cookie 里 jwt=... 的值\n\n"
-                        + "4. 粘到上面的 Token 输入框，点「刷新 Token」即可，之后 App 会自动续期\n\n"
-                        + "安卓免工具：企业微信里打开 http://debugx5.qq.com 勾「WebView 调试」，电脑 Chrome 开 chrome://inspect/#devices，inspect 到 nct 页面后在 Console 输入 document.cookie 取 jwt=\n\n"
-                        + "提示：直接粘整串「jwt=…; path=/」也可以，App 会自动截出 JWT")
-                .setPositiveButton("知道了", null).show();
-    }
-
-    private void pasteNctTokenFromClipboard(EditText tokenField, TextView out) {
+    private void copyShowerEntry() {
+        android.content.ClipboardManager clipboard =
+                (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            Toast.makeText(this, "无法复制，请使用企业微信扫码", Toast.LENGTH_LONG).show();
+            return;
+        }
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("宿舍淋浴", SHOWER_ENTRY));
         try {
-            android.content.ClipboardManager cm = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-            if (cm == null || cm.getPrimaryClip() == null || cm.getPrimaryClip().getItemCount() == 0) {
-                out.setText("剪贴板是空的");
+            Intent launch = getPackageManager().getLaunchIntentForPackage(WECOM_PACKAGE);
+            if (launch != null) {
+                startActivity(launch);
+                Toast.makeText(this, "已复制，请在企业微信内粘贴并打开链接", Toast.LENGTH_LONG).show();
                 return;
             }
-            String raw = String.valueOf(cm.getPrimaryClip().getItemAt(0).getText());
-            String tok = NctApi.normalizeToken(raw);
-            if (tok.isEmpty()) { out.setText("剪贴板里没有 JWT（eyJ 开头）"); return; }
-            tokenField.setText(tok);
-            NctApi.setToken(this, tok);
-            out.setText("已从剪贴板写入 Token（长度 " + tok.length() + "）");
-        } catch (Throwable t) {
-            out.setText("读剪贴板失败：" + t);
-        }
+        } catch (RuntimeException unavailable) { /* Fall back to manual launch. */ }
+        Toast.makeText(this, "已复制，请手动打开企业微信或用其他设备扫码", Toast.LENGTH_LONG).show();
     }
 
-    /** 企业微信授权二维码：扫码后在微信/企业微信内置浏览器完成 hostFlag=weCom 的 OAuth */
     private void showNctAuthQr() {
         try {
-            String url = "https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/";
+            String url = SHOWER_ENTRY;
             int size = Ui.dp(this, 260);
             java.util.EnumMap<com.google.zxing.EncodeHintType, Object> hints = new java.util.EnumMap<>(com.google.zxing.EncodeHintType.class);
-            hints.put(com.google.zxing.EncodeHintType.MARGIN, 1);
+            hints.put(com.google.zxing.EncodeHintType.MARGIN, 4);
             com.google.zxing.common.BitMatrix bm = new com.google.zxing.qrcode.QRCodeWriter()
                     .encode(url, com.google.zxing.BarcodeFormat.QR_CODE, size, size, hints);
             android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(bm.getWidth(), bm.getHeight(), android.graphics.Bitmap.Config.ARGB_8888);
@@ -1464,7 +1445,7 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
             box.setGravity(Gravity.CENTER_HORIZONTAL);
             box.addView(iv, new LinearLayout.LayoutParams(size, size));
             TextView tip = Ui.text(this, 12.5f, Ui.sub(this), false);
-            tip.setText("用企业微信/微信扫码，完成 hostFlag=weCom 的 OAuth 后，从抓包或 cookie 里复制 jwt 值填到 Token 输入框；之后点「刷新 Token」可续期");
+            tip.setText("请用学校企业微信扫一扫，也可截图后在扫一扫中从相册选择。授权后在企业微信内使用淋浴服务。");
             tip.setPadding(0, Ui.dp(this, 10), 0, 0);
             box.addView(tip);
             new AlertDialog.Builder(this).setTitle("企业微信授权").setView(box)
@@ -1476,21 +1457,28 @@ public class NativeMain extends Activity implements ScheduleView.Listener, Glass
 
     private interface NctCall { JSONObject call() throws Exception; }
 
-    private void runNct(EditText tokenField, TextView out, String label, NctCall call) {
-        NctApi.setToken(this, tokenField.getText().toString().trim());
-        out.setText(label + " 查询中…");
-        new Thread(() -> {
-            JSONObject r;
-            try { r = call.call(); } catch (Throwable t) { r = null; }
-            final String text = nctText(r);
-            runOnUiThread(() -> out.setText(label + "\n" + text));
-        }).start();
+    private void addShowerQuery(LinearLayout box, TextView out, String label, NctCall call) {
+        TextView button = Ui.lifeAction(this, label, false);
+        box.addView(button, Ui.margin(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Ui.dp(this, 48)), 0, Ui.dp(this, 10), 0, 0));
+        button.setOnClickListener(v -> {
+            v.setEnabled(false);
+            out.setText(label + " 查询中…");
+            new Thread(() -> {
+                JSONObject r;
+                try { r = call.call(); } catch (Exception failed) { r = null; }
+                final String text = nctText(r);
+                runOnUiThread(() -> {
+                    v.setEnabled(true);
+                    out.setText(label + "\n" + text);
+                });
+            }).start();
+        });
     }
 
     private static String nctText(JSONObject r) {
         if (r == null) return "没返回";
         int code = r.optInt("code", -1);
-        if (code == 401) return "未登录（JWT 为空）：" + r.optString("msg", "");
+        if (code == 401 || code == 403) return "本机登录失效，请使用上方企业微信入口继续。";
         if (code != 200) return "失败(" + code + ")：" + r.optString("msg", "");
         String base = "HTTP OK";
         Object data = r.opt("data");

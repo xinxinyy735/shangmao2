@@ -14,6 +14,7 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
 
     <queries>
+        <package android:name="com.tencent.wework" />
         <package android:name="com.taobao.taobao" />
         <package android:name="com.xunmeng.pinduoduo" />
         <package android:name="com.cainiao.wireless" />
