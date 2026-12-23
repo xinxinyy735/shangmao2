@@ -16,72 +16,48 @@ struct StudyView: View {
     @State private var showStats = false
     @State private var showGrades = false
     @State private var showAll = false
+    @State private var cet = false
     @State private var showExam = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 TguPageHeader(title: "学习", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
-                    .padding(.horizontal, 18)
 
-                Button { showCx = true } label: {
-                    TguCard {
-                        HStack(spacing: 14) {
-                            Image(systemName: "books.vertical.fill").font(.title2).foregroundColor(.tguBlue)
-                                .frame(width: 52, height: 52).background(Color.tguBlueSoft).clipShape(Circle())
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("学习通").bold()
-                                Text("我的课程 · 章节进度 · 通知").font(.system(size: 12)).foregroundColor(.tguSub)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundColor(.tguSub)
-                        }
-                    }
-                }.buttonStyle(.plain).padding(.horizontal, 18)
 
-                TguCard {
-                    HStack(spacing: 14) {
-                        Text("🏅").font(.system(size:22)).frame(width:52,height:52).background(Color.tguBlueSoft).clipShape(Circle())
-                        VStack(alignment:.leading,spacing:4) {
-                            Text("成绩查询").bold()
-                            Text(summary).font(.system(size:12)).foregroundColor(.tguSub)
+                Button { showGrades = true } label: {
+                    HStack(spacing:12) {
+                        NishiIconBadge(systemName:"rosette",tint:.tguBlue,size:48)
+                        VStack(alignment:.leading,spacing:5) {
+                            Text("成绩查询").font(.title3.bold())
+                            Text(summary).font(.subheadline).foregroundColor(.secondary)
                         }
                         Spacer()
-                        Text("›")
-                    }.contentShape(Rectangle())
-                        .onTapGesture { showGrades = true }
-                }
-                .padding(.horizontal, 18)
-
+                        Image(systemName:"chevron.right")
+                    }.padding(18).background(Color.tguBlueSoft).cornerRadius(20)
+                }.buttonStyle(.plain)
+                Text("学业信息").font(.headline)
                 TguCard {
-                    HStack(spacing: 12) {
-                        Text("🎧").font(.system(size: 24))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("四级倒计时").font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
-                            Text("2026-12-19 · 还剩 \(daysToCet()) 天")
-                                .font(.system(size: 12)).foregroundColor(.tguSub)
-                        }
-                        Spacer()
-                        Text("\(daysToCet())")
-                            .font(.system(size: 22, weight: .heavy)).foregroundColor(.tguBlue)
+                    VStack(spacing:0) {
+                        toolTile("📚","学习通","我的课程、章节进度与通知") { showCx = true }
+                        Divider()
+                        toolTile("📈","学业统计","学期进度与课时") { showStats = true }
+                        Divider()
+                        toolTile("📝","成绩与绩点","录入成绩与计算绩点") { showGrades = true }
                     }
-                    .padding(.vertical, 4)
                 }
-                .padding(.horizontal, 18)
-
-                Text("学业工具")
-                    .font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
-                    .padding(.horizontal, 20)
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    toolTile("📈", "学业统计", "进度 · 课时 · 考试周") { showStats = true }
-                    toolTile("📝", "成绩与绩点", "录入成绩 · 计算绩点") { showGrades = true }
-                    toolTile("📚", "已选课程", "本学期全部课程") { showAll = true }
-                    toolTile("🗓️", "考试周", "第 \(AppModel.total) 周") { showExam = true }
+                Text("课程与考试").font(.headline)
+                TguCard {
+                    VStack(spacing:0) {
+                        toolTile("📚","已选课程","本学期全部课程") { showAll = true }
+                        Divider()
+                        toolTile("🗓️","考试周","第 \(AppModel.total) 周") { showExam = true }
+                        Divider()
+                        toolTile("🎧","四级倒计时","距离考试还有 \(daysToCet()) 天") { cet = true }
+                    }
                 }
-                .padding(.horizontal, 18)
             }
-            .padding(.bottom, 30)
+            .padding(.horizontal,16).padding(.bottom,30)
         }
         .background(Color.tguBg)
         .sheet(isPresented: $showCx) { CxStudyView() }
@@ -103,24 +79,14 @@ struct StudyView: View {
                 .padding(20)
             }
         }
+        .alert("四级考试 · 2026-12-19",isPresented:$cet) { Button("好") {} }
         .sheet(isPresented: $showExam) {
             infoSheet("考试周", lines: ["第 \(AppModel.total) 周", "考试周安排以教务通知为准"])
         }
     }
 
     private func toolTile(_ icon: String, _ title: String, _ sub: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(icon).font(.system(size: 24))
-                Text(title).font(.system(size: 15, weight: .semibold)).foregroundColor(.tguInk)
-                Text(sub).font(.system(size: 11.5)).foregroundColor(.tguSub)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(14)
-            .background(Color.tguCard2)
-            .cornerRadius(18)
-        }
-        .buttonStyle(.plain)
+        Button(action:action) { TguRow(icon:icon,title:title,sub:sub) }.buttonStyle(.plain)
     }
 
     private func infoSheet(_ title: String, lines: [String]) -> some View {

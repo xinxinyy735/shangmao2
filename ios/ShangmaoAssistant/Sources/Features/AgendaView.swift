@@ -32,13 +32,13 @@ struct AgendaView: View {
         let weekLabel = school.week.map { "第 \($0) 周" } ?? "学期外"
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                TguPageHeader(title: "日程", sub: "\(AppModel.dayLabel) · \(weekLabel)")
+                TguPageHeader(title: "今天", sub: "\(AppModel.dayLabel) · \(weekLabel)")
                     .padding(.horizontal, 18)
 
                 if todayList.isEmpty {
                     TguCard {
                         VStack(spacing:6) {
-                            Text("🌤️").font(.system(size:30))
+                            NishiIconBadge(systemName:"sun.max",tint:.orange,size:46)
                             Text("今天没课，去图书馆坐坐").font(.system(size:15,weight:.bold))
                         }.frame(maxWidth:.infinity)
                     }.padding(.horizontal,18)

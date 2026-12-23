@@ -3,8 +3,6 @@ import ShangmaoCore
 
 struct ScheduleView: View {
     @EnvironmentObject var model: AppModel
-    @AppStorage("nick") var nick = ""
-    @AppStorage("termLabel") var term = "2026-2027学年 第1学期"
     @AppStorage("lastSync") var sync = ""
     @State private var arranging = false
     @State private var search = false
@@ -23,43 +21,43 @@ struct ScheduleView: View {
         selection = nil
         withAnimation(.easeOut(duration:0.26)) { model.previewWeek = target }
     }
-    private var greeting: String {
-        let hour = AppModel.calendar.component(.hour, from: Date())
-        return (5..<9).contains(hour) ? "早上好" : hour < 11 ? "上午好" : hour < 13 ? "中午好" : hour < 18 ? "下午好" : "晚上好"
+    private func label(_ day:Int) -> String {
+        let date = AppModel.date(week:week,day:day)
+        let cal = AppModel.calendar
+        return "\(cal.component(.month,from:date))月\(cal.component(.day,from:date))日"
     }
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 8) {
-                    Text("🍃").font(.system(size: 24))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(greeting)，\(nick)同学").font(.system(size: 25,weight: .bold)).lineLimit(1).minimumScaleFactor(0.64)
-                        Text("\(AppModel.dayLabel) · 南通市").font(.system(size: 12.5)).foregroundColor(.tguSub)
+                HStack {
+                    control("‹","上一周") { turn(week-1) }
+                    Spacer()
+                    Menu {
+                        ForEach(1...AppModel.total,id:\.self) { n in
+                            Button("第 \(n) 周") { turn(n) }
+                        }
+                    } label: {
+                        VStack(spacing:3) {
+                            Text("第 \(week) 周").font(.headline)
+                            Text(label(1) + " – " + label(7)).font(.caption).foregroundColor(.secondary)
+                        }
                     }
-                    Spacer(minLength:4)
-                    Button { settings = true } label: {
-                        Label("设置",systemImage:"gearshape").font(.system(size:14)).foregroundColor(.tguBlue).frame(minHeight:44)
-                    }.fixedSize()
-                }.padding(.bottom,14)
-                TodayCard(school:model.day,courses:model.courses).padding(.bottom,16)
+                    Spacer()
+                    control("›","下一周") { turn(week+1) }
+                }
                 HStack(spacing: 7) {
-                    Button { turn(model.week) } label: {
-                        Text("第 \(week) 周" + (week == model.week ? "" : " ↩")).font(.system(size:15,weight:.bold)).fixedSize()
-                    }.accessibilityLabel("第 \(week) 周，返回本周")
-                    Text(term).font(.system(size: 11.5)).foregroundColor(.tguSub).lineLimit(2).minimumScaleFactor(0.7)
-                    Spacer(minLength: 0)
+                    Button("本周") { turn(model.week) }.font(.subheadline.bold())
                     control("⌕","搜索课程") { search = true }
                     control(arranging ? "✓" : "＋","排课") { arranging.toggle() }
-                    control("‹","上一周") { turn(week-1) }
-                    control("›","下一周") { turn(week+1) }
+                    Spacer()
+                    Button { login = true } label: {
+                        Label("同步",systemImage:"arrow.triangle.2.circlepath").font(.subheadline)
+                    }.accessibilityHint(Text(sync))
+                    Button { settings = true } label: { Image(systemName:"gearshape").frame(width:40,height:44) }
                 }
                 if arranging {
                     Text("在网格上按住往上下拖，圈出节次；松手后填课程名").font(.system(size: 11.5)).padding(.top,6)
                 }
-                Button { login = true } label: {
-                    Text("⟳ " + (sync.isEmpty ? "同步课表" : sync)).font(.system(size: 11.5,weight: .bold))
-                        .padding(.horizontal,10).padding(.vertical,5).background(Color.tguBlueSoft).cornerRadius(9)
-                }.frame(maxWidth: .infinity,alignment: .trailing).padding(.top,6)
                 if arranging {
                     weekGrid(week).frame(height:840)
                 } else {
@@ -69,7 +67,7 @@ struct ScheduleView: View {
                         }
                     }.tabViewStyle(.page(indexDisplayMode:.never)).frame(height:840)
                 }
-            }.padding(.horizontal,18).padding(.top,22).padding(.bottom,30)
+            }.padding(.horizontal,10).padding(.top,8).padding(.bottom,30)
         }.foregroundColor(.tguInk)
         .sheet(item: $selected) { CourseEditor(course: $0) }
         .sheet(item: $draft) { CourseEditor(course: $0) }
@@ -85,7 +83,7 @@ struct ScheduleView: View {
     }
     private func control(_ title: String,_ label: String,action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.system(size:16)).foregroundColor(.tguInk).frame(width:34,height:34).background(Color.white).cornerRadius(14).overlay(RoundedRectangle(cornerRadius:14).stroke(Color(rgb:0xe0e0e0)))
+            Text(title).font(.system(size:16)).foregroundColor(.tguInk).frame(width:34,height:34).background(Color.tguCard).cornerRadius(12)
         }.accessibilityLabel(label)
     }
     private func period(_ y: CGFloat) -> Int { max(1,min(13,1+Int((y-52)/60))) }
@@ -138,9 +136,9 @@ struct ScheduleView: View {
                     VStack(spacing: 3) {
                         Text(today ? "今" : ["一","二","三","四","五","六","日"][day-1]).font(.system(size: 10.5))
                         Text("\(AppModel.calendar.component(.day,from: date))").font(.system(size: 13,weight: .bold))
-                    }.frame(height: 52).foregroundColor(today ? .tguRed : .tguInk)
+                    }.frame(height: 52).foregroundColor(today ? .white : .tguInk).frame(width:w).background(today ? Color.tguBlue : .clear).cornerRadius(10)
                     ForEach(0..<13) { _ in
-                        Rectangle().stroke(Color.black.opacity(0.055),lineWidth: 0.5).frame(width: w,height: 60)
+                        Rectangle().stroke(NishiTheme.hairline.opacity(0.48),lineWidth: 0.5).frame(width: w,height: 60)
                     }
                 }.background(today ? Color.tguBlue.opacity(0.04) : .clear)
             }
@@ -158,10 +156,10 @@ struct ScheduleView: View {
                     if !c.teacher.isEmpty { Text(c.teacher) }
                     if !c.room.isEmpty { Text(c.room) }
                 }.font(.system(size: 9.4)).lineLimit(1).minimumScaleFactor(0.65)
-                    .frame(maxWidth: .infinity).padding(.vertical,2).background(Color.white.opacity(0.5)).cornerRadius(6)
+                    .frame(maxWidth: .infinity).padding(.vertical,2).background(Color.tguCard.opacity(0.35)).cornerRadius(6)
             }
         }.padding(3).frame(width: max(1,w-3),height: CGFloat(span*60-4),alignment: .top)
-            .foregroundColor(c.tint(false)).background(c.tint(true)).cornerRadius(11)
+            .foregroundColor(c.tint(false)).background(c.tint(true)).cornerRadius(6)
             .offset(x: 35.5+CGFloat(c.day-1)*w,y: 54+CGFloat(c.start-1)*60)
     }
 }
@@ -171,9 +169,11 @@ extension Course {
         let hash = name.utf16.reduce(Int32(0)) { ($0 &* 31) &+ Int32($1) }
         let hues: [Double] = [0,25,50,85,130,165,195,225,265,300,330,355]
         let h = hues[Int(hash.magnitude)%12]/360
-        let l = fill ? 0.90 : 0.36
-        let v = l + (fill ? 0.68 : 0.52)*min(l,1-l)
-        return Color(hue: h,saturation: 2*(1-l/v),brightness: v)
+        return Color(uiColor: UIColor { traits in
+            let dark = traits.userInterfaceStyle == .dark
+            return UIColor(hue:CGFloat(h),saturation:fill ? (dark ? 0.36 : 0.22) : (dark ? 0.40 : 0.68),
+                           brightness:fill ? (dark ? 0.24 : 0.96) : (dark ? 0.94 : 0.34),alpha:1)
+        })
     }
 }
 
@@ -198,7 +198,7 @@ struct TodayCard: View {
         let tag = next == nil ? "今天" : gap <= 0 ? "上课中" : gap <= 45 ? "马上上课" : "下一节课"
         let ahead = courses.filter { $0.day > day && $0.active(in:school.week ?? -1) }.sorted { ($0.day,$0.start) < ($1.day,$1.start) }.first
         let remaining = gap <= 0 ? "还剩 \(end-now) 分钟" : gap >= 60 ? "还有 \(gap/60) 小时 \(gap%60) 分" : "还有 \(gap) 分钟"
-        return TguCard {
+        return VStack(alignment:.leading) {
             VStack(alignment: .leading,spacing: 4) {
                 HStack(spacing: 8) {
                     Text(tag).padding(5).background(Color.tguBlueSoft).cornerRadius(8)
@@ -210,6 +210,7 @@ struct TodayCard: View {
                 Text(next.map { [$0.teacher,$0.room].filter { !$0.isEmpty }.joined(separator:" · ") } ?? ahead.map { "周\($0.day) \($0.name)" } ?? "本周暂无后续课程")
                     .font(.system(size: 12.5)).foregroundColor(.tguSub)
             }
-        }
+        }.padding(18).frame(maxWidth:.infinity,alignment:.leading)
+            .background(LinearGradient(colors:[Color.tguBlue.opacity(0.18),Color.teal.opacity(0.10)],startPoint:.topLeading,endPoint:.bottomTrailing)).cornerRadius(22)
     }
 }

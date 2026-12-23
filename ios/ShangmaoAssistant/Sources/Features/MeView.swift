@@ -19,7 +19,8 @@ struct MeView: View {
     var body: some View {
         ScrollView {
             VStack(alignment:.leading,spacing: 14) {
-                HStack(spacing:14) {
+                Text("我的").font(.largeTitle.bold())
+                TguCard { HStack(spacing:14) {
                     Image(uiImage: UIImage(data:image) ?? UIImage(named:"school_crest") ?? UIImage())
                         .resizable().scaledToFill().frame(width:60,height:60).clipShape(Circle())
                     VStack(alignment:.leading,spacing:3) {
@@ -28,17 +29,17 @@ struct MeView: View {
                     }
                     Spacer()
                     Button("设置") { panel = .settings }
-                }
+                } }
                 section("课程与同步") {
                     row("✏️","改名字","当前：" + nick) { draft = nick; rename = true }
                     row("🖼️","换 Logo","只改这里的头像（默认校徽）") { panel = .profile }
                     row("🔄","同步课表",sync.isEmpty ? "登录教务并获取课表" : sync) { panel = .login }
                 }
-                section("学习") {
+                section("学业与成绩") {
                     row("📊","学业统计","学期进度 · 周课时 · 考试周") { panel = .stats }
                     row("🎓","成绩与绩点","手动录入与加权计算") { panel = .grades }
                 }
-                section("系统与支持") {
+                section("外观与数据") {
                     row("⚙️","设置","学期 · 课表数据 · 欢迎页") { panel = .settings }
                     row("🔔","通知与权限","在系统设置中管理提醒和相机权限") {
                         if let url = URL(string:UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

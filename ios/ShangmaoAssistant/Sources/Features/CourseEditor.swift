@@ -13,12 +13,23 @@ struct CourseEditor: View {
     @State var deleting = false
     var body: some View {
         Form {
-            Section(course.name.isEmpty ? "添加课程" : "课程详情") {
+            Section {
+                HStack {
+                    NishiIconBadge(systemName:"book.closed",tint:course.tint(false),size:42)
+                    VStack(alignment:.leading) {
+                        Text(course.name.isEmpty ? "添加课程" : course.name).font(.headline)
+                        Text(SchoolPeriods.timeRange(course)).font(.caption).foregroundColor(.secondary)
+                    }
+                }
+            }
+            Section("课程信息") {
                 TextField("课程名",text: $name)
                 TextField("教师",text: $teacher)
                 TextField("教室",text: $room)
                 Text("周\(course.day) 第 \(course.start)-\(course.end) 节 · \(SchoolPeriods.timeRange(course))")
-                TextField("课程笔记",text: $note)
+            }
+            Section("课程笔记") {
+                TextEditor(text:$note).frame(minHeight:72)
             }
             Section("共 \(weeks.count) 周 · 已过 \(weeks.filter { $0 < model.week }.count) 周 · \(weeks.contains(model.week) ? "本周有课" : "本周没课")") {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()),count: 6)) {

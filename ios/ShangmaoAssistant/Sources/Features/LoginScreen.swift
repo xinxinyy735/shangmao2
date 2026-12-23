@@ -19,9 +19,10 @@ struct LoginScreen: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                Text("教务登录（接口）")
+                NishiIconBadge(systemName:"calendar",tint:.tguBlue,size:58)
+                Text("教务登录")
                     .font(.system(size: 26, weight: .bold))
-                Text("直连学校接口，不打开网页")
+                Text("使用教务账号，同步本学期课表")
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
 
@@ -32,16 +33,16 @@ struct LoginScreen: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .padding(14)
-                    .background(Color.white)
+                    .background(Color.tguCard)
                     .cornerRadius(16)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.08), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(NishiTheme.hairline.opacity(0.6), lineWidth: 1))
 
                 SecureField("密码", text: $pass)
                     .textContentType(.password)
                     .padding(14)
-                    .background(Color.white)
+                    .background(Color.tguCard)
                     .cornerRadius(16)
-                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.black.opacity(0.08), lineWidth: 1))
+                    .overlay(RoundedRectangle(cornerRadius: 16).stroke(NishiTheme.hairline.opacity(0.6), lineWidth: 1))
 
                 if !msg.isEmpty {
                     Text(msg).font(.system(size: 13)).foregroundColor(.red)
@@ -60,7 +61,7 @@ struct LoginScreen: View {
                     }
                     .padding(.vertical, 15)
                     .background(Color.tguBlue)
-                    .cornerRadius(26)
+                    .cornerRadius(14)
                 }
                 .disabled(busy)
 

@@ -21,6 +21,7 @@ struct SettingsView: View {
     init(initialSetup:Bool = false) { self.initialSetup = initialSetup }
     @Environment(\.dismiss) var dismiss
     @EnvironmentObject var model: AppModel
+    @AppStorage("appearance") private var appearance = 0
     @AppStorage("glass") var glass = 50.0
     @AppStorage("termLabel") var label = "2026-2027学年 第1学期"
     @AppStorage("termStart") var start = "2026-09-07"
@@ -93,7 +94,13 @@ struct SettingsView: View {
                     Button("导出课表 JSON") { exporting = true }
                     Button("清空本机课表",role:.destructive) { clear = true }
                 }
-                Section("卡片不透明度") {
+                Section("外观与显示") {
+                    Picker("外观模式",selection:$appearance) {
+                        Text("跟随系统").tag(0)
+                        Text("浅色").tag(1)
+                        Text("深色").tag(2)
+                    }
+                    Text("卡片不透明度").font(.caption).foregroundColor(.secondary)
                     Slider(value:$glass,in:0...100,step:1)
                     Text("当前 \(Int(glass)) · 默认 50")
                 }
