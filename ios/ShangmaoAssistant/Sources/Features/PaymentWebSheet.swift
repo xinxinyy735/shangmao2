@@ -50,12 +50,15 @@ struct PaymentWebView: UIViewRepresentable {
             v.loadHTMLString(html, baseURL: base ?? URL(string: "https://wx.tenpay.com/"))
         } else if let s = urlString, let u = URL(string: s) {
             if let base = base {
-                // 从校方支付结果页同源跳转，带上校方 Referer
-                var allowed = CharacterSet.alphanumerics
-                allowed.insert(charactersIn: "-._~")
-                let esc = s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
+                // 从校方支付结果页同源跳转，带上校方 Referer。
+                // 注意：URL 必须原样放进 JS 字符串（只转义反斜杠/单引号）；整体 percent-encode 会变成相对地址，
+                // 页面会跳到 http://onecard…/payment/https%3A%2F%2F… 导致白屏。
+                let js = s.replacingOccurrences(of: "\\", with: "\\\\")
+                    .replacingOccurrences(of: "'", with: "\\'")
+                    .replacingOccurrences(of: "\n", with: "")
+                    .replacingOccurrences(of: "\r", with: "")
                 let page = "<html><head><meta name=\"referrer\" content=\"origin\"></head><body>"
-                    + "<script>location.replace('" + esc + "')</script></body></html>"
+                    + "<script>location.replace('" + js + "')</script></body></html>"
                 v.loadHTMLString(page, baseURL: base)
             } else {
                 v.load(URLRequest(url: u))
