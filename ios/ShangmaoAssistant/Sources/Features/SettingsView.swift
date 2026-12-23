@@ -1,4 +1,5 @@
 import SwiftUI
+import CryptoKit
 import ShangmaoCore
 import UniformTypeIdentifiers
 
@@ -33,6 +34,16 @@ struct SettingsView: View {
     @State private var pending = ""
     @State private var confirm = false
     @State private var result = ""
+    @State private var showCode = false
+    @State private var code = ""
+    @AppStorage("local.shower") private var shower = false
+    private var draftWeek:Binding<Int> {
+        Binding(get:{ TeachingDay(date:Date(),monday:date,count:count).page },set:{ target in
+            let cal = AppModel.calendar
+            let days = (target-1)*7 + AppModel.todayWeekday()-1
+            date = cal.date(byAdding:.day,value:-days,to:cal.startOfDay(for:Date())) ?? date
+        })
+    }
     private var formatter: DateFormatter {
         let f = DateFormatter()
         f.calendar = AppModel.calendar
@@ -53,7 +64,7 @@ struct SettingsView: View {
         if length != String(count) || start != formatter.string(from:date) {
             start = formatter.string(from:date)
             length = String(count)
-            model.setWeek(AppModel.semesterWeek())
+            model.refreshDay(reset:true)
             Reminders.reschedule(courses:model.courses)
         }
         term = id
@@ -75,7 +86,7 @@ struct SettingsView: View {
                         .environment(\.timeZone,AppModel.calendar.timeZone)
                     Stepper("共 \(count) 周",value:$count,in:1...52)
                     Button("保存学期设置") { saveTerm() }
-                    Stepper("当前第 \(model.week) 周",value:Binding(get:{model.week},set:{model.setWeek($0)}),in:1...AppModel.total)
+                    Stepper("当前第 \(draftWeek.wrappedValue) 周",value:draftWeek,in:1...count)
                 }
                 Section("课表数据") {
                     Button("导入教务 HTML 或课表 JSON") { importing = true }
@@ -87,14 +98,34 @@ struct SettingsView: View {
                     Text("当前 \(Int(glass)) · 默认 50")
                 }
                 if !initialSetup {
+                    if shower { Section { Toggle("宿舍淋浴",isOn:$shower) } }
                     Section("启动与引导") {
                         Button("重新查看欢迎页") { dismiss(); ready = false }
                     }
                 }
                 Link("反馈问题",destination:URL(string:"https://github.com/xinxinyy735/shangmao2/issues")!)
             }
-            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .sheet(isPresented:$showCode,onDismiss:{ code = "" }) {
+                NavigationView {
+                    Form { SecureField("输入代码",text:$code).textInputAutocapitalization(.never).autocorrectionDisabled() }
+                    .toolbar {
+                        ToolbarItem(placement:.cancellationAction) { Button("取消") { showCode = false } }
+                        ToolbarItem(placement:.confirmationAction) {
+                            Button("确定") {
+                                let hash = SHA256.hash(data:Data(code.utf8)).map { String(format:"%02x",$0) }.joined()
+                                if hash == "b18548644669a4218e9a46cb4a30a74f5e6e882f6b3b3a8feaac9b6b9cacad50" { shower = true }
+                                showCode = false
+                            }
+                        }
+                    }
+                }.navigationViewStyle(.stack)
+            }
             .toolbar {
+                ToolbarItem(placement:.principal) {
+                    Text("设置").font(.headline).padding(8).contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration:1.2) { if !initialSetup { showCode = true } }
+                }
                 ToolbarItem(placement:.confirmationAction) {
                     Button(initialSetup ? "下一步 · 登录" : "完成") { if saveTerm() { dismiss() } }
                 }

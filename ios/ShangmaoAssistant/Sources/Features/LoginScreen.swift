@@ -127,10 +127,7 @@ struct LoginScreen: View {
                 }
                 DispatchQueue.main.async {
                     model.apply(json: json)
-                    if !courses.contains(where:{ $0.active(in:model.week) }),
-                       let first = (1...AppModel.total).first(where:{ week in courses.contains { $0.active(in:week) } }) {
-                        model.setWeek(first)
-                    }
+                    model.refreshDay(reset:true)
                     Reminders.reschedule(courses: model.courses)
                     UserDefaults.standard.set("已同步 " + AppModel.todayText(),forKey:"lastSync")
                     UserDefaults.standard.set(true, forKey: "firstLoginDone")

@@ -8,8 +8,18 @@ struct AgendaView: View {
     @AppStorage(Reminders.keyAt) private var remindAtStart = true
 
     @State private var selected: Course?
+    private var school:TeachingDay {
+        #if targetEnvironment(simulator)
+        if UserDefaults.standard.bool(forKey:"previewAgenda") {
+            let today = AppModel.calendar.startOfDay(for:Date())
+            let date = today.addingTimeInterval(8*3600+15*60)
+            return AppModel.teachingDay(date)
+        }
+        #endif
+        return model.day
+    }
     private func status(_ c:Course) -> some View {
-        let now = SchoolPeriods.nowMinutes()
+        let now = school.minute
         let a = SchoolPeriods.winter.first { $0.index == c.start }.map { SchoolPeriods.minutes($0.start) } ?? 0
         let b = SchoolPeriods.winter.first { $0.index == c.end }.map { SchoolPeriods.minutes($0.end) } ?? 0
         let color:Color = now < a ? .tguBlue : now < b ? .tguRed : .tguSub
@@ -17,13 +27,12 @@ struct AgendaView: View {
             .font(.system(size:12,weight:.bold)).padding(6).foregroundColor(color).background(color.opacity(0.09)).cornerRadius(9)
     }
     var body: some View {
-        let today = AppModel.todayWeekday()
-        let todayList = model.courses
-            .filter { $0.day == today && $0.active(in: model.week) }
-            .sorted { $0.start < $1.start }
+        let todayList = school.courses(model.courses)
+        let active = todayList.first(where:school.live)
+        let weekLabel = school.week.map { "第 \($0) 周" } ?? "学期外"
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
-                TguPageHeader(title: "日程", sub: "\(AppModel.dayLabel) · 第 \(model.week) 周")
+                TguPageHeader(title: "日程", sub: "\(AppModel.dayLabel) · \(weekLabel)")
                     .padding(.horizontal, 18)
 
                 if todayList.isEmpty {
@@ -34,7 +43,12 @@ struct AgendaView: View {
                         }.frame(maxWidth:.infinity)
                     }.padding(.horizontal,18)
                 }
-                ForEach(todayList) { c in
+                if let live = active {
+                    Button { selected = live } label: {
+                        ActiveLesson(course:live,minute:school.minute)
+                    }.buttonStyle(.plain).padding(.horizontal,18)
+                }
+                ForEach(todayList.filter { $0 != active }) { c in
                     Button { selected = c } label: {
                         TguCard {
                             VStack(alignment:.leading,spacing:4) {
@@ -100,5 +114,31 @@ struct AgendaView: View {
         .onChange(of: remindBefore) { _ in Reminders.reschedule(courses: model.courses) }
         .onChange(of: remindAtStart) { _ in Reminders.reschedule(courses: model.courses) }
         .background(Color.tguBg)
+    }
+}
+
+private struct ActiveLesson: View {
+    let course:Course
+    let minute:Int
+    var body:some View {
+        let end = SchoolPeriods.minutes(SchoolPeriods.winter[course.end-1].end)
+        VStack(alignment:.leading,spacing:10) {
+            HStack(spacing:6) {
+                Circle().fill(Color(rgb:0xffd34d)).frame(width:7,height:7)
+                Text("正在进行")
+                Spacer()
+                Text("还剩 \(end-minute) 分钟下课").monospacedDigit()
+            }.font(.system(size:12,weight:.medium))
+            Text(course.name).font(.system(size:23,weight:.heavy))
+            HStack {
+                Text(SchoolPeriods.timeRange(course)).font(.system(size:13))
+                Text("第 \(course.start)-\(course.end) 节").font(.system(size:11))
+                    .padding(.horizontal,7).padding(.vertical,3).background(Color.white.opacity(0.2)).cornerRadius(7)
+            }
+            Label([course.room.isEmpty ? "地点待定" : course.room,course.teacher].filter { !$0.isEmpty }.joined(separator:" · "),
+                  systemImage:"mappin.and.ellipse").font(.system(size:13))
+        }.foregroundColor(.white).padding(18)
+        .background(LinearGradient(colors:[Color(rgb:0xab2f9d),Color(rgb:0x861f81),Color(rgb:0x6d1a72)],startPoint:.topLeading,endPoint:.bottomTrailing))
+        .cornerRadius(26).shadow(color:Color(rgb:0x7a1f78).opacity(0.22),radius:12,y:7)
     }
 }

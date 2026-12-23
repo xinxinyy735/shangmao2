@@ -10,7 +10,10 @@ struct ShangmaoApp: App {
     var body: some Scene {
         WindowGroup { RootView().environmentObject(model).environmentObject(checkout)
             .onChange(of:phase) { state in
-                if state == .active { checkout.resume() }
+                if state == .active { checkout.resume(); model.refreshDay() }
+            }
+            .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { time in
+                if phase == .active && Int(time.timeIntervalSince1970 / 60) != model.lastMinute { model.refreshDay() }
             }
             .onOpenURL { url in
                 // 支付完成后微信/支付宝会跳到 shangmao2://pay/result?...（App 自定义 scheme）→ 回到助手界面
@@ -27,11 +30,28 @@ extension Notification.Name {
 
 final class AppModel: ObservableObject {
     @Published var courses: [Course] = []
-    @Published var week: Int = 1
+    @Published private(set) var day = AppModel.teachingDay()
+    @Published var previewWeek: Int?
+    var week:Int { day.page }
+    var displayedWeek:Int { min(AppModel.total,previewWeek ?? week) }
+
+    static func teachingDay(_ date:Date = Date()) -> TeachingDay {
+        TeachingDay(date:date,monday:semesterStart(),count:total)
+    }
+    var lastMinute = Int(Date().timeIntervalSince1970 / 60)
+    func refreshDay(reset:Bool = false) {
+        lastMinute = Int(Date().timeIntervalSince1970 / 60)
+        let next = Self.teachingDay()
+        if reset || next.week != day.week || next.weekday != day.weekday {
+            previewWeek = nil
+            day = next
+        } else if next.minute != day.minute {
+            day = next
+        }
+    }
 
     let creds = Creds()
     private let coursesKey = "sm.courses.v2"
-    private let weekKey = "sm.week.v2"
 
     init() {
         if let data = UserDefaults.standard.data(forKey: coursesKey),
@@ -40,14 +60,18 @@ final class AppModel: ObservableObject {
         }
         #if targetEnvironment(simulator)
         if ProcessInfo.processInfo.arguments.contains("-previewTab") {
+            if UserDefaults.standard.bool(forKey:"previewAgenda") {
+                let day = AppModel.todayWeekday()
+                courses = [Course(name:"商务沟通",teacher:"王老师",room:"A203",day:day,start:1,end:2,ranges:[[1,18]]),
+                           Course(name:"高等数学",teacher:"陈老师",room:"A105",day:day,start:3,end:4,ranges:[[1,18]])]
+                return
+            }
             courses = ["大学英语","高等数学","体育","跨境电子商务实务","商务沟通","会计基础","信息技术"].enumerated().map { index, title in
                 let start = (index % 3)*2+1
                 return Course(name:title,teacher:"王老师",room:"A20"+String(index),day:index+1,start:start,end:start+1,ranges:[[1,18]])
             }
         }
         #endif
-        let w = UserDefaults.standard.integer(forKey: weekKey)
-        week = min(AppModel.total,w > 0 ? w : AppModel.semesterWeek())
     }
 
     static var calendar: Calendar {
@@ -73,14 +97,6 @@ final class AppModel: ObservableObject {
         return calendar.date(from: c) ?? Date()
     }
 
-    static func semesterWeek() -> Int {
-        let cal = calendar
-        let days = cal.dateComponents([.day],
-                                      from: cal.startOfDay(for: semesterStart()),
-                                      to: cal.startOfDay(for: Date())).day ?? 0
-        return max(1, days / 7 + 1)
-    }
-
     static func todayWeekday() -> Int {
         let w = calendar.component(.weekday, from: Date())
         return w == 1 ? 7 : w - 1
@@ -102,18 +118,12 @@ final class AppModel: ObservableObject {
         if let data = try? JSONEncoder().encode(courses) {
             UserDefaults.standard.set(data, forKey: coursesKey)
         }
-        UserDefaults.standard.set(week, forKey: weekKey)
     }
 
     func apply(json: String) {
         let list = Course.parse(json: json)
         if list.isEmpty { return }
         courses = list
-        save()
-    }
-
-    func setWeek(_ w: Int) {
-        week = min(AppModel.total, max(1, w))
         save()
     }
 

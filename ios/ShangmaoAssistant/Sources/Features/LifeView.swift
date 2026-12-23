@@ -4,6 +4,7 @@ import CoreImage
 import ShangmaoCore
 
 struct LifeView: View {
+    @AppStorage("local.shower") private var shower = false
     @State private var webTitle = ""
     @State private var webURL = ""
     @State private var showWeb = false
@@ -83,17 +84,19 @@ struct LifeView: View {
                         if laundryReady { laundry } else { pgLoginSheet }
                     }
                 }.padding(.horizontal,18)
-                tile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录") {
-                    open("宿舍淋浴","https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/")
+                if shower {
+                    tile("🚿","宿舍淋浴","浴室预约 · 用水码 · 今日记录") {
+                        open("宿舍淋浴","https://nct.jsbc.edu.cn/user/?hostFlag=weCom&isWanxiaoBind=0&redirectFlag=User&state=login#/")
+                    }
                 }
                 TguCard {
                     VStack(alignment: .leading, spacing: 0) {
-                        Text("快递").font(.system(size: 13, weight: .bold)).foregroundColor(.tguSub)
+                        Label("取快递", systemImage:"shippingbox.fill").font(.system(size:16,weight:.bold)).foregroundColor(.tguBlue)
                             .padding(.top, 10).padding(.bottom, 4)
                         HStack(spacing: 8) {
-                            shipButton("菜鸟") { openApp("cainiao://", fallback: "https://m.cainiao.com") }
-                            shipButton("淘宝") { openApp("taobao://", fallback: "https://m.taobao.com") }
-                            shipButton("拼多多") { openApp("pinduoduo://", fallback: "https://mobile.yangkeduo.com") }
+                            shipButton("菜鸟","菜",0x1b66ce) { openApp("cainiao://", fallback: "https://m.cainiao.com") }
+                            shipButton("淘宝","淘",0xe85408) { openApp("taobao://", fallback: "https://m.taobao.com") }
+                            shipButton("拼多多","拼",0xd92d42) { openApp("pinduoduo://", fallback: "https://mobile.yangkeduo.com") }
                         }
                         .padding(.bottom, 10)
                     }
@@ -270,16 +273,18 @@ struct LifeView: View {
         return lines.joined(separator: "\n")
     }
 
-    private func shipButton(_ title: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Text(title).font(.system(size: 13, weight: .semibold))
-                .foregroundColor(.tguBlue)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
-                .background(Color.tguBlueSoft)
-                .cornerRadius(12)
-        }
-        .buttonStyle(.plain)
+    private func shipButton(_ title:String,_ mark:String,_ rgb:Int,action:@escaping () -> Void) -> some View {
+        let tint = Color(rgb:rgb)
+        return Button(action:action) {
+            VStack(spacing:8) {
+                Text(mark).font(.system(size:20,weight:.heavy)).foregroundColor(.white)
+                    .frame(width:38,height:38).background(tint).cornerRadius(13)
+                HStack(spacing:3) {
+                    Text(title).font(.system(size:14,weight:.semibold)).foregroundColor(.tguInk)
+                    Image(systemName:"arrow.up.right").font(.system(size:10,weight:.bold)).foregroundColor(tint)
+                }
+            }.frame(maxWidth:.infinity).padding(.vertical,13).background(tint.opacity(0.08)).cornerRadius(17)
+        }.buttonStyle(.plain).accessibilityLabel("打开" + title)
     }
 
     private func daysToCet() -> Int {

@@ -26,12 +26,9 @@ enum Reminders {
         let semStart = AppModel.semesterStart()
         for off in 0..<7 {
             guard let day = cal.date(byAdding: .day, value: off, to: now) else { continue }
-            let wd = cal.component(.weekday, from: day)
-            let dayIdx = wd == 1 ? 7 : wd - 1
             let sod = cal.startOfDay(for: day)
-            let days = cal.dateComponents([.day], from: cal.startOfDay(for: semStart), to: sod).day ?? 0
-            let wk = days / 7 + 1
-            for c in courses where c.day == dayIdx && c.active(in: wk) {
+            let school = TeachingDay(date:day,monday:semStart,count:AppModel.total)
+            for c in school.courses(courses) {
                 guard let p = SchoolPeriods.winter.first(where: { $0.index == c.start }) else { continue }
                 let m = SchoolPeriods.minutes(p.start)
                 guard let base = cal.date(byAdding: .minute, value: m, to: sod) else { continue }
