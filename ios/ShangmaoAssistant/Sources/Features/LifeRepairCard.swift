@@ -1,5 +1,4 @@
 import SwiftUI
-import SafariServices
 import ShangmaoCore
 
 struct LifeRepairCard: View {
@@ -23,27 +22,12 @@ struct LifeRepairCard: View {
         .sheet(item: $panel) { target in
             switch target {
             case .apply:
-                if let url = PortalApi.shared.repairFormURL {
-                    RepairForm(url: url).ignoresSafeArea()
-                } else {
-                    Text("无法打开学校报修页面")
-                }
+                RepairApplyView()
             case .progress:
                 RepairProgress()
             }
         }
     }
-}
-
-private struct RepairForm: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> SFSafariViewController {
-        let browser = SFSafariViewController(url: url)
-        browser.dismissButtonStyle = .close
-        browser.preferredControlTintColor = UIColor(Color.tguBlue)
-        return browser
-    }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 }
 
 private struct RepairProgress: View {

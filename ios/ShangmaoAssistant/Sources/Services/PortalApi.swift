@@ -57,14 +57,15 @@ final class PortalApi {
     // Called only on the background sync worker. Foundation handles content encoding,
     // response framing and scoped cookies, including on intermediate redirects.
     private func send(_ session:URLSession, _ url:URL, _ method:String,
-                      _ headers:[String:String], _ body:String?) -> Resp {
+                      _ headers:[String:String], _ body:String?, binary:Data? = nil) -> Resp {
         let result = ResponseBox()
         guard url.absoluteString.hasPrefix(client + "/") else { return result.value }
         var request = URLRequest(url:url)
         request.httpMethod = method
         request.httpShouldHandleCookies = true
         for (key,value) in headers { request.setValue(value,forHTTPHeaderField:key) }
-        if let body = body, method != "GET" { request.httpBody = Data(body.utf8) }
+        if let binary = binary { request.httpBody = binary }
+        else if let body = body, method != "GET" { request.httpBody = Data(body.utf8) }
         let task = session.dataTask(with:request) { data,response,error in
             defer { result.ready.signal() }
             guard error == nil, let http = response as? HTTPURLResponse else { return }
@@ -630,7 +631,7 @@ final class PortalApi {
                  "X-Requested-With": "XMLHttpRequest",
                  "Accept": "application/json, text/javascript, */*; q=0.01",
                  "Origin": client,
-                 "Referer": client + xgPath + "/xsfw/sys/sswsapp/*default/index.do"]
+                 "Referer": client + xgPath + "/xsfw/sys/" + xgApp + "/*default/index.do"]
         let r = raq(client + xgPath + path, method: "POST", headers: h, body: body)
         guard let d = r.text.data(using: .utf8),
               let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return [:] }
@@ -666,16 +667,28 @@ final class PortalApi {
     }
 
     /// 我的报修（ssbxapp）
-    var repairFormURL: URL? {
-        URL(string: client + xgPath + "/xsfw/sys/ssbxapp/*default/index.do#/wybx")
-    }
-
-    func repairList(userId: String) throws -> [RepairRecord] {
+    func prepareRepair() {
         if xgApp != "ssbxapp" { xgLogin("ssbxapp") }
         _ = xgPost("/xsfw/sys/funauthapp/api/changeAppRole/ssbxapp/ba18bbd2153f4a698f3095d95daa9043.do?enlink-vpn")
         _ = xgPost("/xsfw/sys/swpubapp/indexmenu/getAppConfig.do?appId=4800608052951664&appName=ssbxapp&enlink-vpn")
         _ = xgPost("/xsfw/sys/swpubapp/userinfo/setXgCommonAppRole.do?enlink-vpn",
                    "requestParamStr={\"ROLEID\":\"ba18bbd2153f4a698f3095d95daa9043\"}")
+    }
+
+    func uploadRepair(_ images:[Data], reference:String) -> String? {
+        let boundary = "Repair-" + UUID().uuidString
+        guard let session = timetableSession, let url = URL(string:client + xgPath + "/xsfw/sys/ssbxapp/modules/wybx/upload.do?enlink-vpn") else { return nil }
+        let headers = ["Content-Type":"multipart/form-data; boundary=" + boundary,
+                       "User-Agent":ua, "Origin":client, "X-Requested-With":"XMLHttpRequest",
+                       "Referer":client + xgPath + "/xsfw/sys/ssbxapp/*default/index.do"]
+        let result = send(session,url,"POST",headers,nil,binary:RepairApplication.multipart(images,boundary:boundary,reference:reference))
+        guard (200..<300).contains(result.status),
+              let json = try? JSONSerialization.jsonObject(with:Data(result.text.utf8)) as? [String:Any] else { return nil }
+        return RepairApplication.attachment(json)
+    }
+
+    func repairList(userId: String) throws -> [RepairRecord] {
+        prepareRepair()
         let enc = TimetableParser.queryValue(userId)
         let j = xgPost("/xsfw/sys/ssbxapp/modules/bxjl/bxjlcxbg.do?enlink-vpn",
                        "BXR=" + enc + "&pageSize=12&pageNumber=1")
