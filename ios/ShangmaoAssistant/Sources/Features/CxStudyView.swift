@@ -247,8 +247,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 sem.signal()
             }.resume()
             _ = sem.wait(timeout: .now() + 30)
+            let quoted = self?.jsonString(text) ?? "\"\""
             DispatchQueue.main.async {
-                let js = "window.CX && window.CX._respond(0, \(status), \(jsonString(text)));"
+                let js = "window.CX && window.CX._respond(0, \(status), \(quoted));"
                 self?.web.evaluateJavaScript(js, completionHandler: nil)
             }
         }
@@ -504,13 +505,20 @@ struct CxStudyView: View {
                     Button("选项") { showOptions = true }.font(.subheadline).buttonStyle(.bordered).controlSize(.small)
                 }
                 ProgressView(value: Double(session.enginePercent), total: 100)
-                Text(session.enginePercent > 0 ? "进度 \(session.enginePercent)% · \(session.enginePhase)" : (session.engineRunning ? "任务运行中…" : "选课程后弹窗选择要刷的内容"))
+                Text(engineStatusText)
                     .font(.caption).foregroundColor(.secondary)
                 if !session.engineLogs.isEmpty {
                     Button("查看日志（\(session.engineLogs.count)）") { showEngineLog = true }.font(.caption)
                 }
             }
         }
+    }
+
+    private var engineStatusText: String {
+        if session.enginePercent > 0 {
+            return "进度 \(session.enginePercent)% · \(session.enginePhase)"
+        }
+        return session.engineRunning ? "任务运行中…" : "选课程后弹窗选择要刷的内容"
     }
 
     var body: some View {
