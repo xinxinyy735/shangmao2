@@ -641,14 +641,12 @@ struct CxStudyView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { session.startEngine() }
                 }
             }, onCancel: { pickerCourse = nil })
-            .presentationDetents([.medium])
         }
         .sheet(isPresented:$showOptions) {
             EngineOptionsSheet(options:$engineOptionToggles) { session.options = engineOptionToggles.payload(); showOptions = false }
-                .presentationDetents([.medium])
         }
         .sheet(isPresented:$showEngineLog) {
-            EngineLogSheet(lines: session.engineLogs).presentationDetents([.large])
+            EngineLogSheet(lines: session.engineLogs)
         }
         .onAppear {
             guard !started else { return }
