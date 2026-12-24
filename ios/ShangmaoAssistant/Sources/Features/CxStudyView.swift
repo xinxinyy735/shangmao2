@@ -632,10 +632,11 @@ struct CxStudyView: View {
         }.padding(.vertical).tint(.tguBlue)
         .background(Color.tguBg.ignoresSafeArea())
         .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer) }
-        .sheet(item:$pickerCourse) { course in ModulePickerSheet(courseName: course.name,
+        .sheet(isPresented: Binding(get: { pickerCourse != nil }, set: { if !$0 { pickerCourse = nil } })) { ModulePickerSheet(courseName: pickerCourse?.name ?? "", 
             onPick: { mode in
+                guard let picked = pickerCourse else { return }
                 pickerCourse = nil
-                session.enter(course, module: module)
+                session.enter(picked, module: module)
                 if mode == "章节" || mode == "作业" || mode == "考试" || mode == "签到" {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { session.startEngine() }
                 }
