@@ -9,7 +9,7 @@ function script(name) {
 }
 const list = script("cx-list"), chapters = script("cx-chapters");
 function parse(response, origin="https://mooc1-api.chaoxing.com") {
-  return list.runInNewContext({URL, location:{origin,pathname:"/mycourse/backclazzdata"},
+  return list.runInNewContext({URL, URLSearchParams, location:{origin,pathname:"/mycourse/backclazzdata"},
     document:{body:{innerText:JSON.stringify(response)}}});
 }
 assert.equal(parse({result:0}),null);
@@ -17,7 +17,7 @@ assert.equal(parse({channelList:[]},"https://example.org"),null);
 assert.equal(parse({result:1,channelList:[]}).length,0);
 assert.equal(parse({channelList:[{}]}),null);
 const item = {id:42,name:"示例课",teacherfactor:"教师",jobCount:4,jobFinishCount:0,
-  courseSquareUrl:"https://mooc1.chaoxing.com/mycourse/studentstudy?classId=2"};
+  courseSquareUrl:"https://mooc1.chaoxing.com/mycourse/studentstudy?classId=10"};
 const group = (id,...data) => ({content:{id,course:{data}}});
 const rows = parse({channelList:[group(10,item,item),group(11,{...item,jobFinishCount:4}),
   group(12,{...item,jobFinishCount:5,courseSquareUrl:"https://chaoxing.com.example.org"}),
@@ -30,6 +30,36 @@ assert.equal(rows[2].progress,null);
 assert.equal(rows[3].progress,null);
 assert.equal(rows[2].url,"https://v8.chaoxing.com/");
 assert.equal(rows[3].url,"https://v8.chaoxing.com/");
+const square = 'https://tsjy.chaoxing.com/plaza/app?courseId=42&classId=10&personId=71&userId=22';
+const enrolled = {...item, courseSquareUrl:square};
+const sample = {result:1, channelList:[{...group(10,enrolled), cpi:71},
+    {content:{...group(11,enrolled).content, cpi:72}}]};
+const classes = parse(sample);
+assert.equal(classes.length,2);
+assert.equal(classes[0].url,'https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse?courseid=42&clazzid=10&cpi=71&ut=s');
+assert.equal(classes[0].uid,'22');
+assert.equal(classes[1].uid,'');
+assert.match(classes[1].url,/clazzid=11&cpi=72&/);
+assert.equal(parse({channelList:[group(10,enrolled)]})[0].url,classes[0].url);
+assert.equal(parse({channelList:[group(10,{...enrolled,courseSquareUrl:square.replace('42','44')})]})[0].url,'https://v8.chaoxing.com/');
+function activities(payload) {
+  return list.runInNewContext({URL,URLSearchParams,location:new URL(classes[0].activities),
+    document:{body:{textContent:JSON.stringify(payload)}}});
+}
+assert.equal(activities({result:0}),null);
+assert.equal(activities({result:1,data:{}}),null);
+assert.equal(activities({result:1,data:{activeList:[]}}).length,0);
+const current = activities({result:1,data:{activeList:[
+  {id:4,status:1,nameOne:"本节签到",activeType:2}, {id:4,status:1,activeType:2},
+  {id:5,status:2,activeType:2}, {id:6,status:1,activeType:4,nameOne:'投票'},
+  {activeId:7,status:'1',activeType:'sign'}, {id:'abc',status:1,activeType:2}
+]}});
+assert.equal(current.length,2);
+const launch = new URL(current[0].url);
+assert.equal(launch.pathname,'/newsign/preSign');
+assert.equal(launch.searchParams.get('classId'),'10');
+assert.equal(launch.searchParams.get('courseId'),'42');
+assert.equal(launch.searchParams.get('activePrimaryId'),'4');
 function summary(labels) {
   return chapters.runInNewContext({location:{protocol:"https:",hostname:"mooc1.chaoxing.com"},
     document:{querySelectorAll:()=>labels.map((textContent,i)=>({id:"cur"+i,querySelector:()=>({textContent})}))}});
@@ -50,6 +80,8 @@ for(const [item,label] of [["刷课","章节"],["作业","作业"],["考试","�
   assert.equal(lookup(item,[[label,"/list"]]),"https://mooc1.chaoxing.com/list");
 }
 assert.equal(lookup("签到",[["签到","/sign"]]),"");
+assert.equal(lookup("签到",[["活动","/v2/apis/active/student/activelist"]]),"");
+assert.equal(lookup("刷课",[["章节","/plaza/app"]]),"");
 assert.equal(lookup("考试",[["考试","javascript:submit()"],["考试","https://chaoxing.com.fake/exam"]]),"");
 assert.equal(lookup("selection",[],"example.org"),"");
 assert.equal(lookup("selection",[]),"题目与选项");

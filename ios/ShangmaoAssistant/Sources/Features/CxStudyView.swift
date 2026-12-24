@@ -5,10 +5,14 @@ private struct CxItem: Decodable {
     struct Counts: Decodable { let done, total: Int }
     let name, teacher, url: String
     let progress: Counts?
+    let activities, uid: String?
 }
 
 private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
-    let web = WKWebView()
+    // Only the interactive browser is mounted. JSON never enters its navigation history.
+    @Published private(set) var web = WKWebView()
+    private var reader: WKWebView?
+    @Published private(set) var attendance: CxItem?
     let home = "https://v8.chaoxing.com/"
     let notices = "https://notice.chaoxing.com/pc/notice/myNotice"
     private let list = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1"
@@ -20,18 +24,83 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var generation = 0
     private var pending: WKNavigation?
 
-    override init() {
-        super.init()
-        web.navigationDelegate = self
-        web.uiDelegate = self
-        web.allowsBackForwardNavigationGestures = true
-    }
     private var checkingNotices = false
     private var menu = ""
+    private var timeout: DispatchWorkItem?
+
     func enter(_ item:CxItem, module:CxModule) {
+        if module == .attendance, let address = item.activities, !address.isEmpty {
+            fetch(address, course:item)
+        } else if let course = attendance {
+            var address = item.url
+            if let uid = course.uid, !uid.isEmpty { address += "&uid=" + uid }
+            open(address)
+        } else {
+            enterClass(item,module:module)
+        }
+    }
+
+    func enterClass(_ item:CxItem, module:CxModule) {
         open(item.url)
         if item.url != home { menu = module.rawValue }
     }
+
+    func reloadActivities() {
+        if let course = attendance, let url = course.activities { fetch(url,course:course) }
+        else { refresh() }
+    }
+
+    private func nextRequest() {
+        generation += 1
+        timeout?.cancel()
+        reader?.navigationDelegate = nil
+        reader?.stopLoading()
+        reader = nil
+        pending = nil
+        menu = ""
+        status = ""
+        chapters = ""
+        busy = true
+    }
+
+    private func fetch(_ address:String, course:CxItem?) {
+        guard let url = URL(string:address) else { return }
+        nextRequest()
+        web.navigationDelegate = nil
+        web.stopLoading()
+        browsing = false
+        attendance = course
+        courses = []
+        let view = WKWebView()
+        reader = view
+        view.navigationDelegate = self
+        pending = view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+        let limit = DispatchWorkItem { [weak self, weak view] in
+            guard let self = self, let view = view, self.reader === view else { return }
+            self.finishRead(nil, error:"学习通响应超时，请刷新重试。")
+        }
+        timeout = limit
+        DispatchQueue.main.asyncAfter(deadline:.now()+28, execute:limit)
+    }
+
+    private func finishRead(_ rows:[CxItem]?, error:String? = nil) {
+        timeout?.cancel()
+        reader?.navigationDelegate = nil
+        reader?.stopLoading()
+        reader = nil
+        busy = false
+        guard let rows = rows else {
+            status = error ?? (attendance == nil ? "未取得课程，请登录学习通，完成验证后点「课程列表」。" : "未能取得签到活动，请刷新或进入课程查看。")
+            return
+        }
+        courses = rows
+        if let course = attendance {
+            status = course.name + (rows.isEmpty ? " · 暂无进行中的签到" : " · \(rows.count) 个签到进行中")
+        } else {
+            status = rows.isEmpty ? "暂未找到课程，请确认已登录正确的学习通账号。" : "我的课程 · \(rows.count) 门"
+        }
+    }
+
     func selectedText(_ receive:@escaping (String)->Void) {
         evaluateMenu("selection",receive)
     }
@@ -43,18 +112,33 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             receive(value as? String ?? "")
         }
     }
-    func refresh() { open(list) }
+    func refresh() { fetch(list,course:nil) }
     func open(_ address: String) {
-        guard let url = URL(string: address) else { return }
-        generation += 1
-        menu = ""
+        guard let url = URL(string: address), url.scheme == "https" else { return }
+        nextRequest()
+        if !browsing || address == home || address == notices {
+            web.navigationDelegate = nil
+            web.stopLoading()
+            web = WKWebView()
+            web.navigationDelegate = self
+            web.uiDelegate = self
+            web.allowsBackForwardNavigationGestures = true
+        }
+        if address == home { attendance = nil }
         if address != home { checkingNotices = address == notices }
-        browsing = address != list
-        status = ""
-        chapters = ""
-        busy = true
-        courses = []
-        pending = web.load(URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 25))
+        browsing = true
+        pending = web.load(URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+    }
+
+    func webView(_ view:WKWebView, decidePolicyFor action:WKNavigationAction,
+                 decisionHandler:@escaping (WKNavigationActionPolicy)->Void) {
+        if view === web, let url = action.request.url, action.targetFrame?.isMainFrame != false,
+           ["/mycourse/backclazzdata","/v2/apis/active/student/activelist"].contains(url.path) {
+            decisionHandler(.cancel)
+            reloadActivities()
+            return
+        }
+        decisionHandler(.allow)
     }
     private func script(_ name: String) -> String {
         guard let url = Bundle.main.url(forResource: name, withExtension: "txt") else { return "" }
@@ -68,50 +152,62 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+        guard webView === web && browsing else { return }
         pending = navigation
         generation += 1
         chapters = ""
         status = ""
         busy = true
     }
+
+    private func route(_ target:String, attempt:Int = 0) {
+        let ticket = generation
+        evaluateMenu(target) { [weak self] address in
+            guard let self = self else { return }
+            if address == "chapters" { self.checkChapters(); return }
+            if !address.isEmpty { self.open(address); return }
+            if attempt < 3 {
+                DispatchQueue.main.asyncAfter(deadline:.now()+0.65) { [weak self] in
+                    guard let self = self, ticket == self.generation else { return }
+                    self.route(target,attempt:attempt+1)
+                }
+            } else {
+                self.status = "请在课程页选择「" + (target=="签到" ? "活动" : target=="刷课" ? "章节" : target) + "」。"
+            }
+        }
+    }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigation === pending else { return }
-        busy = false
-        if webView.url?.absoluteString == list { browsing = false }
-        if browsing {
-            if webView.url?.host == "passport2.chaoxing.com" || webView.url?.absoluteString == home {
-                status = "登录完成后点「" + (checkingNotices ? "通知中心" : "课程列表") + "」"
-                menu = ""
-                return
-            }
-            let target = menu
-            menu = ""
-            if !target.isEmpty {
-                evaluateMenu(target) { [weak self] address in
-                    if address.isEmpty {
-                        self?.status = "请在课程页选择「" + (target=="签到" ? "活动" : target=="刷课" ? "章节" : target) + "」。"
-                    } else { self?.open(address) }
+        if webView === reader {
+            let path = attendance == nil ? "/mycourse/backclazzdata" : "/v2/apis/active/student/activelist"
+            guard webView.url?.path == path else { finishRead(nil); return }
+            webView.evaluateJavaScript(script("cx-list")) { [weak self, weak webView] value, _ in
+                guard let self = self, let webView = webView, self.reader === webView else { return }
+                guard let rows = value as? [[String:Any]],
+                      let data = try? JSONSerialization.data(withJSONObject:rows),
+                      let items = try? JSONDecoder().decode([CxItem].self,from:data) else {
+                    self.finishRead(nil)
+                    return
                 }
+                self.finishRead(items)
             }
             return
         }
-        let current = generation
-        web.evaluateJavaScript(script("cx-list")) { [weak self] value, _ in
-            guard let self = self, current == self.generation else { return }
-            guard let rows = value as? [[String: Any]],
-                  let data = try? JSONSerialization.data(withJSONObject: rows),
-                  let items = try? JSONDecoder().decode([CxItem].self, from: data) else {
-                self.status = "未取得课程，请登录学习通，完成验证后点「课程列表」。"
-                return
-            }
-            self.courses = items
-            self.status = items.isEmpty ? "暂未找到课程，请确认已登录正确的学习通账号。" : "我的课程 · \(items.count) 门"
-        }
+        guard webView === web && browsing else { return }
+        busy = false
+        let target = menu
+        menu = ""
+        if webView.url?.host == "passport2.chaoxing.com" || webView.url?.absoluteString == home {
+            status = "登录完成后点「" + (checkingNotices ? "通知中心" : "课程列表") + "」"
+        } else if !target.isEmpty { route(target) }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        guard navigation === pending, (error as NSError).code != NSURLErrorCancelled else { return }
+        guard navigation === pending else { return }
+        if webView === reader { finishRead(nil,error:"学习通加载失败，请检查网络后重试。"); return }
+        guard webView === web && browsing else { return }
         busy = false
-        status = "学习通加载失败，请检查网络后重试。"
+        if (error as NSError).code != NSURLErrorCancelled { status = "学习通加载失败，请检查网络后重试。" }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         self.webView(webView, didFail: navigation, withError: error)
@@ -138,12 +234,11 @@ struct CxStudyView: View {
     @State private var answer = ""
     @State private var started = false
     @State private var search = ""
-    private var matches: [Int] {
+    private var matches: [(offset:Int,element:CxItem)] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return session.courses.indices.filter { index in
-            let course = session.courses[index]
-            return query.isEmpty || course.name.localizedCaseInsensitiveContains(query)
-                || course.teacher.localizedCaseInsensitiveContains(query)
+        return session.courses.enumerated().filter { row in
+            session.attendance != nil || query.isEmpty || row.element.name.localizedCaseInsensitiveContains(query)
+                || row.element.teacher.localizedCaseInsensitiveContains(query)
         }
     }
 
@@ -162,18 +257,27 @@ struct CxStudyView: View {
                     }
                     Divider()
                     if session.busy {
-                        HStack { ProgressView(); Text("正在同步课程…") }
+                        HStack { ProgressView(); Text(session.attendance == nil ? "正在同步课程…" : "正在查询签到…") }
                     } else {
                         Text(session.status).foregroundColor(.secondary).font(.subheadline)
                     }
                     HStack(spacing:10) {
                         Button { search = ""; session.refresh() } label: {
-                            Label("刷新课程",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)
+                            Label(session.attendance == nil ? "刷新课程" : "课程列表",systemImage:session.attendance == nil ? "arrow.clockwise" : "chevron.left").frame(maxWidth:.infinity)
                         }.buttonStyle(.bordered).disabled(session.busy)
-                        Button { session.open(session.home) } label: {
-                            Text("登录学习通").frame(maxWidth:.infinity)
-                        }.buttonStyle(.borderedProminent)
+                        if session.attendance != nil {
+                            Button { session.reloadActivities() } label: {
+                                Text("刷新签到").frame(maxWidth:.infinity)
+                            }.buttonStyle(.borderedProminent).disabled(session.busy)
+                        } else {
+                            Button { session.open(session.home) } label: {
+                                Text("登录学习通").frame(maxWidth:.infinity)
+                            }.buttonStyle(.borderedProminent)
+                        }
                     }.controlSize(.large).font(.subheadline.weight(.medium))
+                    if let course = session.attendance {
+                        Button("进入课程查看活动") { session.enterClass(course,module:module) }
+                    }
                 }
             }
             if module.ai {
@@ -191,7 +295,7 @@ struct CxStudyView: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if !session.courses.isEmpty {
+            if session.attendance == nil && !session.courses.isEmpty {
                 TextField("搜索课程或老师",text:$search).textFieldStyle(.roundedBorder)
                 if matches.isEmpty { Text("没有匹配的课程").foregroundColor(.secondary) }
             }
@@ -224,14 +328,14 @@ struct CxStudyView: View {
                 }
             }
             ZStack {
-                CxBrowser(web: session.web).opacity(session.browsing ? 1 : 0)
+                CxBrowser(web: session.web).id(ObjectIdentifier(session.web)).opacity(session.browsing ? 1 : 0)
                     .allowsHitTesting(session.browsing).accessibilityHidden(!session.browsing)
                 if !session.browsing {
                     ScrollView {
                         LazyVStack(spacing: 12) {
                             dashboard
-                            ForEach(matches, id: \.self) { index in
-                                let course = session.courses[index]
+                            ForEach(matches, id: \.offset) { row in
+                                let course = row.element
                                 Button { session.enter(course,module:module) } label: {
                                     TguCard {
                                         VStack(alignment: .leading, spacing: 7) {
@@ -241,7 +345,9 @@ struct CxStudyView: View {
                                                 Image(systemName: "chevron.right")
                                             }
                                             if !course.teacher.isEmpty { Text(course.teacher).font(.subheadline) }
-                                            if module != .course {
+                                            if session.attendance != nil {
+                                                Text("打开学习通，按要求完成签到").font(.caption).foregroundColor(module.tint)
+                                            } else if module != .course {
                                                 Text("进入课程查看" + (module == .attendance ? "课堂活动" : module.rawValue)).font(.caption).foregroundColor(module.tint)
                                             } else if let p = course.progress {
                                                 ProgressView(value: Double(p.done), total: Double(p.total))
@@ -261,7 +367,7 @@ struct CxStudyView: View {
             if session.browsing {
                 if !session.chapters.isEmpty { Text(session.chapters).font(.caption) }
                 HStack {
-                    Button("返回") { if session.web.canGoBack, session.web.backForwardList.backItem?.url.path != "/mycourse/backclazzdata" { session.web.goBack() } else if module == .notice { dismiss() } else { session.refresh() } }
+                    Button("返回") { if session.web.canGoBack { session.web.goBack() } else if module == .notice { dismiss() } else { session.reloadActivities() } }
                     Spacer()
                     if module.ai {
                         Button("使用选中文字") {
