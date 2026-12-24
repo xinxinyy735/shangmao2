@@ -351,10 +351,10 @@
       var reportPrefix = C.reportUrl || '';
       // 参考脚本：sendUrl = reportUrl + url，url 以 '/' + dtoken 开头（reportUrl 来自 mArg.defaults.reportUrl，已含 cpi 前缀）
       var url = reportPrefix + '/' + dtoken + '?clazzId=' + C.classId + '&playingTime=' + st.t + '&duration=' + duration + '&clipTime=0_' + duration +
-        '&objectId=' + objectid + '&otherInfo=' + enc(prop.otherInfo || job.otherInfo || '') + '&jobid=' + jobid + '&userid=' + uid +
+        '&objectId=' + objectid + '&otherInfo=' + (prop.otherInfo || job.otherInfo || '') + '&jobid=' + jobid + '&userid=' + uid +
         '&isdrag=' + st.isdrag + '&view=pc&enc=' + e + '&rt=' + (prop.rt || '0.9') + '&videoFaceCaptureEnc=' + (job.videoFaceCaptureEnc || '') +
         '&dtype=' + 'Video' + '&_t=' + Date.now() + '&attDuration=' + (job.attDuration || '0') + '&attDurationEnc=' + (job.attDurationEnc || '');
-      var r = await http({ url: url, headers: { 'Referer': location.origin + '/ananas/modules/video/index.html?v=2025-0725-1842' } });
+      var r = await http({ url: url, headers: { 'Referer': 'https://mooc1.chaoxing.com/ananas/modules/video/index.html?v=2025-0725-1842' } });
       if (!r || r.status !== 200) { log('上传视频进度失败，重试', 'red'); await sleep(3000); i--; continue; }
       var j = {}; try { j = JSON.parse(r.responseText); } catch (e2) { }
       setProgress(Math.round((st.t / duration) * 100));
@@ -691,7 +691,7 @@
       if (S.options.chuangguan) { await http({ url: '/mooc-ans/mycourse/studentstudyAjax?courseId=' + C.courseId + '&clazzid=' + C.classId + '&chapterId=' + C.chapterId }); }
       // 参考脚本会先进入章节页（拿到 cpi/uid/fid/reportUrl 等 defaults）；我们同样先请求一次章节页 HTML
       try {
-        var chapterPage = await http({ url: '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() });
+        var chapterPage = await http({ url: 'https://mooc1.chaoxing.com/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() });
         if (chapterPage && chapterPage.responseText) {
           var pj = collectTasksFromHTML(chapterPage.responseText);
           if (pj.length) C.prefetched = C.prefetched || {};
@@ -701,16 +701,16 @@
       } catch (e) { }
       var jobs = [], page = 0;
       while (true) {
-        var card = await http({ url: '/knowledge/cards?clazzid=' + C.classId + '&courseid=' + C.courseId + '&knowledgeid=' + C.chapterId + '&num=' + page + '&ut=s&cpi=' + C.cpi + '&v=20160407-1',
-          headers: { 'Referer': location.origin + '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() } });
+        var apiHost = 'https://mooc1.chaoxing.com';
+        var card = await http({ url: apiHost + '/knowledge/cards?clazzid=' + C.classId + '&courseid=' + C.courseId + '&knowledgeid=' + C.chapterId + '&num=' + page + '&ut=s&cpi=' + C.cpi + '&v=20160407-1',
+          headers: { 'Referer': apiHost + '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() } });
         if (!card || !card.responseText) break;
         window.__lastCard = card.responseText;
-        if (card.responseText.indexOf('mArg = $mArg;') >= 0) break;
         var pageJobs = collectTasksFromHTML(card.responseText);
-        if (!pageJobs.length) break;
+        if (page > 0 && !pageJobs.length) break; // 后面页无任务点即结束
         jobs = jobs.concat(pageJobs);
         page++;
-        if (page > 50) break;
+        if (page > 30) break;
       }
       if (!jobs.length) {
         if (!C.debugged) { C.debugged = true; log('debug cards head: ' + (window.__lastCard || '').substring(0, 200)); }

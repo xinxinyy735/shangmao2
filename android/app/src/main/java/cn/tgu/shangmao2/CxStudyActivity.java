@@ -41,6 +41,9 @@ public final class CxStudyActivity extends CampusScreen {
     private int enginePercent;
     private TextView engineStatus, engineLogView;
     private ProgressBar engineBar;
+    private LinearLayout engineProgressRow;
+    private ProgressBar engineBarTop;
+    private TextView enginePercentText;
     private String pendingEngineStart = null;
     private LinearLayout engineCardRef;
     private boolean ai(){return module==2 || module==3;}
@@ -105,6 +108,18 @@ public final class CxStudyActivity extends CampusScreen {
         status.setPadding(dp(6),dp(8),dp(6),dp(8));
         browserStatus=status;
         root.addView(browserStatus);
+        // 浏览课程页面时的脚本进度条（只显示进度）
+        engineProgressRow = Ui.row(this);
+        engineProgressRow.setVisibility(View.GONE);
+        engineBarTop = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        engineBarTop.setMax(100);
+        engineBarTop.setLayoutParams(new LinearLayout.LayoutParams(0, dp(10), 1f));
+        engineBarTop.setProgress(enginePercent);
+        engineProgressRow.addView(engineBarTop);
+        enginePercentText = Ui.text(this,13,Ui.sub(this),false);
+        enginePercentText.setText("");
+        engineProgressRow.addView(enginePercentText, Ui.margin(Ui.lp(WRAP,WRAP), dp(8), 0, 0, 0));
+        root.addView(engineProgressRow, Ui.margin(Ui.lp(FULL,WRAP),0,dp(2),0,dp(2)));
         scroll = new ScrollView(this);
         buildDashboard();
         root.addView(scroll,Ui.lp(FULL,0,1));
@@ -129,7 +144,12 @@ public final class CxStudyActivity extends CampusScreen {
         settings.setDisplayZoomControls(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        web.setWebChromeClient(new WebChromeClient());
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
+                android.util.Log.i("CxEngine", "console: " + m.message() + " @ " + m.lineNumber());
+                return true;
+            }
+        });
         web.addJavascriptInterface(new CxEngineBridge(), "CXNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -187,7 +207,15 @@ public final class CxStudyActivity extends CampusScreen {
         } catch (Throwable ignored) { }
         final String optJson = opt.toString();
         web.evaluateJavascript(engine, null);
-        web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", null), 250);
+        web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", r2 -> {
+            if (r2 == null || "null".equals(r2) || "false".equals(r2)) {
+                // 注入失败/页面未就绪，重试一次
+                web.postDelayed(() -> {
+                    web.evaluateJavascript(engine, null);
+                    web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", null), 300);
+                }, 800);
+            }
+        }), 250);
     }
     private void startEngineManual() {
         if (engineRunning) { web.evaluateJavascript("window.CxEngine && window.CxEngine.stop();", null); engineRunning = false; refreshEngineUi(); return; }
@@ -241,7 +269,7 @@ public final class CxStudyActivity extends CampusScreen {
                             }
                         } catch (Throwable ignored) { }
                         final int fst = st; final String ftext = text;
-                        runOnUiThread(() -> web.evaluateJavascript("window.CX_onResponse && window.CX_onResponse(" + fst + "," + JSONObject.quote(ftext) + ");", null));
+                                runOnUiThread(() -> web.evaluateJavascript("window.CX_onResponse && window.CX_onResponse(" + fst + "," + JSONObject.quote(ftext) + ");", null));
                     }).start();
                 } catch (Throwable ignored) { }
             });
@@ -273,8 +301,11 @@ public final class CxStudyActivity extends CampusScreen {
         }
     }
     private void refreshEngineUi() {
-        if (engineStatus != null) engineStatus.setText(engineRunning ? "任务运行中… 进度 " + enginePercent + "%" : (enginePercent > 0 ? "进度 " + enginePercent + "%" : "选择课程后弹出要刷的内容"));
+        if (engineStatus != null) engineStatus.setText(engineRunning ? "任务运行中… 进度 " + enginePercent + "%" : (enginePercent > 0 ? "进度 " + enginePercent + "%" : ""));
         if (engineBar != null) engineBar.setProgress(enginePercent);
+        if (engineBarTop != null) engineBarTop.setProgress(enginePercent);
+        if (enginePercentText != null) enginePercentText.setText(engineRunning || enginePercent > 0 ? enginePercent + "%" : "");
+        if (engineProgressRow != null) engineProgressRow.setVisibility((engineRunning || enginePercent > 0) && browsing ? View.VISIBLE : View.GONE);
     }
 
     private void checkChapters() {
@@ -503,6 +534,7 @@ public final class CxStudyActivity extends CampusScreen {
         tools.setVisibility(browsing ? View.VISIBLE : View.GONE);
         if (engineCardRef != null) engineCardRef.setVisibility((browsing && module == 0) || attendance != null ? View.VISIBLE : View.GONE);
         scroll.setVisibility(browsing ? View.GONE : View.VISIBLE);
+        refreshEngineUi();
         status.setText(browsing?"正在加载…":attendance==null?"正在同步课程…":"正在查询签到…");
         if (browsing) web.loadUrl(url);
         else readData(url);
