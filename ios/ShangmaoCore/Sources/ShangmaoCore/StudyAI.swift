@@ -22,7 +22,7 @@ public struct StudyAI: Codable, Equatable {
 
     public var endpoint: URL? {
         guard var c = URLComponents(string:address), c.scheme?.lowercased()=="https",
-              let host = c.host, !host.isEmpty, c.user == nil, c.password == nil,
+              let host = c.host, !host.isEmpty, (1...65535).contains(c.port ?? 443), c.user == nil, c.password == nil,
               c.query == nil, c.fragment == nil else { return nil }
         while c.path.hasSuffix("/") { c.path.removeLast() }
         if c.path.isEmpty { c.path = "/v1" }
@@ -34,7 +34,7 @@ public struct StudyAI: Codable, Equatable {
         let question = text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard !question.isEmpty, question.utf16.count <= 12000 else { throw Failure.question }
         guard let url = endpoint, !model.isEmpty, !key.isEmpty,
-              key.rangeOfCharacter(from:.whitespacesAndNewlines) == nil else { throw Failure.config }
+              key.utf8.allSatisfy({ (33...126).contains($0) }) else { throw Failure.config }
         var request = URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:60)
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false

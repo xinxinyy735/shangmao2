@@ -23,12 +23,21 @@ enum CxModule: String, CaseIterable, Identifiable {
         case .attendance: return .teal
         }
     }
+    var section: String {
+        switch self {
+        case .course: return "章节与任务点"
+        case .notice: return "通知中心"
+        case .work: return "课程作业"
+        case .exam: return "考试安排"
+        case .attendance: return "课堂签到"
+        }
+    }
     var hint:String {
         switch self {
         case .course: return "选择课程，进入章节学习并查看任务点进度。"
         case .notice: return "在学习通通知中心查看消息。"
-        case .work: return "选课后打开作业列表，或在下方输入题目。"
-        case .exam: return "选课后查看考试安排。仅在允许使用 AI 时提问。"
+        case .work: return "选择课程查看作业列表和提交情况。"
+        case .exam: return "选择课程查看考试。仅在允许使用 AI 时提问。"
         case .attendance: return "选择课程后进入课堂活动，按老师要求本人签到。"
         }
     }
@@ -60,6 +69,11 @@ struct CxPanel: View {
             }
         }.sheet(item:$module) { CxStudyView(module:$0) }
          .sheet(isPresented:$setup) { AISettings() }
+         #if targetEnvironment(simulator)
+         .onAppear {
+             if UserDefaults.standard.bool(forKey:"previewStudyWork") { module = .work }
+         }
+         #endif
     }
 }
 

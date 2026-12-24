@@ -26,6 +26,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
     }
+    private var checkingNotices = false
     private var menu = ""
     func enter(_ item:CxItem, module:CxModule) {
         open(item.url)
@@ -47,6 +48,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard let url = URL(string: address) else { return }
         generation += 1
         menu = ""
+        if address != home { checkingNotices = address == notices }
         browsing = address != list
         status = ""
         chapters = ""
@@ -69,6 +71,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         pending = navigation
         generation += 1
         chapters = ""
+        status = ""
         busy = true
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -76,6 +79,11 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         busy = false
         if webView.url?.absoluteString == list { browsing = false }
         if browsing {
+            if webView.url?.host == "passport2.chaoxing.com" || webView.url?.absoluteString == home {
+                status = "登录完成后点「" + (checkingNotices ? "通知中心" : "课程列表") + "」"
+                menu = ""
+                return
+            }
             let target = menu
             menu = ""
             if !target.isEmpty {
@@ -93,7 +101,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             guard let rows = value as? [[String: Any]],
                   let data = try? JSONSerialization.data(withJSONObject: rows),
                   let items = try? JSONDecoder().decode([CxItem].self, from: data) else {
-                self.status = "未取得课程，请先在学习通登录，完成验证后点「我的课程」。"
+                self.status = "未取得课程，请登录学习通，完成验证后点「课程列表」。"
                 return
             }
             self.courses = items
@@ -129,32 +137,91 @@ struct CxStudyView: View {
     @State private var question = ""
     @State private var answer = ""
     @State private var started = false
+    @State private var search = ""
+    private var matches: [Int] {
+        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return session.courses.indices.filter { index in
+            let course = session.courses[index]
+            return query.isEmpty || course.name.localizedCaseInsensitiveContains(query)
+                || course.teacher.localizedCaseInsensitiveContains(query)
+        }
+    }
+
+    private var dashboard: some View {
+        VStack(spacing: 14) {
+            TguCard {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        NishiIconBadge(systemName:module.symbol,tint:module.tint,size:48)
+                        VStack(alignment:.leading,spacing:4) {
+                            Text(module.section).font(.title3.bold())
+                            Text(module.hint).font(.footnote).foregroundColor(.secondary)
+                                .fixedSize(horizontal:false,vertical:true)
+                        }
+                        Spacer(minLength:0)
+                    }
+                    Divider()
+                    if session.busy {
+                        HStack { ProgressView(); Text("正在同步课程…") }
+                    } else {
+                        Text(session.status).foregroundColor(.secondary).font(.subheadline)
+                    }
+                    HStack(spacing:10) {
+                        Button { search = ""; session.refresh() } label: {
+                            Label("刷新课程",systemImage:"arrow.clockwise").frame(maxWidth:.infinity)
+                        }.buttonStyle(.bordered).disabled(session.busy)
+                        Button { session.open(session.home) } label: {
+                            Text("登录学习通").frame(maxWidth:.infinity)
+                        }.buttonStyle(.borderedProminent)
+                    }.controlSize(.large).font(.subheadline.weight(.medium))
+                }
+            }
+            if module.ai {
+                Button { showingAI = true } label: {
+                    TguCard {
+                        HStack(spacing:12) {
+                            NishiIconBadge(systemName:"sparkles",tint:.indigo,size:42)
+                            VStack(alignment:.leading,spacing:5) {
+                                Text("AI 答题").font(.headline)
+                                Text("输入题目与选项，获取参考答案和解析").font(.footnote).foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Image(systemName:"chevron.right").foregroundColor(.secondary)
+                        }
+                    }
+                }.buttonStyle(.plain)
+            }
+            if !session.courses.isEmpty {
+                TextField("搜索课程或老师",text:$search).textFieldStyle(.roundedBorder)
+                if matches.isEmpty { Text("没有匹配的课程").foregroundColor(.secondary) }
+            }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             HStack {
-                NishiIconBadge(systemName:module.symbol,tint:module.tint)
                 Text("学习通 · "+module.rawValue).font(.headline)
                 Spacer()
-                Button("关闭") { dismiss() }
+                Button("关闭") { dismiss() }.frame(minHeight:44)
             }.padding(.horizontal)
-            HStack {
-                Button("登录") { session.open(session.home) }
-                Spacer()
-                Button(module == .notice ? "通知中心" : session.browsing ? "课程列表" : "刷新课程") {
-                    if module == .notice { session.open(session.notices) } else { session.refresh() }
-                }
-                if module.ai {
+            if session.browsing {
+                HStack {
+                    Button("登录") { session.open(session.home) }
                     Spacer()
-                    Button { showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
-                        .buttonStyle(.borderedProminent)
+                    Button(module == .notice ? "通知中心" : "课程列表") {
+                        if module == .notice { session.open(session.notices) } else { search = ""; session.refresh() }
+                    }
+                    if module.ai {
+                        Spacer()
+                        Button { showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
+                            .buttonStyle(.borderedProminent)
+                    }
+                }.padding(.horizontal)
+                if session.busy { ProgressView() }
+                if !session.status.isEmpty {
+                    Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
                 }
-            }.padding(.horizontal)
-            if !session.browsing {
-                Text(module.hint).font(.footnote).foregroundColor(.secondary).padding(.horizontal)
-            }
-            if session.busy { ProgressView().progressViewStyle(.circular) }
-            if !session.status.isEmpty {
-                Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
             }
             ZStack {
                 CxBrowser(web: session.web).opacity(session.browsing ? 1 : 0)
@@ -162,7 +229,8 @@ struct CxStudyView: View {
                 if !session.browsing {
                     ScrollView {
                         LazyVStack(spacing: 12) {
-                            ForEach(session.courses.indices, id: \.self) { index in
+                            dashboard
+                            ForEach(matches, id: \.self) { index in
                                 let course = session.courses[index]
                                 Button { session.enter(course,module:module) } label: {
                                     TguCard {

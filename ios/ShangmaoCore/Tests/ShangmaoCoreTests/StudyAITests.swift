@@ -14,6 +14,14 @@ final class StudyAITests:XCTestCase {
             XCTAssertNil(StudyAI(address:url).endpoint)
         }
     }
+    func testInputLimits() throws {
+        let config = StudyAI(address:"https://example.org/custom", model:"demo", key:"test")
+        XCTAssertEqual(config.endpoint?.path, "/custom/chat/completions")
+        XCTAssertNil(StudyAI(address:"https://example.org:0").endpoint)
+        XCTAssertThrowsError(try config.request("   "))
+        XCTAssertThrowsError(try config.request(String(repeating:"a",count:12001)))
+        XCTAssertThrowsError(try StudyAI(address:config.address,model:config.model,key:"bad\nkey").request("问题"))
+    }
     func testResponses() throws {
         let data = Data(#"{"choices":[{"message":{"content":"解析"}}]}"#.utf8)
         XCTAssertEqual(try StudyAI.parse(data,status:200),"解析")
