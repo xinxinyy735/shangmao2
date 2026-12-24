@@ -26,10 +26,27 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         web.uiDelegate = self
         web.allowsBackForwardNavigationGestures = true
     }
+    private var menu = ""
+    func enter(_ item:CxItem, module:CxModule) {
+        open(item.url)
+        if item.url != home { menu = module.rawValue }
+    }
+    func selectedText(_ receive:@escaping (String)->Void) {
+        evaluateMenu("selection",receive)
+    }
+    private func evaluateMenu(_ title:String,_ receive:@escaping (String)->Void) {
+        let ticket = generation
+        let source = script("cx-menu").replacingOccurrences(of:"__MODE__",with:"\""+title+"\"")
+        web.evaluateJavaScript(source) { [weak self] value,_ in
+            guard let self = self, self.generation == ticket else { return }
+            receive(value as? String ?? "")
+        }
+    }
     func refresh() { open(list) }
     func open(_ address: String) {
         guard let url = URL(string: address) else { return }
         generation += 1
+        menu = ""
         browsing = address != list
         status = ""
         chapters = ""
@@ -58,7 +75,18 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard navigation === pending else { return }
         busy = false
         if webView.url?.absoluteString == list { browsing = false }
-        guard !browsing else { return }
+        if browsing {
+            let target = menu
+            menu = ""
+            if !target.isEmpty {
+                evaluateMenu(target) { [weak self] address in
+                    if address.isEmpty {
+                        self?.status = "请在课程页选择「" + (target=="签到" ? "活动" : target=="刷课" ? "章节" : target) + "」。"
+                    } else { self?.open(address) }
+                }
+            }
+            return
+        }
         let current = generation
         web.evaluateJavaScript(script("cx-list")) { [weak self] value, _ in
             guard let self = self, current == self.generation else { return }
@@ -96,20 +124,34 @@ private struct CxBrowser: UIViewRepresentable {
 struct CxStudyView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session = CxSession()
+    var module:CxModule = .course
+    @State private var showingAI = false
+    @State private var question = ""
+    @State private var answer = ""
+    @State private var started = false
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 10) {
             HStack {
-                Text("学习通").font(.title2.bold())
+                NishiIconBadge(systemName:module.symbol,tint:module.tint)
+                Text("学习通 · "+module.rawValue).font(.headline)
                 Spacer()
                 Button("关闭") { dismiss() }
             }.padding(.horizontal)
             HStack {
-                Button("登录 / 首页") { session.open(session.home) }
+                Button("登录") { session.open(session.home) }
                 Spacer()
-                Button(session.browsing ? "我的课程" : "刷新课程") { session.refresh() }
-                Spacer()
-                Button("通知") { session.open(session.notices) }
+                Button(module == .notice ? "通知中心" : session.browsing ? "课程列表" : "刷新课程") {
+                    if module == .notice { session.open(session.notices) } else { session.refresh() }
+                }
+                if module.ai {
+                    Spacer()
+                    Button { showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
+                        .buttonStyle(.borderedProminent)
+                }
             }.padding(.horizontal)
+            if !session.browsing {
+                Text(module.hint).font(.footnote).foregroundColor(.secondary).padding(.horizontal)
+            }
             if session.busy { ProgressView().progressViewStyle(.circular) }
             if !session.status.isEmpty {
                 Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
@@ -122,7 +164,7 @@ struct CxStudyView: View {
                         LazyVStack(spacing: 12) {
                             ForEach(session.courses.indices, id: \.self) { index in
                                 let course = session.courses[index]
-                                Button { session.open(course.url) } label: {
+                                Button { session.enter(course,module:module) } label: {
                                     TguCard {
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack {
@@ -131,7 +173,9 @@ struct CxStudyView: View {
                                                 Image(systemName: "chevron.right")
                                             }
                                             if !course.teacher.isEmpty { Text(course.teacher).font(.subheadline) }
-                                            if let p = course.progress {
+                                            if module != .course {
+                                                Text("进入课程查看" + (module == .attendance ? "课堂活动" : module.rawValue)).font(.caption).foregroundColor(module.tint)
+                                            } else if let p = course.progress {
                                                 ProgressView(value: Double(p.done), total: Double(p.total))
                                                 Text("任务点 \(p.done) / \(p.total)").font(.caption)
                                             } else {
@@ -149,13 +193,29 @@ struct CxStudyView: View {
             if session.browsing {
                 if !session.chapters.isEmpty { Text(session.chapters).font(.caption) }
                 HStack {
-                    Button("返回") { if session.web.canGoBack, session.web.backForwardList.backItem?.url.path != "/mycourse/backclazzdata" { session.web.goBack() } else { session.refresh() } }
+                    Button("返回") { if session.web.canGoBack, session.web.backForwardList.backItem?.url.path != "/mycourse/backclazzdata" { session.web.goBack() } else if module == .notice { dismiss() } else { session.refresh() } }
                     Spacer()
-                    Button("查看章节进度") { session.checkChapters() }
+                    if module.ai {
+                        Button("使用选中文字") {
+                            session.selectedText { value in
+                                if value.isEmpty { session.status = "请先选中题目，或打开 AI 答题手动输入。" }
+                                else { question = value; answer = ""; showingAI = true }
+                            }
+                        }
+                    } else if module == .course {
+                        Button("章节进度") { session.checkChapters() }
+                    }
                     Spacer()
                     Button("重新加载") { session.web.reload() }
                 }.padding(.horizontal)
             }
-        }.padding(.vertical).tint(.tguBlue).onAppear { session.refresh() }
+        }.padding(.vertical).tint(.tguBlue)
+        .background(Color.tguBg.ignoresSafeArea())
+        .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer) }
+        .onAppear {
+            guard !started else { return }
+            started = true
+            if module == .notice { session.open(session.notices) } else { session.refresh() }
+        }
     }
 }

@@ -12,7 +12,6 @@ struct StudyView: View {
         let points = items.reduce(0.0) { $0 + $1.score * $1.credit }
         return String(format:"已录 %d 门 · 加权 %.1f",items.count,points/credit)
     }
-    @State private var showCx = false
     @State private var showStats = false
     @State private var showGrades = false
     @State private var showAll = false
@@ -25,6 +24,7 @@ struct StudyView: View {
                 TguPageHeader(title: "学习", sub: "江苏商贸职业学院 · 第 \(model.week) 周")
 
 
+                CxPanel()
                 Button { showGrades = true } label: {
                     HStack(spacing:12) {
                         NishiIconBadge(systemName:"rosette",tint:.tguBlue,size:48)
@@ -39,8 +39,6 @@ struct StudyView: View {
                 Text("学业信息").font(.headline)
                 TguCard {
                     VStack(spacing:0) {
-                        toolTile("📚","学习通","我的课程、章节进度与通知") { showCx = true }
-                        Divider()
                         toolTile("📈","学业统计","学期进度与课时") { showStats = true }
                         Divider()
                         toolTile("📝","成绩与绩点","录入成绩与计算绩点") { showGrades = true }
@@ -60,7 +58,6 @@ struct StudyView: View {
             .padding(.horizontal,16).padding(.bottom,30)
         }
         .background(Color.tguBg)
-        .sheet(isPresented: $showCx) { CxStudyView() }
         .sheet(isPresented: $showStats) { AcademicStats() }
         .sheet(isPresented: $showGrades) { GradeBook() }
         .sheet(isPresented: $showAll) {

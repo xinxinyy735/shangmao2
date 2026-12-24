@@ -39,6 +39,21 @@ final class Creds {
         delete("\(realm.rawValue).pass")
     }
 
+    var studyConfig: String { read("studyAI.v1") ?? "" }
+
+    func storeStudyConfig(_ text:String) -> Bool {
+        if text.isEmpty { delete("studyAI.v1"); return studyConfig.isEmpty }
+        let attributes: [String:Any] = [kSecClass as String:kSecClassGenericPassword,
+            kSecAttrService as String:service, kSecAttrAccount as String:"studyAI.v1"]
+        let values: [String:Any] = [kSecValueData as String:Data(text.utf8),
+            kSecAttrAccessible as String:kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        let status = SecItemUpdate(attributes as CFDictionary,values as CFDictionary)
+        if status == errSecItemNotFound {
+            return SecItemAdd(attributes.merging(values) { _,new in new } as CFDictionary,nil) == errSecSuccess
+        }
+        return status == errSecSuccess
+    }
+
     // MARK: - Keychain
 
     private func query(_ key: String) -> [String: Any] {
