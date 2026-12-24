@@ -12,9 +12,17 @@ import org.json.*;
 
 public final class CxStudyActivity extends CampusScreen {
     private static final String HOME = "https://v8.chaoxing.com/";
+    private static final String LOGIN = "https://passport2.chaoxing.com/mlogin?fid=&newversion=true&refer=https%3A%2F%2Fv8.chaoxing.com%2F";
     private static final String LIST = "https://mooc1-api.chaoxing.com/mycourse/backclazzdata?view=json&rss=1";
     private static final String NOTICE = "https://notice.chaoxing.com/pc/notice/myNotice";
-    private WebView web;
+    private WebView web, reader;
+    private JSONObject attendance;
+    private LinearLayout courseActions, activityActions;
+    private TextView enterClass;
+    private boolean resetHistory;
+    private final Runnable readTimeout = () -> {
+        if (reader != null) finishRead(null,"学习通响应超时，请刷新重试。");
+    };
     private LinearLayout cards, tools, nav;
     private TextView browserStatus, listStatus;
     private EditText search;
@@ -27,7 +35,7 @@ public final class CxStudyActivity extends CampusScreen {
     private void answer(String text){
         startActivity(new android.content.Intent(this,StudyAIActivity.class).putExtra("question",text));
     }
-    private void readMenu(String mode, boolean selection) {
+    private void readMenu(String mode, boolean selection, int attempt) {
         int ticket=generation;
         String source=script("cx-menu").replace("__MODE__",JSONObject.quote(mode));
         web.evaluateJavascript(source,raw->{
@@ -40,7 +48,11 @@ public final class CxStudyActivity extends CampusScreen {
             if(selection) {
                 if(value.isEmpty()) status.setText("请先选中题目，或打开 AI 答题手动输入。");
                 else answer(value);
-            } else if(!value.isEmpty()) load(value);
+            } else if("chapters".equals(value)) checkChapters();
+            else if(value.startsWith("https://")) load(value);
+            else if(attempt < 3) web.postDelayed(()->{
+                if(ticket==generation && !isDestroyed())readMenu(mode,false,attempt+1);
+            },650);
             else status.setText("请在课程页选择「"+(module==4?"活动":module==0?"章节":mode)+"」。");
         });
     }
@@ -70,7 +82,7 @@ public final class CxStudyActivity extends CampusScreen {
         action(header,"关闭",this::finish);
         root.addView(header);
         nav = Ui.row(this);
-        action(nav,"登录",() -> load(HOME));
+        action(nav,"登录",() -> load(LOGIN));
         refresh=action(nav,module==1?"通知中心":"刷新课程",()->load(module==1?NOTICE:LIST));
         if(ai())action(nav,"AI 答题",()->answer(""));
 
@@ -86,19 +98,8 @@ public final class CxStudyActivity extends CampusScreen {
         root.addView(web,Ui.lp(FULL,0,1));
         tools = Ui.row(this);
         action(tools,"返回",this::onBackPressed);
-        if(ai())action(tools,"使用选中文字",()->readMenu("selection",true)).setTextSize(12);
-        else if(module==0)action(tools,"章节进度",() -> {
-            int ticket = generation;
-            web.evaluateJavascript(script("cx-chapters"),raw -> {
-                if (ticket != generation) return;
-                String value = "";
-                try {
-                    Object decoded = new JSONTokener(raw).nextValue();
-                    if (decoded instanceof String) value = (String)decoded;
-                } catch (JSONException ignored) {}
-                status.setText(value.isEmpty() ? "当前页面未提供章节状态" : value);
-            });
-        });
+        if(ai())action(tools,"使用选中文字",()->readMenu("selection",true,0)).setTextSize(12);
+        else if(module==0)action(tools,"章节进度",this::checkChapters);
         action(tools,"重新加载",web::reload);
         root.addView(tools);
         setContentView(root);
@@ -115,42 +116,52 @@ public final class CxStudyActivity extends CampusScreen {
         web.setWebChromeClient(new WebChromeClient());
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                if (isDataPage(url)) {
+                    if (browsing) view.post(()->load(LIST));
+                    return true;
+                }
                 return !url.startsWith("https://");
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+                if (!browsing) return;
+                if (isDataPage(url)) { load(LIST); return; }
                 generation++;
                 failed = false;
                 status.setText("正在加载…");
             }
             @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
-                if (req.isForMainFrame()) {
+                if (browsing && req.isForMainFrame()) {
                     generation++;
                     failed = true;
                     status.setText("学习通加载失败，请检查网络后重试。");
                 }
             }
             @Override public void onPageFinished(WebView view, String url) {
-                if (failed || url == null || !url.equals(view.getUrl())) return;
-                if (browsing && !LIST.equals(url)) {
-                    if(routePending){
-                        routePending=false;
-                        readMenu(CxPanel.NAMES[module],false);
-                        return;
-                    }
-                    status.setText(url.startsWith(HOME) || url.startsWith("https://passport2.chaoxing.com/")
-                            ? (module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」") : "学习通 · "+android.net.Uri.parse(url).getHost());
-                    return;
-                }
-                if (browsing) { load(LIST); return; }
-                final int ticket = generation;
-                view.evaluateJavascript(script("cx-list"),raw -> {
-                    if (ticket != generation || browsing || isDestroyed()) return;
-                    try { display(new JSONArray(raw)); }
-                    catch (Exception e) { status.setText("未取得课程，请登录学习通，完成验证后点「课程列表」。"); }
-                });
+                if (!browsing || failed || url == null || !url.equals(view.getUrl())) return;
+                if (isDataPage(url)) { load(LIST); return; }
+                if (resetHistory) { view.clearHistory(); resetHistory = false; }
+                boolean login = url.startsWith(HOME) || url.startsWith("https://passport2.chaoxing.com/");
+                boolean route = routePending && !login;
+                routePending = false;
+                if (route) readMenu(CxPanel.NAMES[module],false,0);
+                else status.setText(login ? (module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」")
+                        : "学习通 · "+android.net.Uri.parse(url).getHost());
             }
         });
         load(module==1?NOTICE:LIST);
+    }
+
+    private void checkChapters() {
+        int ticket = generation;
+        web.evaluateJavascript(script("cx-chapters"),raw -> {
+            if (ticket != generation) return;
+            String value = "";
+            try {
+                Object decoded = new JSONTokener(raw).nextValue();
+                if (decoded instanceof String) value = (String)decoded;
+            } catch (JSONException ignored) {}
+            status.setText(value.isEmpty() ? "当前页面未提供章节状态" : value);
+        });
     }
 
     private void buildDashboard() {
@@ -172,8 +183,13 @@ public final class CxStudyActivity extends CampusScreen {
         hero.addView(Ui.divider(this),Ui.margin(Ui.lp(FULL,dp(1)),0,dp(15),0,dp(13)));
         listStatus=Ui.text(this,14,Ui.sub(this),false);
         hero.addView(listStatus);
-        LinearLayout actions=Ui.lifeActions(this,"刷新课程",()->load(LIST),"登录学习通",()->load(HOME));
-        hero.addView(actions,Ui.margin(Ui.lp(FULL,WRAP),0,dp(14),0,0));
+        courseActions=Ui.lifeActions(this,"刷新课程",()->load(LIST),"登录学习通",()->load(LOGIN));
+        hero.addView(courseActions,Ui.margin(Ui.lp(FULL,WRAP),0,dp(14),0,0));
+        activityActions=Ui.lifeActions(this,"课程列表",()->load(LIST),"刷新签到",this::reloadActivities);
+        hero.addView(activityActions,Ui.margin(Ui.lp(FULL,WRAP),0,dp(14),0,0));
+        enterClass=Ui.lifeAction(this,"进入课程查看活动",false);
+        enterClass.setOnClickListener(v->{ if(attendance!=null)openClass(attendance); });
+        hero.addView(enterClass,Ui.margin(Ui.lp(FULL,dp(44)),0,dp(8),0,0));
         body.addView(hero,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
         if(ai()){
             LinearLayout aiCard=Ui.card(this);
@@ -235,10 +251,82 @@ public final class CxStudyActivity extends CampusScreen {
         } catch (IOException e) { return "null"; }
     }
 
+    private static boolean isDataPage(String address) {
+        if (address == null) return false;
+        String path = android.net.Uri.parse(address).getPath();
+        return "/mycourse/backclazzdata".equals(path) || "/v2/apis/active/student/activelist".equals(path);
+    }
+
+    private void cancelRead() {
+        scroll.removeCallbacks(readTimeout);
+        if (reader == null) return;
+        WebView old = reader;
+        reader = null;
+        old.setWebViewClient(null);
+        old.stopLoading();
+        old.destroy();
+    }
+
+    private void finishRead(String raw, String error) {
+        cancelRead();
+        if (raw != null) {
+            try { display(new JSONArray(raw)); return; }
+            catch (JSONException ignored) { cards.removeAllViews(); }
+        }
+        listStatus.setText(error != null ? error : attendance == null
+            ? "未取得课程，请登录学习通，完成验证后点「课程列表」。" : "未能取得签到活动，请刷新或进入课程查看。");
+    }
+
+    // The reader shares the login cookies, but never the visible browser or its back stack.
+    private void readData(String url) {
+        reader = new WebView(this);
+        reader.getSettings().setJavaScriptEnabled(true);
+        reader.getSettings().setAllowFileAccess(false);
+        reader.getSettings().setAllowContentAccess(false);
+        reader.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
+        reader.setWebViewClient(new WebViewClient(){
+            @Override public boolean shouldOverrideUrlLoading(WebView view, String address) {
+                if (address.startsWith("https://") && isDataPage(address)) return false;
+                scroll.post(()->{ if (reader == view) finishRead(null,null); });
+                return true;
+            }
+            @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError error) {
+                if (req.isForMainFrame()) scroll.post(()->{
+                    if (reader == view) finishRead(null,"学习通加载失败，请检查网络后重试。");
+                });
+            }
+            @Override public void onPageFinished(WebView view,String address) {
+                if (view != reader) return;
+                boolean expected = address != null && android.net.Uri.parse(url).getPath().equals(android.net.Uri.parse(address).getPath());
+                view.evaluateJavascript(expected ? script("cx-list") : "null",raw->{
+                    if (reader == view && !isDestroyed()) finishRead(raw,null);
+                });
+            }
+        });
+        scroll.postDelayed(readTimeout,28000);
+        reader.loadUrl(url);
+    }
+
+    private void reloadActivities() {
+        load(attendance == null ? LIST : attendance.optString("activities",LIST));
+    }
+
+    private void openClass(JSONObject row) {
+        String url = row.optString("url",HOME);
+        load(url);
+        routePending = !HOME.equals(url);
+    }
+
     private void load(String url) {
         generation++;
+        cancelRead();
         routePending=false;
-        browsing = !LIST.equals(url);
+        if (LIST.equals(url) || LOGIN.equals(url)) attendance=null;
+        resetHistory=!browsing || LOGIN.equals(url) || NOTICE.equals(url);
+        browsing = !isDataPage(url);
+        courseActions.setVisibility(attendance==null?View.VISIBLE:View.GONE);
+        activityActions.setVisibility(attendance!=null?View.VISIBLE:View.GONE);
+        enterClass.setVisibility(activityActions.getVisibility());
         web.stopLoading();
         status=browsing?browserStatus:listStatus;
         nav.setVisibility(browsing?View.VISIBLE:View.GONE);
@@ -254,13 +342,16 @@ public final class CxStudyActivity extends CampusScreen {
         web.setLayoutParams(Ui.lp(FULL,browsing ? 0 : 1,browsing ? 1 : 0));
         tools.setVisibility(browsing ? View.VISIBLE : View.GONE);
         scroll.setVisibility(browsing ? View.GONE : View.VISIBLE);
-        status.setText("正在加载…");
-        web.loadUrl(url);
+        status.setText(browsing?"正在加载…":attendance==null?"正在同步课程…":"正在查询签到…");
+        if (browsing) web.loadUrl(url);
+        else readData(url);
     }
 
     private void display(JSONArray rows) throws JSONException {
         cards.removeAllViews();
-        status.setText(rows.length()==0 ? "暂未找到课程，请确认已登录正确的学习通账号。" : "我的课程 · "+rows.length()+" 门");
+        if (attendance!=null) status.setText(attendance.optString("name")+
+                (rows.length()==0 ? " · 暂无进行中的签到" : " · "+rows.length()+" 个签到进行中"));
+        else status.setText(rows.length()==0 ? "暂未找到课程，请确认已登录正确的学习通账号。" : "我的课程 · "+rows.length()+" 门");
         for (int i=0;i<rows.length();i++) {
             JSONObject row = rows.getJSONObject(i);
             String url = row.getString("url");
@@ -277,7 +368,8 @@ public final class CxStudyActivity extends CampusScreen {
             JSONObject p = row.optJSONObject("progress");
             TextView label = Ui.text(this,13,Ui.sub(this),false);
             label.setPadding(0,dp(6),0,0);
-            if (module!=0) label.setText("进入课程查看"+(module==4?"课堂活动":CxPanel.NAMES[module]));
+            if (attendance!=null) label.setText("打开学习通，按要求完成签到");
+            else if (module!=0) label.setText("进入课程查看"+(module==4?"课堂活动":CxPanel.NAMES[module]));
             else if (p!=null) {
                 ProgressBar bar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
                 bar.setMax(p.getInt("total"));
@@ -287,23 +379,35 @@ public final class CxStudyActivity extends CampusScreen {
             } else label.setText(HOME.equals(url) ? "在学习通首页选择此课程" : "未返回任务点 · 打开课程查看章节");
             card.addView(label);
             card.setTag((row.getString("name")+" "+teacher).toLowerCase(java.util.Locale.ROOT));
-            card.setOnClickListener(v -> { load(url); routePending=!HOME.equals(url); });
+            card.setOnClickListener(v -> {
+                if (attendance!=null) {
+                    String uid = attendance.optString("uid");
+                    load(uid.isEmpty() ? url : url+"&uid="+uid);
+                } else if(module==4 && !row.optString("activities").isEmpty()) {
+                    attendance = row;
+                    reloadActivities();
+                } else openClass(row);
+            });
             cards.addView(card,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(12)));
         }
-        search.setVisibility(rows.length()>0?View.VISIBLE:View.GONE);
+        search.setVisibility(attendance==null && rows.length()>0?View.VISIBLE:View.GONE);
         scroll.scrollTo(0,0);
     }
 
     @Override public void onBackPressed() {
-        if (!browsing) { finish(); return; }
+        if (!browsing) {
+            if (attendance!=null) load(LIST); else finish();
+            return;
+        }
         WebBackForwardList history = web.copyBackForwardList();
         int prev = history.getCurrentIndex()-1;
         if (prev>=0 && !LIST.equals(history.getItemAtIndex(prev).getUrl())) web.goBack();
         else if(module==1)finish();
-        else load(LIST);
+        else reloadActivities();
     }
     @Override protected void onDestroy() {
         generation++;
+        cancelRead();
         web.stopLoading();
         ((ViewGroup)web.getParent()).removeView(web);
         web.destroy();

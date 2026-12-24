@@ -85,4 +85,18 @@ assert.equal(lookup("刷课",[["章节","/plaza/app"]]),"");
 assert.equal(lookup("考试",[["考试","javascript:submit()"],["考试","https://chaoxing.com.fake/exam"]]),"");
 assert.equal(lookup("selection",[],"example.org"),"");
 assert.equal(lookup("selection",[]),"题目与选项");
-console.log("Chaoxing module and selection tests passed");
+const menu = (selector)=>vm.runInNewContext(nav.replace("__MODE__",JSON.stringify("刷课")),{
+  URL, location:new URL("https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse"),
+  document:{querySelector:()=>selector, querySelectorAll:()=>[
+    {textContent:" 章 节 ",getAttribute:k=>k==="data-url" ? "/class/chapters" : null}
+  ]}
+});
+assert.equal(menu({}),"chapters");
+assert.equal(menu(null),"https://mooc2-ans.chaoxing.com/class/chapters");
+assert.equal(list.runInNewContext({URL, URLSearchParams,location:new URL(classes[0].activities),
+  document:{body:{textContent:"<html>login</html>"}}}),null);
+const wrapped=list.runInNewContext({URL,URLSearchParams,
+  location:new URL("https://mooc1-api.chaoxing.com/mycourse/backclazzdata?rss=1&view=json"),
+  document:{querySelector:()=>({textContent:JSON.stringify(sample)})}});
+assert.equal(wrapped[0].url,classes[0].url);
+console.log("Chaoxing enrolled classes, active attendance, module and selection tests passed");
