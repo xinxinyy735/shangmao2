@@ -216,6 +216,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             if let msg = body["msg"] as? String, let d = msg.data(using: .utf8),
                let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
                let text = o["msg"] as? String {
+                if o["silent"] as? Bool == true { return }   // 过程日志不显示，只显示进度
                 let color = o["color"] as? String ?? "black"
                 appendEngineLog((color == "red" ? "⚠ " : color == "green" ? "✓ " : "") + text)
             }
@@ -527,9 +528,6 @@ struct CxStudyView: View {
                 ProgressView(value: Double(session.enginePercent), total: 100)
                 Text(engineStatusText)
                     .font(.caption).foregroundColor(.secondary)
-                if !session.engineLogs.isEmpty {
-                    Button("查看日志（\(session.engineLogs.count)）") { showEngineLog = true }.font(.caption)
-                }
             }
         }
     }
@@ -624,9 +622,6 @@ struct CxStudyView: View {
                             Text("\(session.enginePercent)%").font(.caption).foregroundColor(.secondary)
                         }
                         Spacer()
-                        if !session.engineLogs.isEmpty {
-                            Button("日志") { showEngineLog = true }.font(.caption)
-                        }
                     }.padding(.horizontal)
                 }
                 if module == .course { Text("已按桌面端 UA 运行（手机网页端不计进度）").font(.footnote).foregroundColor(.secondary) }
@@ -677,9 +672,6 @@ struct CxStudyView: View {
         }
         .sheet(isPresented:$showOptions) {
             EngineOptionsSheet(options:$engineOptionToggles) { session.options = engineOptionToggles.payload(); showOptions = false }
-        }
-        .sheet(isPresented:$showEngineLog) {
-            EngineLogSheet(lines: session.engineLogs)
         }
         .onAppear {
             guard !started else { return }

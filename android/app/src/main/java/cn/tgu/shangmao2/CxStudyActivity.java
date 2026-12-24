@@ -250,6 +250,7 @@ public final class CxStudyActivity extends CampusScreen {
             runOnUiThread(() -> {
                 try {
                     JSONObject o = new JSONObject(json);
+                    if (o.optBoolean("silent", false)) return;   // 过程日志不显示，只显示进度
                     String msg = o.optString("msg");
                     engineLogs.add(msg);
                     if (engineLogs.size() > 200) engineLogs.remove(0);
@@ -335,10 +336,7 @@ public final class CxStudyActivity extends CampusScreen {
         engineStatus = Ui.text(this,13,Ui.sub(this),false);
         refreshEngineUi();
         engineCard.addView(engineStatus);
-        TextView logBtn = Ui.text(this,13,Ui.BLUE,true);
-        logBtn.setText("查看日志");
-        logBtn.setOnClickListener(v -> showEngineLog());
-        engineCard.addView(logBtn,Ui.margin(Ui.lp(FULL,dp(36)),0,dp(6),0,0));
+        // 过程日志不显示，只留进度条
         engineCard.setVisibility(View.GONE); // 课程列表页不显示，进入课程页后显示
         engineCardRef = engineCard;
         body.addView(engineCard,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));

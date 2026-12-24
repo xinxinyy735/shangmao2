@@ -173,7 +173,9 @@
     var entry = '[' + t + '] ' + msg;
     S.logs.push(entry);
     if (S.logs.length > 300) S.logs.shift();
-    try { if (window.CX && window.CX.log) window.CX.log(JSON.stringify({ msg: msg, color: color || 'black' })); } catch (e) { }
+    // UI 只显示进度与关键状态：过程日志静默（progress 事件另行发送）
+    var important = (color === 'red' || color === 'green' || color === 'orange') && S.options && S.options.showLogs === true;
+    try { if (window.CX && window.CX.log) window.CX.log(JSON.stringify({ msg: msg, color: color || 'black', silent: !important })); } catch (e) { }
   }
   function setProgress(p) { S.progress = p > 100 ? 100 : p; try { if (window.CX && window.CX.progress) window.CX.progress(JSON.stringify({ percent: S.progress, phase: S.phase })); } catch (e) { } }
 
@@ -248,11 +250,49 @@
     C.closed = !!(remark && /结课/.test(remark.textContent || ''));
   }
 
-  // 从章节页 HTML 或当前 DOM 收集 mArg（任务点集合）
+  // 从章节页 HTML 或当前 DOM 收集 mArg（任务点集合），同时记录 defaults（reportUrl/userid/fid）供心跳使用
+  function rememberDefaults(json) {
+    if (!json || !json.defaults) return;
+    var d = json.defaults;
+    if (d.reportUrl) C.reportUrl = d.reportUrl;
+    if (d.userid && !C.uid) C.uid = String(d.userid);
+    if (d.fid) C.fid = String(d.fid);
+  }
   function collectTasksFromHTML(html) {
-    var m = html.match(/mArg([\s\S]*?)\s*=\s*(\{[\s\S]*?\});\s*\}[\s\S]*?catch\s*\(/);
-    if (!m) return [];
-    try { var j = JSON.parse(m[2]); return (j.attachments || []).map(function (a) { return a; }); } catch (e) { return []; }
+    if (!html) return [];
+    // 参考脚本精确匹配：mArg<空白>=<空白><json>;<空白>}<空白>catch(e)
+    var candidates = [];
+    var re = /mArg[\s\x00-\x1F\x7F]*=[\s\x00-\x1F\x7F]*(.+);[\s\x00-\x1F\x7F]*}[\s\x00-\x1F\x7F]*catch\s*\(\s*e\s*\)/g;
+    var m;
+    while ((m = re.exec(html)) !== null) {
+      var body = m[1].trim();
+      // 去掉可能的前导 $mArg; 之类
+      try { candidates.push(JSON.parse(body)); } catch (e) {
+        var last = body.lastIndexOf('}');
+        if (last > 0) { try { candidates.push(JSON.parse(body.substring(0, last + 1))); } catch (e2) { } }
+      }
+    }
+    // 退而求其次：任何 JSON 里带 attachments 的
+    var json = null;
+    for (var i = 0; i < candidates.length; i++) {
+      if (candidates[i] && candidates[i].attachments) { json = candidates[i]; break; }
+    }
+    if (!json && candidates.length) json = candidates[0];
+    if (!json) return [];
+    rememberDefaults(json);
+    var list = json.attachments || [];
+    var out = [];
+    for (var k = 0; k < list.length; k++) {
+      var a = list[k];
+      if (!a) continue;
+      var jobid = a.jobid || (a.property && (a.property._jobid || a.property.jobid)) || null;
+      // 参考脚本：没有 job 的任务点不算（除非开 doNoMission）
+      if (!a.job && !(S.options && S.options.doNoMission)) continue;
+      if (!jobid) jobid = a.jobid = (a.type === 'workid' ? (a.property && a.property._jobid) : '') || jobid;
+      if (!jobid && a.type !== 'workid') continue;
+      out.push(a);
+    }
+    return out;
   }
 
   // 章节列表：从课程主页的目录 DOM 拿 chapterId（章节页本身展示目录）
@@ -294,7 +334,7 @@
     var info;
     try { info = JSON.parse(status.responseText); } catch (e) { log('获取视频信息失败：' + prop.name, 'red'); return; }
     if (info.status !== 'success' || !info.duration) { log('视频异常/未就绪：' + prop.name, 'red'); return; }
-    var duration = Number(info.duration), dtoken = info.dtoken || '';
+    var duration = Number(info.duration), dtoken = info.dtoken || prop.dtoken || '';
     var beisu = Number(S.options.beisu) || 1;
     var uid = C.uid;
     log('开始刷视频：' + prop.name + '（' + Math.ceil(duration / 60) + ' 分钟）');
@@ -308,7 +348,9 @@
       var st = steps[i];
       var encStr = '[' + C.classId + '][' + uid + '][' + jobid + '][' + objectid + '][' + (st.t * 1000) + '][d_yHJ!$pdA~5][' + (duration * 1000) + '][0_' + duration + ']';
       var e = md5(encStr);
-      var url = '/' + dtoken + '?clazzId=' + C.classId + '&playingTime=' + st.t + '&duration=' + duration + '&clipTime=0_' + duration +
+      var reportPrefix = C.reportUrl || '';
+      // 参考脚本：sendUrl = reportUrl + url，url 以 '/' + dtoken 开头（reportUrl 来自 mArg.defaults.reportUrl，已含 cpi 前缀）
+      var url = reportPrefix + '/' + dtoken + '?clazzId=' + C.classId + '&playingTime=' + st.t + '&duration=' + duration + '&clipTime=0_' + duration +
         '&objectId=' + objectid + '&otherInfo=' + enc(prop.otherInfo || job.otherInfo || '') + '&jobid=' + jobid + '&userid=' + uid +
         '&isdrag=' + st.isdrag + '&view=pc&enc=' + e + '&rt=' + (prop.rt || '0.9') + '&videoFaceCaptureEnc=' + (job.videoFaceCaptureEnc || '') +
         '&dtype=' + 'Video' + '&_t=' + Date.now() + '&attDuration=' + (job.attDuration || '0') + '&attDurationEnc=' + (job.attDurationEnc || '');
@@ -647,11 +689,22 @@
     for (var i = 0; i < ids.length && S.running; i++) {
       C.chapterId = ids[i];
       if (S.options.chuangguan) { await http({ url: '/mooc-ans/mycourse/studentstudyAjax?courseId=' + C.courseId + '&clazzid=' + C.classId + '&chapterId=' + C.chapterId }); }
+      // 参考脚本会先进入章节页（拿到 cpi/uid/fid/reportUrl 等 defaults）；我们同样先请求一次章节页 HTML
+      try {
+        var chapterPage = await http({ url: '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() });
+        if (chapterPage && chapterPage.responseText) {
+          var pj = collectTasksFromHTML(chapterPage.responseText);
+          if (pj.length) C.prefetched = C.prefetched || {};
+          // 页面里的 mArg 直接带 reportUrl/defaults，记住
+          if (C.reportUrl) { }
+        }
+      } catch (e) { }
       var jobs = [], page = 0;
       while (true) {
         var card = await http({ url: '/knowledge/cards?clazzid=' + C.classId + '&courseid=' + C.courseId + '&knowledgeid=' + C.chapterId + '&num=' + page + '&ut=s&cpi=' + C.cpi + '&v=20160407-1',
           headers: { 'Referer': location.origin + '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() } });
         if (!card || !card.responseText) break;
+        window.__lastCard = card.responseText;
         if (card.responseText.indexOf('mArg = $mArg;') >= 0) break;
         var pageJobs = collectTasksFromHTML(card.responseText);
         if (!pageJobs.length) break;
@@ -659,7 +712,10 @@
         page++;
         if (page > 50) break;
       }
-      if (!jobs.length) { log('章节 ' + C.chapterId + ' 无任务点'); continue; }
+      if (!jobs.length) {
+        if (!C.debugged) { C.debugged = true; log('debug cards head: ' + (window.__lastCard || '').substring(0, 200)); }
+        log('章节 ' + C.chapterId + ' 无任务点'); continue;
+      }
       log('章节 ' + C.chapterId + ' 有 ' + jobs.length + ' 个任务点');
       for (var k = 0; k < jobs.length && S.running; k++) {
         await handleTask(jobs[k]);
