@@ -5,6 +5,8 @@ private struct CxItem: Decodable {
     struct Counts: Decodable { let done, total: Int }
     let name, teacher, url: String
     let progress: Counts?
+    var classHome: String? = nil
+    var examList: String? = nil
     var activities: String?
     let uid: String?
     init(from decoder: Decoder) throws {
@@ -13,6 +15,8 @@ private struct CxItem: Decodable {
         teacher = try c.decodeIfPresent(String.self, forKey: .teacher) ?? ""
         url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
         progress = try c.decodeIfPresent(Counts.self, forKey: .progress)
+        classHome = try c.decodeIfPresent(String.self, forKey: .classHome)
+        examList = try c.decodeIfPresent(String.self, forKey: .examList)
         activities = try c.decodeIfPresent(String.self, forKey: .activities)
         uid = try c.decodeIfPresent(String.self, forKey: .uid)
     }
@@ -20,7 +24,7 @@ private struct CxItem: Decodable {
         self.name = name; self.teacher = teacher; self.url = url
         self.progress = progress; self.activities = activities; self.uid = uid
     }
-    private enum CodingKeys: String, CodingKey { case name, teacher, url, progress, activities, uid }
+    private enum CodingKeys: String, CodingKey { case name, teacher, url, progress, activities, uid, classHome, examList }
 }
 
 private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
@@ -47,16 +51,15 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private let cookies = WKWebsiteDataStore.default()
 
     func enter(_ item:CxItem, module:CxModule) {
-        if module == .attendance, let address = item.activities, !address.isEmpty {
-            fetch(address, course:item)
-        } else if module == .attendance, let derived = derivedActivities(item) {
-            var copy = item
-            copy.activities = derived
-            fetch(derived, course:copy)
-        } else if let course = attendance {
+        if let course = attendance {
             var address = item.url
             if let uid = course.uid, !uid.isEmpty { address += "&uid=" + uid }
             open(address)
+        } else if module == .attendance {
+            var copy = item
+            if (copy.activities ?? "").isEmpty { copy.activities = derivedActivities(item) }
+            guard let address = copy.activities else { status = "缺少班级信息，请刷新课程。"; return }
+            fetch(address,course:copy)
         } else {
             enterClass(item,module:module)
         }
@@ -76,8 +79,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func enterClass(_ item:CxItem, module:CxModule) {
-        open(item.url)
-        if item.url != home { menu = module.rawValue }
+        let address = module == .work ? item.classHome : module == .exam ? item.examList : item.url
+        guard let url = address, !url.isEmpty else { status = "课程信息不完整，请刷新课程。"; return }
+        open(url)
+        if module != .exam && url != home { menu = module.rawValue }
     }
 
     func reloadActivities() {
@@ -205,12 +210,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
     private func route(_ target:String, attempt:Int = 0) {
         let ticket = generation
-        if target == "签到", let course = attendance, let act = course.activities, !act.isEmpty {
-            self.open(act)
-            return
-        }
+        guard target != "签到" else { return }
         evaluateMenu(target) { [weak self] address in
             guard let self = self else { return }
+            if address == "handled" { return }
             if address == "chapters" { self.checkChapters(); return }
             if !address.isEmpty { self.open(address); return }
             if attempt < 3 {
@@ -322,8 +325,8 @@ struct CxStudyView: View {
                             }.buttonStyle(.borderedProminent)
                         }
                     }.controlSize(.large).font(.subheadline.weight(.medium))
-                    if let course = session.attendance {
-                        Button("进入课程查看活动") { session.enterClass(course,module:module) }
+                    if session.attendance != nil {
+                        Link("学习通 App",destination:URL(string:"https://apps.apple.com/cn/app/id977946724")!)
                     }
                 }
             }
@@ -375,26 +378,22 @@ struct CxStudyView: View {
                             .buttonStyle(.borderedProminent)
                     }
                 }.padding(.horizontal)
+                if module == .course { Link("网页可能不计进度，计分学习请使用学习通 App", destination:URL(string:"https://apps.apple.com/cn/app/id977946724")!).font(.footnote) }
                 if session.busy { ProgressView() }
                 if !session.status.isEmpty {
                     Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
                 }
             }
             ZStack {
-                CxBrowser(web: session.web).id(ObjectIdentifier(session.web)).opacity(session.browsing ? 1 : 0)
-                    .allowsHitTesting(session.browsing).accessibilityHidden(!session.browsing)
-                if !session.browsing {
+                if session.browsing {
+                    CxBrowser(web: session.web).id(ObjectIdentifier(session.web))
+                } else {
                     ScrollView {
-                        LazyVStack(spacing: 12) {
+                        VStack(spacing: 12) {
                             dashboard
                             ForEach(matches, id: \.offset) { row in
                                 let course = row.element
-                                Button {
-                                    if module == .attendance && session.attendance != nil {
-                                        if let link = course.activities, !link.isEmpty { session.openWeb(link) }
-                                        else { session.status = "该签到活动没有可打开的链接，请刷新签到。" }
-                                    } else { session.enter(course,module:module) }
-                                } label: {
+                                Button { session.enter(course,module:module) } label: {
                                     TguCard {
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack {
@@ -419,9 +418,9 @@ struct CxStudyView: View {
                                 }.buttonStyle(.plain)
                             }
                         }.padding(.horizontal)
-                    }
+                    }.id(session.attendance?.activities ?? "courses")
                 }
-            }
+            }.frame(maxWidth:.infinity,maxHeight:.infinity)
             if session.browsing {
                 if !session.chapters.isEmpty { Text(session.chapters).font(.caption) }
                 HStack {

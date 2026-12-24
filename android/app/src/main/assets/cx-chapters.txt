@@ -1,5 +1,7 @@
 (function () {
   if (location.protocol !== 'https:' || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return null;
+  const summary = (document.body?.innerText || "").match(/已完成任务点\s*[:：]?\s*(\d+)\s*\/\s*(\d+)/);
+  if (summary && +summary[2] && +summary[1] <= +summary[2]) return "已完成任务点 " + summary[1] + "/" + summary[2];
   const points = document.querySelectorAll('div[id^="cur"]');
   let total = 0, done = 0, locked = 0;
   for (const point of points) {

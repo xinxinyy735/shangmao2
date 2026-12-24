@@ -71,7 +71,8 @@ struct CxPanel: View {
          .sheet(isPresented:$setup) { AISettings() }
          #if targetEnvironment(simulator)
          .onAppear {
-             if UserDefaults.standard.bool(forKey:"previewStudyWork") { module = .work }
+             if UserDefaults.standard.bool(forKey:"previewAttendance") { module = .attendance }
+             else if UserDefaults.standard.bool(forKey:"previewStudyWork") { module = .work }
          }
          #endif
     }

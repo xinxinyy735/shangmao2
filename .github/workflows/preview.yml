@@ -69,6 +69,9 @@ jobs:
           xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -onboarding2171 YES -previewTab 2 -previewStudyWork YES -remind.on NO -AppleLanguages '(zh-Hans)'
           sleep 35
           xcrun simctl io "$device" screenshot screenshots/study-work.png
+          xcrun simctl launch --terminate-running-process "$device" cn.tgu.shangmao2 -onboarding2171 YES -previewTab 2 -previewAttendance YES -remind.on NO -AppleLanguages '(zh-Hans)'
+          sleep 30
+          xcrun simctl io "$device" screenshot screenshots/study-attendance-empty.png
           xcrun simctl spawn "$device" launchctl list | grep shangmao2 || true
           find ~/Library/Logs/DiagnosticReports -iname 'ShangmaoAssistant*.ips' -exec cp {} screenshots/ \; || true
       - uses: actions/upload-artifact@v4

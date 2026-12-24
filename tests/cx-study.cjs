@@ -100,3 +100,13 @@ const wrapped=list.runInNewContext({URL,URLSearchParams,
   document:{querySelector:()=>({textContent:JSON.stringify(sample)})}});
 assert.equal(wrapped[0].url,classes[0].url);
 console.log("Chaoxing enrolled classes, active attendance, module and selection tests passed");
+
+assert.equal(new URL(classes[0].classHome).pathname, '/mooc2-ans/mycourse/stu');
+assert.equal(new URL(classes[0].examList).pathname, '/exam-ans/mooc2/exam/exam-list');
+const workRoute = vm.runInNewContext(nav.replace("__MODE__",'"作业"'), {
+  URL, URLSearchParams, location:new URL(classes[0].classHome),
+  document:{querySelectorAll:()=>[],querySelector:()=>({value:'mock+value'})}
+});
+assert.equal(new URL(workRoute).pathname,'/mooc2/work/list');
+assert.equal(new URL(workRoute).searchParams.get('enc'),'mock+value');
+assert.equal(new URL(workRoute).searchParams.get('classId'),'10');

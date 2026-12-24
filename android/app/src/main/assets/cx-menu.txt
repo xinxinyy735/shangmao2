@@ -4,8 +4,38 @@
     const text = String(window.getSelection() || "").trim();
     return text.length <= 12000 ? text : "";
   }
+  if (mode === "作业" && /\/mycourse\/stu\/?$/.test(location.pathname || "")) {
+    // Use the class session's own list link or its current form field. Never persist it.
+    const q = new URL(location.href).searchParams;
+    const course = q.get("courseid"), clazz = q.get("clazzid"), cpi = q.get("cpi");
+    if (![course, clazz, cpi].every(x=>/^[1-9]\d*$/.test(x))) return "";
+    for (const el of document.querySelectorAll("a[href], iframe[src], [data-url], [data-href]")) {
+      const raw = el.getAttribute("data-url") || el.getAttribute("data-href") ||
+        el.getAttribute("href") || el.getAttribute("src");
+      if (!raw) continue;
+      try {
+        const url = new URL(raw, location.href), p = url.searchParams;
+        if (url.protocol !== "https:" || url.username || url.password || url.port ||
+            !/^mooc[\w-]*\.chaoxing\.com$/.test(url.hostname) ||
+            !/\/mooc2\/work\/list\/?$/.test(url.pathname)) continue;
+        if ((p.get("courseId") || p.get("courseid")) === course &&
+            (p.get("classId") || p.get("clazzid")) === clazz &&
+            (!p.has("cpi") || p.get("cpi") === cpi) && p.get("enc")) return url.href;
+      } catch (_) {}
+    }
+    const field = document.querySelector('input#workEnc, input[name="workEnc"]');
+    const enc = field && field.value && field.value.trim();
+    if (!enc) {
+      const tab = document.querySelector(".zy") || document.querySelector(".workTip")?.previousElementSibling;
+      if (!tab || !tab.click) return "";
+      tab.click();
+      return "handled";
+    }
+    return "https://mooc1.chaoxing.com/mooc2/work/list?" +
+      new URLSearchParams({courseId:course, classId:clazz, cpi, ut:"s", enc}).toString();
+  }
   if (mode === "刷课" && document.querySelector &&
-      document.querySelector('div[id^="cur"] a.clicktitle, .chapter_unit li a.clicktitle')) return "chapters";
+      document.querySelector('div[id^="cur"] a.clicktitle, .chapter_unit li a.clicktitle, .posCatalog_name, .posCatalog_select')) return "chapters";
   const labels = {
     "刷课": ["章节", "课程章节", "章节学习"],
     "作业": ["作业", "我的作业", "作业列表"],

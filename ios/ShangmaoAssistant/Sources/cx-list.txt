@@ -76,9 +76,12 @@
         } catch (_) {}
       }
       // A course square advertises the course. The student page is scoped to a class.
+      let classHome = '', examList = '';
       if (clazz && cpi) {
-        url = 'https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse?courseid=' +
-          course + '&clazzid=' + clazz + '&cpi=' + cpi + '&ut=s';
+        const query = '?courseid=' + course + '&clazzid=' + clazz + '&cpi=' + cpi + '&ut=s';
+        url = 'https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse' + query;
+        classHome = 'https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/stu' + query;
+        examList = 'https://mooc1.chaoxing.com/exam-ans/mooc2/exam/exam-list' + query;
       }
       const activities = clazz ? 'https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=0&courseId=' +
         course + '&classId=' + clazz + '&showNotStartedActive=0' : '';
@@ -90,7 +93,7 @@
         const total = count(row.jobCount), done = count(row.jobFinishCount);
         if (total && done !== null && done <= total) { progress = {done, total}; break; }
       }
-      courses.push({name: item.name.trim(), teacher: String(item.teacherfactor || ''), url, progress, activities, uid});
+      courses.push({name: item.name.trim(), teacher: String(item.teacherfactor || ''), url, progress, activities, uid, classHome, examList});
     }
   }
   return response.channelList.length && !courses.length ? null : courses;

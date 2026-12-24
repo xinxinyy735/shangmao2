@@ -48,7 +48,8 @@ public final class CxStudyActivity extends CampusScreen {
             if(selection) {
                 if(value.isEmpty()) status.setText("请先选中题目，或打开 AI 答题手动输入。");
                 else answer(value);
-            } else if("chapters".equals(value)) checkChapters();
+            } else if("handled".equals(value)) return;
+            else if("chapters".equals(value)) checkChapters();
             else if(value.startsWith("https://")) load(value);
             else if(attempt < 3) web.postDelayed(()->{
                 if(ticket==generation && !isDestroyed())readMenu(mode,false,attempt+1);
@@ -84,6 +85,7 @@ public final class CxStudyActivity extends CampusScreen {
         nav = Ui.row(this);
         action(nav,"登录",() -> load(LOGIN));
         refresh=action(nav,module==1?"通知中心":"刷新课程",()->load(module==1?NOTICE:LIST));
+        if(module==0)action(nav,"计分请用学习通",this::launchCx);
         if(ai())action(nav,"AI 答题",()->answer(""));
 
         root.addView(nav);
@@ -187,8 +189,8 @@ public final class CxStudyActivity extends CampusScreen {
         hero.addView(courseActions,Ui.margin(Ui.lp(FULL,WRAP),0,dp(14),0,0));
         activityActions=Ui.lifeActions(this,"课程列表",()->load(LIST),"刷新签到",this::reloadActivities);
         hero.addView(activityActions,Ui.margin(Ui.lp(FULL,WRAP),0,dp(14),0,0));
-        enterClass=Ui.lifeAction(this,"进入课程查看活动",false);
-        enterClass.setOnClickListener(v->{ if(attendance!=null)openClass(attendance); });
+        enterClass=Ui.lifeAction(this,"打开学习通",false);
+        enterClass.setOnClickListener(v->launchCx());
         hero.addView(enterClass,Ui.margin(Ui.lp(FULL,dp(44)),0,dp(8),0,0));
         body.addView(hero,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
         if(ai()){
@@ -314,10 +316,17 @@ public final class CxStudyActivity extends CampusScreen {
         load(attendance == null ? LIST : attendance.optString("activities",LIST));
     }
 
+    private void launchCx() {
+        android.content.Intent intent=getPackageManager().getLaunchIntentForPackage("com.chaoxing.mobile");
+        if(intent!=null) startActivity(intent);
+        else android.widget.Toast.makeText(this,"请先安装学习通",android.widget.Toast.LENGTH_SHORT).show();
+    }
+
     private void openClass(JSONObject row) {
-        String url = row.optString("url",HOME);
+        String url = row.optString(module==2?"classHome":module==3?"examList":"url","");
+        if(url.isEmpty() || module==4){status.setText("课程信息不完整，请刷新课程。");return;}
         load(url);
-        routePending = !HOME.equals(url);
+        routePending = module!=3 && !HOME.equals(url);
     }
 
     private void load(String url) {
