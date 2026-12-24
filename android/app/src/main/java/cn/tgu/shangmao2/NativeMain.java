@@ -26,10 +26,10 @@ import java.util.Locale;
 
 /**
  * 商贸助手 · 原生版主界面。
- * 参照有梧 / 泥石的结构：底部玻璃导航 + 课程（Canvas 课表）/ 日程 / 宿舍 / 生活 / 我的。
+ * 底部五栏与 iOS 同序，周课表、日程和月历共用课表入口。
  * 抓取仍然走 WebLoginActivity（WebView + extract.js），回来后把 JSON 并进 Data。
  */
-public class NativeMain extends CampusScreen implements ScheduleView.Listener, GlassNav.Listener {
+public class NativeMain extends CampusScreen implements ScheduleView.Listener, TabBar.Listener {
 
     private static final int REQ_JW = 1001;
     private static final int REQ_LOGIN = 1002;
@@ -88,7 +88,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         if (contentHost != null) contentHost.removeCallbacks(minuteTick);
         super.onPause();
     }
-    private GlassNav nav;
+    private TabBar nav;
     private FrameLayout contentHost;
     private ScheduleView schedule;
     private TextView arrangeTip;
@@ -171,7 +171,10 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         week = data.currentWeek();
 
         if (b != null) {
-            calendarMode = b.getInt("calendarMode",0);
+            calendarMode = Math.max(0, Math.min(2, b.getInt("calendarMode",0)));
+            int[] offsets = b.getIntArray("pageScroll");
+            if (offsets != null && offsets.length == scrollOffsets.length)
+                System.arraycopy(offsets, 0, scrollOffsets, 0, offsets.length);
             week = b.getInt("shownWeek",week);
             selectedDay.setTimeInMillis(b.getLong("shownDay",selectedDay.getTimeInMillis()));
         }
@@ -181,21 +184,25 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         contentHost = new FrameLayout(this);
         root.addView(contentHost, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1));
 
-        nav = new GlassNav(this);
-        nav.setListener(this);
+        nav = new TabBar(this, this);
         root.addView(nav, Ui.lp(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         setContentView(root);
         root.setOnApplyWindowInsetsListener((v, insets) -> {
-            int top, bottom;
+            int left, top, right, bottom;
             if (android.os.Build.VERSION.SDK_INT >= 30) {
-                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars());
+                android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars()
+                        | android.view.WindowInsets.Type.displayCutout());
+                left = bars.left; right = bars.right;
                 top = bars.top; bottom = bars.bottom;
             } else {
+                left = insets.getSystemWindowInsetLeft();
+                right = insets.getSystemWindowInsetRight();
                 top = insets.getSystemWindowInsetTop();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            v.setPadding(0, top, 0, bottom);
+            v.setPadding(left, top, right, 0);
+            nav.setPadding(0, 0, 0, bottom);
             return insets;
         });
         root.requestApplyInsets();
@@ -211,7 +218,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
             Migrate.run(this, data, ok -> {
                 if (ok) {
                     week = data.currentWeek();
-                    buildTab(0);
+                    buildTab(curTab);
                     Toast.makeText(this, "已从旧版导入数据", Toast.LENGTH_SHORT).show();
                 }
             });
@@ -234,22 +241,46 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
 
     @Override
     public void onSelect(int index) {
-        buildTab(index == 3 ? 4 : index);
+        if (curTab == index) {
+            // Tapping the active tab must not recreate cards or restart requests.
+            if (visibleScroll != null) visibleScroll.smoothScrollTo(0, 0);
+            return;
+        }
+        buildTab(index);
     }
 
     private int curTab = -1;
+    // The three schedule modes have independent scroll positions.
+    private static final int AGENDA_SCROLL = 5, MONTH_SCROLL = 6;
+    private final int[] scrollOffsets = new int[MONTH_SCROLL + 1];
+    private int scrollKey;
+    private ScrollView visibleScroll;
+
+    private void saveScroll() {
+        if (visibleScroll != null && visibleScroll.isLaidOut()) {
+            scrollOffsets[scrollKey] = visibleScroll.getScrollY();
+        }
+    }
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if(curTab>=0)state.putInt("activePage",curTab);
+        saveScroll();
+        state.putIntArray("pageScroll",scrollOffsets.clone());
         state.putInt("calendarMode",calendarMode);
         state.putInt("shownWeek",week);
         state.putLong("shownDay",selectedDay.getTimeInMillis());
     }
 
     private void buildTab(int index) {
-        boolean first = curTab < 0;
-        boolean rightward = index >= (curTab < 0 ? 0 : curTab);
+        if (index < 0 || index >= nav.getChildCount()) index = 0;
+        saveScroll();
+        boolean switching = curTab >= 0 && curTab != index;
+        if (switching && index == 3) scrollOffsets[3] = 0;
+        scrollKey = index;
+        if (index == 1 && calendarMode == 1) scrollKey = AGENDA_SCROLL;
+        if (index == 1 && calendarMode == 2) scrollKey = MONTH_SCROLL;
+        visibleScroll = null;
         curTab = index;
         View canvas=(View)contentHost.getParent();
         if(index==0 || index==1 || index==3) canvas.setBackground(Ui.campusSurface(this,false));
@@ -269,22 +300,22 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
             default: page = meTab(); break;
         }
         contentHost.addView(page);
-        nav.setSelected(index == 4 ? 3 : index == 3 ? 0 : index);
-        if (!first) {
-            float d = Ui.dpf(this, 18);
-            page.setAlpha(0f);
-            page.setTranslationX(rightward ? d : -d);
-            page.animate().alpha(1f).translationX(0f).setDuration(240)
-                    .setInterpolator(new android.view.animation.DecelerateInterpolator())
-                    .start();
+        nav.select(index);
+        int offset = scrollOffsets[scrollKey];
+        if (visibleScroll != null && offset > 0) {
+            ScrollView target = visibleScroll;
+            target.post(() -> {
+                if (visibleScroll == target) target.scrollTo(0, offset);
+            });
         }
     }
 
-    private ScrollView scroll(View content) {
+    private ScrollView tabScroll(View content) {
         ScrollView sc = new ScrollView(this);
         sc.setFillViewport(true);
         sc.setVerticalScrollBarEnabled(false);
         sc.addView(content);
+        visibleScroll = sc;
         return sc;
     }
 
@@ -301,7 +332,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
     private String focusService = "";
 
     @Override public void onBackPressed() {
-        if (curTab == 3 || curTab == 1 || curTab == 2 || curTab == 4) buildTab(0);
+        if (curTab > 0) buildTab(0);
         else super.onBackPressed();
     }
 
@@ -326,14 +357,14 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         page.addView(shortcuts,Ui.margin(Ui.lp(-1,-2),0,Ui.dp(this,20),0,Ui.dp(this,12)));
         String grades = data.scores().length()==0 ? "成绩与绩点" : String.format(Locale.CHINA,"加权 %.1f",weightedAvg());
         shortcutRow(page,toolCard("🎓","成绩",grades,v -> Sheets.grades(this,data,() -> buildTab(0))),
-                toolCard("🗓","课表","本周课程",v -> { calendarMode=0;week=data.currentWeek();buildTab(1); }));
+                toolCard("🗓","课表","本周课程",v -> { calendarMode=0;week=data.currentWeek();scrollOffsets[1]=0;buildTab(1); }));
         shortcutRow(page,toolCard("💳","一卡通","余额与付款码",v -> services("card")),
                 toolCard("💧","洗衣","洗衣机与订单",v -> services("wash")));
         shortcutRow(page,toolCard("📦","快递","查看取件码",v -> services("pickup")),
                 toolCard("📚","学习通","课程与通知",v -> startActivity(new Intent(this,CxStudyActivity.class))));
         page.addView(lifeTile("🔧","校园服务","宿舍卫生、我的报修与更多服务",v -> services("")));
         page.addView(lifeTile("🔄","同步课表",syncText(),v -> apiSync()));
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private void shortcutRow(LinearLayout page,View first,View second) {
@@ -402,7 +433,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         List<Data.Course> rows=wk<1 || wk>data.totalWeeks()?java.util.Collections.emptyList():data.coursesOfDay(wk,day);
         page.addView(sectionLabel(selectedDay.get(Calendar.DAY_OF_MONTH)+" 日 · "+(rows.isEmpty()?"当天没有课程":rows.size()+" 节课")));
         for(Data.Course c:rows)page.addView(lifeTile("📚",c.name,"第 "+c.start+"–"+c.end+" 节 · "+c.room,v->onCourseTap(c)));
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private View courseTab() {
@@ -474,7 +505,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         foot.setPadding(0, Ui.dp(this, 14), 0, 0);
         page.addView(foot);
 
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private TextView roundBtn(String text, View.OnClickListener l) {
@@ -656,7 +687,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         renderAgenda(agendaBox);
         addReminderSection(page);
         rescheduleAlarms();
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private void renderAgenda(LinearLayout page) {
@@ -874,6 +905,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
 
     private void showAgendaPage() {
         calendarMode = 1;
+        scrollOffsets[AGENDA_SCROLL] = 0;
         buildTab(1);
     }
 
@@ -971,7 +1003,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
             page.addView(list);
         }
 
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private View toolCard(String icon, String title, String sub, View.OnClickListener l) {
@@ -1091,7 +1123,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
             page.addView(row);
             page.addView(Ui.divider(this));
         }
-        return scroll(page);
+        return tabScroll(page);
     }
 
     // ---------- 生活 ----------
@@ -1099,8 +1131,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
     private View lifeTab() {
         LinearLayout page = page();
         TextView title = Ui.text(this, 28, Ui.text(this), true);
-        title.setText("‹  校园服务");
-        title.setOnClickListener(v->buildTab(0));
+        title.setText("校园服务");
         TextView sub = Ui.text(this, 12.5f, Ui.sub(this), false);
         sub.setText(data.school() + " · " + teachingLabel());
         page.addView(title);
@@ -1127,7 +1158,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         }
         View pickup = parcelCard();
         page.addView(pickup);
-        ScrollView sc = scroll(page);
+        ScrollView sc = tabScroll(page);
         View target = "pickup".equals(focusService) ? pickup : "wash".equals(focusService) ? laundry :
                 "card".equals(focusService) ? lifeCard : null;
         focusService = "";
@@ -1275,7 +1306,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         foot.setPadding(0, Ui.dp(this, 20), 0, 0);
         page.addView(foot);
 
-        return scroll(page);
+        return tabScroll(page);
     }
 
     private AlertDialog settingsDialog;
