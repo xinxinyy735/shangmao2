@@ -5,7 +5,22 @@ private struct CxItem: Decodable {
     struct Counts: Decodable { let done, total: Int }
     let name, teacher, url: String
     let progress: Counts?
-    let activities, uid: String?
+    var activities: String?
+    let uid: String?
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        teacher = try c.decodeIfPresent(String.self, forKey: .teacher) ?? ""
+        url = try c.decodeIfPresent(String.self, forKey: .url) ?? ""
+        progress = try c.decodeIfPresent(Counts.self, forKey: .progress)
+        activities = try c.decodeIfPresent(String.self, forKey: .activities)
+        uid = try c.decodeIfPresent(String.self, forKey: .uid)
+    }
+    init(name:String, teacher:String, url:String, progress:Counts?, activities:String?, uid:String?) {
+        self.name = name; self.teacher = teacher; self.url = url
+        self.progress = progress; self.activities = activities; self.uid = uid
+    }
+    private enum CodingKeys: String, CodingKey { case name, teacher, url, progress, activities, uid }
 }
 
 private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
@@ -28,9 +43,16 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var menu = ""
     private var timeout: DispatchWorkItem?
 
+    /// 学习通页面与数据读取共用同一个 Cookie 存储，避免 reader 读接口时未登录返回登录页。
+    private let cookies = WKWebsiteDataStore.default()
+
     func enter(_ item:CxItem, module:CxModule) {
         if module == .attendance, let address = item.activities, !address.isEmpty {
             fetch(address, course:item)
+        } else if module == .attendance, let derived = derivedActivities(item) {
+            var copy = item
+            copy.activities = derived
+            fetch(derived, course:copy)
         } else if let course = attendance {
             var address = item.url
             if let uid = course.uid, !uid.isEmpty { address += "&uid=" + uid }
@@ -38,6 +60,19 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         } else {
             enterClass(item,module:module)
         }
+    }
+
+    /// 从课程 URL 的 courseid/clazzid 推出活动列表接口（cx-list 在缺少 activities 时也能落在这里）。
+    private func derivedActivities(_ item: CxItem) -> String? {
+        guard let comps = URLComponents(string: item.url) else { return nil }
+        func value(_ names: [String]) -> String? {
+            for n in names {
+                if let q = comps.queryItems?.first(where: { $0.name.lowercased() == n })?.value, !q.isEmpty { return q }
+            }
+            return nil
+        }
+        guard let course = value(["courseid"]), let clazz = value(["clazzid", "classid"]) else { return nil }
+        return "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=0&courseId=\(course)&classId=\(clazz)&showNotStartedActive=0"
     }
 
     func enterClass(_ item:CxItem, module:CxModule) {
@@ -71,7 +106,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         browsing = false
         attendance = course
         courses = []
-        let view = WKWebView()
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = cookies
+        let view = WKWebView(frame: .zero, configuration: config)
         reader = view
         view.navigationDelegate = self
         pending = view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
@@ -113,13 +150,19 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
     func refresh() { fetch(list,course:nil) }
+    /// 打开一个学通页面到交互式浏览器（签到详情 preSign 等）
+    func openWeb(_ address: String) {
+        open(address)
+    }
     func open(_ address: String) {
         guard let url = URL(string: address), url.scheme == "https" else { return }
         nextRequest()
         if !browsing || address == home || address == notices {
             web.navigationDelegate = nil
             web.stopLoading()
-            web = WKWebView()
+            let config = WKWebViewConfiguration()
+            config.websiteDataStore = cookies
+            web = WKWebView(frame: .zero, configuration: config)
             web.navigationDelegate = self
             web.uiDelegate = self
             web.allowsBackForwardNavigationGestures = true
@@ -162,6 +205,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
     private func route(_ target:String, attempt:Int = 0) {
         let ticket = generation
+        if target == "签到", let course = attendance, let act = course.activities, !act.isEmpty {
+            self.open(act)
+            return
+        }
         evaluateMenu(target) { [weak self] address in
             guard let self = self else { return }
             if address == "chapters" { self.checkChapters(); return }
@@ -298,6 +345,12 @@ struct CxStudyView: View {
             if session.attendance == nil && !session.courses.isEmpty {
                 TextField("搜索课程或老师",text:$search).textFieldStyle(.roundedBorder)
                 if matches.isEmpty { Text("没有匹配的课程").foregroundColor(.secondary) }
+            } else if session.attendance != nil && !session.courses.isEmpty {
+                HStack(spacing:8) {
+                    Image(systemName:"exclamationmark.circle.fill").foregroundColor(.orange)
+                    Text("有 \(session.courses.count) 个签到活动进行中：点下面可进入签到页，需本人完成验证。")
+                        .font(.footnote).foregroundColor(.secondary)
+                }
             }
         }
     }
@@ -336,7 +389,12 @@ struct CxStudyView: View {
                             dashboard
                             ForEach(matches, id: \.offset) { row in
                                 let course = row.element
-                                Button { session.enter(course,module:module) } label: {
+                                Button {
+                                    if module == .attendance && session.attendance != nil {
+                                        if let link = course.activities, !link.isEmpty { session.openWeb(link) }
+                                        else { session.status = "该签到活动没有可打开的链接，请刷新签到。" }
+                                    } else { session.enter(course,module:module) }
+                                } label: {
                                     TguCard {
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack {
@@ -346,7 +404,7 @@ struct CxStudyView: View {
                                             }
                                             if !course.teacher.isEmpty { Text(course.teacher).font(.subheadline) }
                                             if session.attendance != nil {
-                                                Text("打开学习通，按要求完成签到").font(.caption).foregroundColor(module.tint)
+                                                Text("打开签到页，按要求完成签到").font(.caption).foregroundColor(module.tint)
                                             } else if module != .course {
                                                 Text("进入课程查看" + (module == .attendance ? "课堂活动" : module.rawValue)).font(.caption).foregroundColor(module.tint)
                                             } else if let p = course.progress {

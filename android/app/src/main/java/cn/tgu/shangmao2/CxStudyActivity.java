@@ -280,7 +280,10 @@ public final class CxStudyActivity extends CampusScreen {
     // The reader shares the login cookies, but never the visible browser or its back stack.
     private void readData(String url) {
         reader = new WebView(this);
+        android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+        cm.setAcceptCookie(true);
         reader.getSettings().setJavaScriptEnabled(true);
+        reader.getSettings().setUserAgentString(web.getSettings().getUserAgentString());
         reader.getSettings().setAllowFileAccess(false);
         reader.getSettings().setAllowContentAccess(false);
         reader.getSettings().setCacheMode(WebSettings.LOAD_NO_CACHE);
