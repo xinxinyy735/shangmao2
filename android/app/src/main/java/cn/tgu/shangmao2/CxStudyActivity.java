@@ -42,6 +42,7 @@ public final class CxStudyActivity extends CampusScreen {
     private TextView engineStatus, engineLogView;
     private ProgressBar engineBar;
     private String pendingEngineStart = null;
+    private LinearLayout engineCardRef;
     private boolean ai(){return module==2 || module==3;}
     private void answer(String text){
         startActivity(new android.content.Intent(this,StudyAIActivity.class).putExtra("question",text));
@@ -112,6 +113,7 @@ public final class CxStudyActivity extends CampusScreen {
         tools = Ui.row(this);
         action(tools,"返回",this::onBackPressed);
         if(ai())action(tools,"使用选中文字",()->readMenu("selection",true,0)).setTextSize(12);
+        else if(module==0){ action(tools,"刷课",()->startEngineManual()); action(tools,"选项",this::showEngineOptions); }
         else if(module==0)action(tools,"章节进度",this::checkChapters);
         action(tools,"重新加载",web::reload);
         root.addView(tools);
@@ -187,6 +189,10 @@ public final class CxStudyActivity extends CampusScreen {
         web.evaluateJavascript(engine, null);
         web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", null), 250);
     }
+    private void startEngineManual() {
+        if (engineRunning) { web.evaluateJavascript("window.CxEngine && window.CxEngine.stop();", null); engineRunning = false; refreshEngineUi(); return; }
+        injectEngine("chapters");
+    }
     private void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
     private String scriptPlain(String name) {
         try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open(name), "UTF-8"))) {
@@ -216,6 +222,7 @@ public final class CxStudyActivity extends CampusScreen {
                             c.setInstanceFollowRedirects(true);
                             String cookie = CookieManager.getInstance().getCookie(url);
                             if (cookie != null) c.setRequestProperty("Cookie", cookie);
+                            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
                             if (h != null) for (Map.Entry<String, String> e : h.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
                             if (("POST".equals(method) || "PUT".equals(method)) && !data.isEmpty()) {
                                 c.setDoOutput(true);
@@ -309,7 +316,7 @@ public final class CxStudyActivity extends CampusScreen {
         enterClass.setOnClickListener(v->launchCx());
         hero.addView(enterClass,Ui.margin(Ui.lp(FULL,dp(44)),0,dp(8),0,0));
         body.addView(hero,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
-        // 脚本任务卡：开始/停止、选项、进度、日志
+        // 脚本任务卡：只在进入课程页面后（或签到）显示，课程列表页不显示
         LinearLayout engineCard = Ui.card(this);
         TextView eTitle = Ui.text(this,16,Ui.text(this),true);
         eTitle.setText("脚本任务");
@@ -332,6 +339,8 @@ public final class CxStudyActivity extends CampusScreen {
         logBtn.setText("查看日志");
         logBtn.setOnClickListener(v -> showEngineLog());
         engineCard.addView(logBtn,Ui.margin(Ui.lp(FULL,dp(36)),0,dp(6),0,0));
+        engineCard.setVisibility(View.GONE); // 课程列表页不显示，进入课程页后显示
+        engineCardRef = engineCard;
         body.addView(engineCard,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
         if(ai()){
             LinearLayout aiCard=Ui.card(this);
@@ -494,6 +503,7 @@ public final class CxStudyActivity extends CampusScreen {
         web.setVisibility(browsing ? View.VISIBLE : View.INVISIBLE);
         web.setLayoutParams(Ui.lp(FULL,browsing ? 0 : 1,browsing ? 1 : 0));
         tools.setVisibility(browsing ? View.VISIBLE : View.GONE);
+        if (engineCardRef != null) engineCardRef.setVisibility((browsing && module == 0) || attendance != null ? View.VISIBLE : View.GONE);
         scroll.setVisibility(browsing ? View.GONE : View.VISIBLE);
         status.setText(browsing?"正在加载…":attendance==null?"正在同步课程…":"正在查询签到…");
         if (browsing) web.loadUrl(url);

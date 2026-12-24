@@ -494,7 +494,8 @@ struct CxStudyView: View {
                     }
                 }.buttonStyle(.plain)
             }
-            if module == .course || session.attendance != nil {
+            if session.attendance != nil || (module == .course && session.browsing) {
+                // 进入课程页面后（或签到）才显示脚本任务入口
                 engineCard
             }
             if session.attendance == nil && !session.courses.isEmpty {
@@ -537,7 +538,7 @@ struct CxStudyView: View {
         if session.enginePercent > 0 {
             return "进度 \(session.enginePercent)% · \(session.enginePhase)"
         }
-        return session.engineRunning ? "任务运行中…" : "选课程后弹窗选择要刷的内容"
+        return session.engineRunning ? "任务运行中…" : "进入课程后点「开始刷课」"
     }
 
     private var courseList: some View {
@@ -555,10 +556,6 @@ struct CxStudyView: View {
     private func courseRow(_ course: CxItem) -> some View {
         Button {
             session.enter(course,module:module)
-            if module == .course {
-                // 点课程直接开刷章节（顶部已有脚本选项，不再弹二次选择）
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { session.startEngine(mode: "chapters") }
-            }
         } label: {
             courseCard(course)
         }.buttonStyle(.plain)
@@ -616,7 +613,23 @@ struct CxStudyView: View {
                             .buttonStyle(.borderedProminent)
                     }
                 }.padding(.horizontal)
-                if module == .course { Link("网页可能不计进度，计分学习请使用学习通 App", destination:URL(string:"https://apps.apple.com/cn/app/id977946724")!).font(.footnote) }
+                if module == .course {
+                    HStack(spacing: 8) {
+                        Button(session.engineRunning ? "停止" : "开始刷课") {
+                            if session.engineRunning { session.stopEngine() }
+                            else { session.options = engineOptionToggles.payload(); session.startEngine(mode: "chapters") }
+                        }.buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("选项") { showOptions = true }.buttonStyle(.bordered).controlSize(.small)
+                        if session.enginePercent > 0 {
+                            Text("\(session.enginePercent)%").font(.caption).foregroundColor(.secondary)
+                        }
+                        Spacer()
+                        if !session.engineLogs.isEmpty {
+                            Button("日志") { showEngineLog = true }.font(.caption)
+                        }
+                    }.padding(.horizontal)
+                }
+                if module == .course { Text("已按桌面端 UA 运行（手机网页端不计进度）").font(.footnote).foregroundColor(.secondary) }
                 if session.busy { ProgressView() }
                 if !session.status.isEmpty {
                     Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)

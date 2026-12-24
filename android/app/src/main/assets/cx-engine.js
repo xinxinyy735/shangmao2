@@ -128,9 +128,12 @@
     };
   })();
   // Host bridge: window.CX.request({url, method, data, headers}) -> Promise({status, responseText})
+  var DESKTOP_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
   function http(opt) {
     var url = opt.url;
     if (url.charAt(0) === '/') url = location.origin + url;
+    opt.headers = opt.headers || {};
+    if (!opt.headers['User-Agent']) opt.headers['User-Agent'] = DESKTOP_UA;
     return new Promise(function (resolve) {
       if (window.CX && typeof window.CX.request === 'function') {
         try {
@@ -617,6 +620,9 @@
   }
 
   // ================= 入口 =================
+  function isDesktopUA() {
+    try { return !/Mobi|Android|iPhone|iPad|iPod|Windows Phone/i.test(navigator.userAgent || ''); } catch (e) { return true; }
+  }
   function detectPage() {
     var l = location.href;
     if (l.includes('work/doHomeWorkNew?')) return 'homework';
@@ -686,6 +692,13 @@
       if (forced === 'chapters' || forced === 'homework' || forced === 'exam') { S.phase = forced; }
       else { S.phase = detectPage(); }
       S.logs = []; S.progress = 0;
+      // 学习通用「手机浏览器」不计数甚至清空进度：非桌面 UA 时拒绝开始并提示（桌面 UA 由原生 WebView 设置）
+      if (!isDesktopUA()) {
+        log('检测到手机浏览器 UA，学习通手机网页端不会计入学习进度，请用桌面 iPad/电脑版模式', 'red');
+        S.running = false; S.phase = 'blocked';
+        try { if (window.CX && window.CX.done) window.CX.done(JSON.stringify({ logs: S.logs.slice(-50), blocked: true })); } catch (e) { }
+        return false;
+      }
       log('任务已启动（' + S.phase + '）', 'green');
       readContext();
       if (S.phase === 'chapters' && !C.courseId) {
