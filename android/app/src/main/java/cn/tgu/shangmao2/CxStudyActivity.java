@@ -117,6 +117,7 @@ public final class CxStudyActivity extends CampusScreen {
         root.addView(tools);
         setContentView(root);
         WebSettings settings = web.getSettings();
+        settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
@@ -466,15 +467,7 @@ public final class CxStudyActivity extends CampusScreen {
         if(url.isEmpty() || module==4){status.setText("课程信息不完整，请刷新课程。");return;}
         load(url);
         routePending = module!=3 && !HOME.equals(url);
-        if (module == 0) {
-            new AlertDialog.Builder(this).setTitle("选择要刷的内容")
-                .setItems(new String[]{"刷章节（视频/文档/章节测试/直播）", "刷作业（AI/题库答题）", "刷考试（整卷预览/单题）", "仅查看课程页面"}, (d, which) -> {
-                    if (which == 0) { pendingEngineStart = "chapters"; }
-                    else if (which == 1) { pendingEngineStart = "homework"; }
-                    else if (which == 2) { pendingEngineStart = "exam"; }
-                    else { pendingEngineStart = null; }
-                }).setNegativeButton("取消", null).show();
-        }
+        if (module == 0) { pendingEngineStart = "chapters"; }
     }
 
     private void load(String url) {

@@ -29,7 +29,11 @@ private struct CxItem: Decodable {
 
 private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     // Only the interactive browser is mounted. JSON never enters its navigation history.
-    @Published private(set) var web = WKWebView()
+    @Published private(set) var web: WKWebView = {
+        let v = WKWebView()
+        v.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        return v
+    }()
     private var reader: WKWebView?
     @Published private(set) var attendance: CxItem?
     let home = "https://v8.chaoxing.com/"
@@ -122,6 +126,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         let config = WKWebViewConfiguration()
         config.websiteDataStore = cookies
         let view = WKWebView(frame: .zero, configuration: config)
+        view.customUserAgent = CxSession.desktopUA
         reader = view
         view.navigationDelegate = self
         pending = view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
@@ -168,6 +173,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         open(address)
     }
     /// 交互浏览器 + 宿主桥（CX.request → WKWebView 内 fetch 带 Cookie 发起，CX.log / CX.progress / CX.done → 原生）
+    /// 伪装成电脑端 Chrome（学习通手机网页版会拦截章节学习，桌面端才能正常显示任务点/视频）
+    static let desktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+
     private func makeWeb() -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = cookies
@@ -197,6 +205,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
+        view.customUserAgent = CxSession.desktopUA
         return view
     }
 
@@ -545,10 +554,10 @@ struct CxStudyView: View {
     @ViewBuilder
     private func courseRow(_ course: CxItem) -> some View {
         Button {
-            if module == .course && session.attendance == nil {
-                pickerCourse = course
-            } else {
-                session.enter(course,module:module)
+            session.enter(course,module:module)
+            if module == .course {
+                // 点课程直接开刷章节（顶部已有脚本选项，不再弹二次选择）
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { session.startEngine(mode: "chapters") }
             }
         } label: {
             courseCard(course)
