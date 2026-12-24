@@ -521,6 +521,62 @@ struct CxStudyView: View {
         return session.engineRunning ? "任务运行中…" : "选课程后弹窗选择要刷的内容"
     }
 
+    private var courseList: some View {
+        ScrollView {
+            VStack(spacing: 12) {
+                dashboard
+                ForEach(matches, id: \.offset) { row in
+                    courseRow(row.element)
+                }
+            }.padding(.horizontal)
+        }.id(session.attendance?.activities ?? "courses")
+    }
+
+    @ViewBuilder
+    private func courseRow(_ course: CxItem) -> some View {
+        Button {
+            if module == .course && session.attendance == nil {
+                pickerCourse = course
+            } else {
+                session.enter(course,module:module)
+            }
+        } label: {
+            courseCard(course)
+        }.buttonStyle(.plain)
+    }
+
+    @ViewBuilder
+    private func courseCard(_ course: CxItem) -> some View {
+        TguCard {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack {
+                    Text(course.name).font(.headline)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                }
+                if !course.teacher.isEmpty {
+                    Text(course.teacher).font(.subheadline)
+                }
+                courseCaption(course)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func courseCaption(_ course: CxItem) -> some View {
+        if session.attendance != nil {
+            Text("打开签到页，按要求完成签到").font(.caption).foregroundColor(module.tint)
+        } else if module != .course {
+            Text("进入课程查看" + (module == .attendance ? "课堂活动" : module.rawValue)).font(.caption).foregroundColor(module.tint)
+        } else if let p = course.progress {
+            ProgressView(value: Double(p.done), total: Double(p.total))
+            Text("任务点 \(p.done) / \(p.total)").font(.caption)
+        } else {
+            Text(course.url == session.home ? "在学习通首页选择此课程" : "未返回任务点 · 打开课程查看章节")
+                .font(.caption).foregroundColor(.secondary)
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             HStack {
@@ -551,43 +607,7 @@ struct CxStudyView: View {
                 if session.browsing {
                     CxBrowser(web: session.web).id(ObjectIdentifier(session.web))
                 } else {
-                    ScrollView {
-                        VStack(spacing: 12) {
-                            dashboard
-                            ForEach(matches, id: \.offset) { row in
-                                let course = row.element
-                                Button {
-                                    if module == .course && session.attendance == nil {
-                                        pickerCourse = course
-                                    } else {
-                                        session.enter(course,module:module)
-                                    }
-                                } label: {
-                                    TguCard {
-                                        VStack(alignment: .leading, spacing: 7) {
-                                            HStack {
-                                                Text(course.name).font(.headline)
-                                                Spacer()
-                                                Image(systemName: "chevron.right")
-                                            }
-                                            if !course.teacher.isEmpty { Text(course.teacher).font(.subheadline) }
-                                            if session.attendance != nil {
-                                                Text("打开签到页，按要求完成签到").font(.caption).foregroundColor(module.tint)
-                                            } else if module != .course {
-                                                Text("进入课程查看" + (module == .attendance ? "课堂活动" : module.rawValue)).font(.caption).foregroundColor(module.tint)
-                                            } else if let p = course.progress {
-                                                ProgressView(value: Double(p.done), total: Double(p.total))
-                                                Text("任务点 \(p.done) / \(p.total)").font(.caption)
-                                            } else {
-                                                Text(course.url == session.home ? "在学习通首页选择此课程" : "未返回任务点 · 打开课程查看章节")
-                                                    .font(.caption).foregroundColor(.secondary)
-                                            }
-                                        }
-                                    }
-                                }.buttonStyle(.plain)
-                            }
-                        }.padding(.horizontal)
-                    }.id(session.attendance?.activities ?? "courses")
+                    courseList
                 }
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
             if session.browsing {
