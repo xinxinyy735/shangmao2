@@ -37,3 +37,20 @@ function summary(labels) {
 assert.equal(summary(["已完成","未完成","待解锁","其他"]),"已识别章节  1 / 3 已完成 · 1 待解锁");
 assert.equal(summary([]),null);
 console.log("Chaoxing course, origin, session, link, progress and chapter checks passed");
+
+const nav=fs.readFileSync("ios/ShangmaoAssistant/Sources/cx-menu.txt","utf8");
+assert.equal(nav,fs.readFileSync("android/app/src/main/assets/cx-menu.txt","utf8"));
+function lookup(mode,links,host="mooc1.chaoxing.com"){
+  return vm.runInNewContext(nav.replace("__MODE__",JSON.stringify(mode)),{URL,
+    location:{hostname:host,protocol:"https:",href:"https://"+host+"/course"},
+    window:{getSelection:()=>"  题目与选项  "},
+    document:{querySelectorAll:()=>links.map(([textContent,href])=>({textContent,getAttribute:()=>href}))}});
+}
+for(const [item,label] of [["刷课","章节"],["作业","作业"],["考试","我的考试"],["签到","课堂活动"]]){
+  assert.equal(lookup(item,[[label,"/list"]]),"https://mooc1.chaoxing.com/list");
+}
+assert.equal(lookup("签到",[["签到","/sign"]]),"");
+assert.equal(lookup("考试",[["考试","javascript:submit()"],["考试","https://chaoxing.com.fake/exam"]]),"");
+assert.equal(lookup("selection",[],"example.org"),"");
+assert.equal(lookup("selection",[]),"题目与选项");
+console.log("Chaoxing module and selection tests passed");

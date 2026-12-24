@@ -113,6 +113,18 @@ public class Creds {
         }
     }
 
+    static boolean storeStudyConfig(Context c,String json) {
+        if(json.isEmpty())return p(c).edit().remove("studyAI.v1").commit();
+        String ciphertext=encrypt(json);
+        if(ciphertext==null || !ciphertext.startsWith("enc:") || !json.equals(decrypt(ciphertext)))return false;
+        return p(c).edit().putString("studyAI.v1",ciphertext).commit();
+    }
+
+    static StudyAI studyConfig(Context c) {
+        String saved=p(c).getString("studyAI.v1","");
+        return StudyAI.read(saved.startsWith("enc:") ? decrypt(saved) : "");
+    }
+
     private static String decrypt(String stored) {
         if (stored == null || !stored.startsWith("enc:")) return stored;
         try {

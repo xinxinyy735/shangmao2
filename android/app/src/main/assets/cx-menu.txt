@@ -1,0 +1,26 @@
+(function (mode) {
+  if (location.protocol !== "https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return "";
+  if (mode === "selection") {
+    const text = String(window.getSelection() || "").trim();
+    return text.length <= 12000 ? text : "";
+  }
+  const labels = {
+    "刷课": ["章节", "课程章节", "章节学习"],
+    "作业": ["作业", "我的作业", "作业列表"],
+    "考试": ["考试", "我的考试", "考试列表"],
+    "签到": ["活动", "课堂活动", "活动列表"]
+  }[mode];
+  if (!labels) return "";
+  // Only follow explicit course menu destinations. Never trigger task buttons or form actions.
+  for (const link of document.querySelectorAll("a[href]")) {
+    if (!labels.includes(link.textContent.replace(/\s/g, ""))) continue;
+    const href = link.getAttribute("href");
+    if (!href || href.startsWith("#")) continue;
+    try {
+      const url = new URL(href, location.href);
+      if (url.protocol === "https:" && !url.username && !url.password && !url.port &&
+          /(^|\.)chaoxing\.com$/.test(url.hostname) && url.href !== location.href) return url.href;
+    } catch (_) {}
+  }
+  return "";
+})(__MODE__)

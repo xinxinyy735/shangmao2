@@ -887,6 +887,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
         page.addView(sub, Ui.margin(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT), 0, Ui.dp(this, 4), 0, Ui.dp(this, 16)));
 
+        page.addView(new CxPanel(this),Ui.margin(Ui.lp(-1,-2),0,0,0,Ui.dp(this,14)));
         LinearLayout grade = Ui.card(this);
         grade.setBackground(Ui.campusSurface(this,true));
         LinearLayout gr = Ui.row(this);
@@ -934,8 +935,6 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, G
 
         page.addView(sectionLabel("学业信息"));
         LinearLayout tools=Ui.card(this);
-        tools.addView(meRow("📚","学习通","课程、章节进度与通知",v -> startActivity(new Intent(this,CxStudyActivity.class))));
-        tools.addView(Ui.divider(this));
         tools.addView(meRow("📈","学业统计","进度、课时与考试周",v->Sheets.stats(this,data)));
         tools.addView(Ui.divider(this));
         tools.addView(meRow("📝","成绩与绩点","录入或从教务导入",v->Sheets.grades(this,data,()->buildTab(2))));
