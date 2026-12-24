@@ -155,15 +155,16 @@ public final class CxStudyActivity extends CampusScreen {
                 if (isDataPage(url)) { load(LIST); return; }
                 if (resetHistory) { view.clearHistory(); resetHistory = false; }
                 boolean login = url.startsWith(HOME) || url.startsWith("https://passport2.chaoxing.com/");
-                boolean route = routePending && !login;
+                boolean engineWanted = pendingEngineStart != null && !login;
+                boolean route = routePending && !login && !engineWanted;
                 routePending = false;
                 if (route) readMenu(CxPanel.NAMES[module],false,0);
-                else status.setText(login ? (module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」")
-                        : "学习通 · "+android.net.Uri.parse(url).getHost());
-                if (pendingEngineStart != null && !login) {
+                else if (engineWanted) {
                     String mode = pendingEngineStart; pendingEngineStart = null;
                     injectEngine(mode);
                 }
+                else status.setText(login ? (module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」")
+                        : "学习通 · "+android.net.Uri.parse(url).getHost());
             }
         });
         load(module==1?NOTICE:LIST);
@@ -176,9 +177,14 @@ public final class CxStudyActivity extends CampusScreen {
         engineRunning = true;
         engineLogs.clear();
         enginePercent = 0;
-        String opt = engineOptions.toString();
+        JSONObject opt = new JSONObject();
+        try {
+            opt = new JSONObject(engineOptions.toString());
+            if (!mode.isEmpty()) opt.put("mode", mode);
+        } catch (Throwable ignored) { }
+        final String optJson = opt.toString();
         web.evaluateJavascript(engine, null);
-        web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + opt + ");", null), 200);
+        web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", null), 250);
     }
     private void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
     private String scriptPlain(String name) {
@@ -461,12 +467,12 @@ public final class CxStudyActivity extends CampusScreen {
         load(url);
         routePending = module!=3 && !HOME.equals(url);
         if (module == 0) {
-            final String courseName = row.optString("name", "");
             new AlertDialog.Builder(this).setTitle("选择要刷的内容")
                 .setItems(new String[]{"刷章节（视频/文档/章节测试/直播）", "刷作业（AI/题库答题）", "刷考试（整卷预览/单题）", "仅查看课程页面"}, (d, which) -> {
-                    if (which == 0) { pendingEngineStart = "chapters"; toast("进入课程后自动开始章节任务"); }
+                    if (which == 0) { pendingEngineStart = "chapters"; }
                     else if (which == 1) { pendingEngineStart = "homework"; }
                     else if (which == 2) { pendingEngineStart = "exam"; }
+                    else { pendingEngineStart = null; }
                 }).setNegativeButton("取消", null).show();
         }
     }

@@ -680,9 +680,21 @@
   window.CxEngine = {
     start: function (opts) {
       S.options = Object.assign(S.options, opts || {});
-      S.running = true; S.phase = detectPage(); S.logs = []; S.progress = 0;
+      S.running = true;
+      // 用户已选的模式优先：chapters/homework/exam；否则按当前页面自动判断
+      var forced = opts && opts.mode ? String(opts.mode) : '';
+      if (forced === 'chapters' || forced === 'homework' || forced === 'exam') { S.phase = forced; }
+      else { S.phase = detectPage(); }
+      S.logs = []; S.progress = 0;
       log('任务已启动（' + S.phase + '）', 'green');
       readContext();
+      if (S.phase === 'chapters' && !C.courseId) {
+        // 页面可能是课程首页：从 URL 再兜底取 courseId/classId
+        var q = {}; location.search.replace(/^\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) q[p[0]] = decodeURIComponent(p[1] || ''); });
+        C.courseId = C.courseId || q.courseId || q.courseid || '';
+        C.classId = C.classId || q.clazzid || q.classid || q.classId || '';
+        C.cpi = C.cpi || q.cpi || '';
+      }
       (async function () {
         try {
           if (S.phase === 'chapters') await runChapters();

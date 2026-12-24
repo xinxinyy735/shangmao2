@@ -268,16 +268,26 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
+    /// 读取打包的 cx-engine.js（与 cx-*.txt 不同，扩展名是 .js）
+    private func engineScript() -> String {
+        guard let url = Bundle.main.url(forResource: "cx-engine", withExtension: "js") else { return "" }
+        return (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+    }
     /// 在交互浏览器上注入任务引擎并启动（刷课/作业/考试/章节测试）
-    func startEngine() {
-        let engine = script("cx-engine")
-        guard !engine.isEmpty else { status = "引擎脚本缺失"; return }
+    func startEngine(mode: String = "") {
+        var engineText = engineScript()
+        if engineText.isEmpty, let url = Bundle.main.url(forResource: "cx-engine", withExtension: "js", subdirectory: "Sources") {
+            engineText = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        }
+        guard !engineText.isEmpty else { status = "引擎脚本缺失"; return }
         engineRunning = true
         engineLogs = []
         enginePercent = 0
-        let opts = (try? JSONSerialization.data(withJSONObject: options)) ?? Data("{}".utf8)
+        var payload = options
+        if !mode.isEmpty { payload["mode"] = mode }
+        let opts = (try? JSONSerialization.data(withJSONObject: payload)) ?? Data("{}".utf8)
         let optJSON = String(data: opts, encoding: .utf8) ?? "{}"
-        web.evaluateJavaScript(engine) { [weak self] _, err in
+        web.evaluateJavaScript(engineText) { [weak self] _, err in
             guard let self = self else { return }
             let js = "window.CxEngine && window.CxEngine.start(\(optJSON));"
             self.web.evaluateJavaScript(js) { _, e2 in
@@ -637,8 +647,9 @@ struct CxStudyView: View {
                 guard let picked = pickerCourse else { return }
                 pickerCourse = nil
                 session.enter(picked, module: module)
-                if mode == "章节" || mode == "作业" || mode == "考试" || mode == "签到" {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { session.startEngine() }
+                let engineMode: String? = mode == "章节" ? "chapters" : mode == "作业" ? "homework" : mode == "考试" ? "exam" : nil
+                if let m = engineMode {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { session.startEngine(mode: m) }
                 }
             }, onCancel: { pickerCourse = nil })
         }
