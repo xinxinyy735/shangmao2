@@ -27,7 +27,7 @@ private struct CxItem: Decodable {
     private enum CodingKeys: String, CodingKey { case name, teacher, url, progress, activities, uid, classHome, examList }
 }
 
-private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
+private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     // Only the interactive browser is mounted. JSON never enters its navigation history.
     @Published private(set) var web = WKWebView()
     private var reader: WKWebView?
@@ -49,6 +49,14 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
     /// 学习通页面与数据读取共用同一个 Cookie 存储，避免 reader 读接口时未登录返回登录页。
     private let cookies = WKWebsiteDataStore.default()
+    /// 任务引擎（cx-engine.js，参考用户提供的浏览器脚本算法）：日志/进度/结束、模块选项
+    @Published var engineLogs = [String]()
+    @Published var engineRunning = false
+    @Published var enginePercent = 0
+    @Published var enginePhase = ""
+    var options: [String: Any] = ["video": true, "document": true, "work": false, "live": false,
+                                  "autoSubmit": true, "vgqtlv": 85, "beisu": 1, "doAI": false,
+                                  "doRenmu": false, "doNoMission": false, "chuangguan": false, "tkToken": ""]
 
     func enter(_ item:CxItem, module:CxModule) {
         if let course = attendance {
@@ -159,18 +167,135 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     func openWeb(_ address: String) {
         open(address)
     }
+    /// 交互浏览器 + 宿主桥（CX.request → WKWebView 内 fetch 带 Cookie 发起，CX.log / CX.progress / CX.done → 原生）
+    private func makeWeb() -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = cookies
+        let ucc = WKUserContentController()
+        ucc.add(self, name: "cxBridge")
+        // 在页面里把 CxEngine 的宿主桥接到 WKScriptMessageHandler：
+        //   CX.request(JSON) → postMessage({op:'req',...}) → 原生用 web.fetch 请求（共享 Cookie），回包调用 window.CX_onResponse
+        let shim = """
+        (function(){ if (window.CX) return; window.CX = {
+          request:function(json){
+            var box = JSON.parse(json);
+            try { window.webkit.messageHandlers.cxBridge.postMessage({op:'req', id:+(''+Date.now()), url:box.url, method:box.method||'GET', data:box.data||'', headers:box.headers||{}}); } catch(e){}
+          },
+          _pending:{},
+          _respond:function(id, status, text){
+            try { window.CX_onResponse(Number(status), String(text)); } catch(e){}
+          },
+          log:function(json){ try { window.webkit.messageHandlers.cxBridge.postMessage({op:'log', msg:json}); } catch(e){} },
+          progress:function(json){ try { window.webkit.messageHandlers.cxBridge.postMessage({op:'progress', json:json}); } catch(e){} },
+          done:function(json){ try { window.webkit.messageHandlers.cxBridge.postMessage({op:'done', json:json}); } catch(e){} },
+          left:function(n){ try { window.webkit.messageHandlers.cxBridge.postMessage({op:'left', n:n}); } catch(e){} }
+        }; })();
+        """
+        ucc.addUserScript(WKUserScript(source: shim, injectionTime: .atDocumentStart, forMainFrameOnly: false))
+        config.userContentController = ucc
+        let view = WKWebView(frame: .zero, configuration: config)
+        view.navigationDelegate = self
+        view.uiDelegate = self
+        view.allowsBackForwardNavigationGestures = true
+        return view
+    }
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+        guard message.name == "cxBridge", let body = message.body as? [String: Any] else { return }
+        let op = body["op"] as? String ?? ""
+        if op == "log" {
+            if let msg = body["msg"] as? String, let d = msg.data(using: .utf8),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+               let text = o["msg"] as? String {
+                let color = o["color"] as? String ?? "black"
+                appendEngineLog((color == "red" ? "⚠ " : color == "green" ? "✓ " : "") + text)
+            }
+        } else if op == "progress" {
+            if let js = body["json"] as? String, let d = js.data(using: .utf8),
+               let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
+                enginePercent = o["percent"] as? Int ?? enginePercent
+                enginePhase = o["phase"] as? String ?? enginePhase
+            }
+        } else if op == "done" {
+            engineRunning = false
+        } else if op == "left" {
+            appendEngineLog("题库剩余次数：" + (body["n"] as? String ?? "?"))
+        } else if op == "req" {
+            let url = body["url"] as? String ?? ""
+            let method = body["method"] as? String ?? "GET"
+            let data = body["data"] as? String ?? ""
+            let headers = body["headers"] as? [String: String] ?? [:]
+            fetchForEngine(url: url, method: method, data: data, headers: headers)
+        }
+    }
+
+    private func fetchForEngine(url: String, method: String, data: String, headers: [String: String]) {
+        guard let u = URL(string: url) else { return }
+        var req = URLRequest(url: u)
+        req.httpMethod = method
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        if method == "POST" || method == "PUT" {
+            req.httpBody = data.data(using: .utf8)
+            if req.value(forHTTPHeaderField: "Content-Type") == nil { req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type") }
+        }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let sem = DispatchSemaphore(value: 0)
+            var status = 0, text = ""
+            URLSession.shared.dataTask(with: req) { d, resp, _ in
+                status = (resp as? HTTPURLResponse)?.statusCode ?? 0
+                if let d = d { text = String(data: d, encoding: .utf8) ?? "" }
+                sem.signal()
+            }.resume()
+            _ = sem.wait(timeout: .now() + 30)
+            DispatchQueue.main.async {
+                let js = "window.CX && window.CX._respond(0, \(status), \(jsonString(text)));"
+                self?.web.evaluateJavaScript(js, completionHandler: nil)
+            }
+        }
+    }
+
+    private func jsonString(_ s: String) -> String {
+        let data = (try? JSONSerialization.data(withJSONObject: [s])) ?? Data("[]".utf8)
+        let text = String(data: data, encoding: .utf8) ?? "[]"
+        return String(text.dropFirst().dropLast())
+    }
+
+    private func appendEngineLog(_ line: String) {
+        DispatchQueue.main.async {
+            self.engineLogs.append(line)
+            if self.engineLogs.count > 200 { self.engineLogs.removeFirst(self.engineLogs.count - 200) }
+        }
+    }
+
+    /// 在交互浏览器上注入任务引擎并启动（刷课/作业/考试/章节测试）
+    func startEngine() {
+        let engine = script("cx-engine")
+        guard !engine.isEmpty else { status = "引擎脚本缺失"; return }
+        engineRunning = true
+        engineLogs = []
+        enginePercent = 0
+        let opts = (try? JSONSerialization.data(withJSONObject: options)) ?? Data("{}".utf8)
+        let optJSON = String(data: opts, encoding: .utf8) ?? "{}"
+        web.evaluateJavaScript(engine) { [weak self] _, err in
+            guard let self = self else { return }
+            let js = "window.CxEngine && window.CxEngine.start(\(optJSON));"
+            self.web.evaluateJavaScript(js) { _, e2 in
+                if let e = e2 { self.appendEngineLog("启动失败：" + e.localizedDescription); self.engineRunning = false }
+            }
+        }
+    }
+    func stopEngine() {
+        web.evaluateJavaScript("window.CxEngine && window.CxEngine.stop();", completionHandler: nil)
+        engineRunning = false
+    }
+
     func open(_ address: String) {
         guard let url = URL(string: address), url.scheme == "https" else { return }
         nextRequest()
         if !browsing || address == home || address == notices {
             web.navigationDelegate = nil
             web.stopLoading()
-            let config = WKWebViewConfiguration()
-            config.websiteDataStore = cookies
-            web = WKWebView(frame: .zero, configuration: config)
-            web.navigationDelegate = self
-            web.uiDelegate = self
-            web.allowsBackForwardNavigationGestures = true
+            web = makeWeb()
         }
         if address == home { attendance = nil }
         if address != home { checkingNotices = address == notices }
@@ -284,6 +409,10 @@ struct CxStudyView: View {
     @State private var answer = ""
     @State private var started = false
     @State private var search = ""
+    @State private var pickerCourse: CxItem?
+    @State private var showOptions = false
+    @State private var showEngineLog = false
+    @State private var engineOptionToggles = EngineOptions.draft()
     private var matches: [(offset:Int,element:CxItem)] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return session.courses.enumerated().filter { row in
@@ -345,6 +474,9 @@ struct CxStudyView: View {
                     }
                 }.buttonStyle(.plain)
             }
+            if module == .course || session.attendance != nil {
+                engineCard
+            }
             if session.attendance == nil && !session.courses.isEmpty {
                 TextField("搜索课程或老师",text:$search).textFieldStyle(.roundedBorder)
                 if matches.isEmpty { Text("没有匹配的课程").foregroundColor(.secondary) }
@@ -353,6 +485,29 @@ struct CxStudyView: View {
                     Image(systemName:"exclamationmark.circle.fill").foregroundColor(.orange)
                     Text("有 \(session.courses.count) 个签到活动进行中：点下面可进入签到页，需本人完成验证。")
                         .font(.footnote).foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
+    private var engineCard: some View {
+        TguCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 8) {
+                    Image(systemName: "gearshape.2.fill").foregroundColor(.tguBlue)
+                    Text("脚本任务").font(.headline)
+                    Spacer()
+                    Button(session.engineRunning ? "停止" : "开始") {
+                        if session.engineRunning { session.stopEngine() }
+                        else { session.options = engineOptionToggles.payload(); session.startEngine() }
+                    }.font(.subheadline).buttonStyle(.borderedProminent).controlSize(.small)
+                    Button("选项") { showOptions = true }.font(.subheadline).buttonStyle(.bordered).controlSize(.small)
+                }
+                ProgressView(value: Double(session.enginePercent), total: 100)
+                Text(session.enginePercent > 0 ? "进度 \(session.enginePercent)% · \(session.enginePhase)" : (session.engineRunning ? "任务运行中…" : "选课程后弹窗选择要刷的内容"))
+                    .font(.caption).foregroundColor(.secondary)
+                if !session.engineLogs.isEmpty {
+                    Button("查看日志（\(session.engineLogs.count)）") { showEngineLog = true }.font(.caption)
                 }
             }
         }
@@ -393,7 +548,13 @@ struct CxStudyView: View {
                             dashboard
                             ForEach(matches, id: \.offset) { row in
                                 let course = row.element
-                                Button { session.enter(course,module:module) } label: {
+                                Button {
+                                    if module == .course && session.attendance == nil {
+                                        pickerCourse = course
+                                    } else {
+                                        session.enter(course,module:module)
+                                    }
+                                } label: {
                                     TguCard {
                                         VStack(alignment: .leading, spacing: 7) {
                                             HStack {
@@ -443,10 +604,112 @@ struct CxStudyView: View {
         }.padding(.vertical).tint(.tguBlue)
         .background(Color.tguBg.ignoresSafeArea())
         .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer) }
+        .sheet(item:$pickerCourse) { course in ModulePickerSheet(courseName: course.name,
+            onPick: { mode in
+                pickerCourse = nil
+                session.enter(course, module: module)
+                if mode == "章节" || mode == "作业" || mode == "考试" || mode == "签到" {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { session.startEngine() }
+                }
+            }, onCancel: { pickerCourse = nil })
+            .presentationDetents([.medium])
+        }
+        .sheet(isPresented:$showOptions) {
+            EngineOptionsSheet(options:$engineOptionToggles) { session.options = engineOptionToggles.payload(); showOptions = false }
+                .presentationDetents([.medium])
+        }
+        .sheet(isPresented:$showEngineLog) {
+            EngineLogSheet(lines: session.engineLogs).presentationDetents([.large])
+        }
         .onAppear {
             guard !started else { return }
             started = true
             if module == .notice { session.open(session.notices) } else { session.refresh() }
         }
+    }
+}
+
+
+// ================= 脚本任务 UI（参考浏览器脚本的弹窗：选完课程先选要刷的内容） =================
+
+private struct ModulePickerSheet: View {
+    let courseName: String
+    let onPick: (String) -> Void
+    let onCancel: () -> Void
+    var body: some View {
+        NavigationView {
+            List {
+                Section(header: Text(courseName)) {
+                    Button("刷章节（视频/文档/章节测试/直播）") { onPick("章节") }
+                    Button("刷作业（AI/题库答题，答后自行提交）") { onPick("作业") }
+                    Button("刷考试（整卷预览 / 单题作答）") { onPick("考试") }
+                    Button("查看课程（只打开页面）") { onPick("查看") }
+                }
+            }.navigationTitle("选择要刷的内容").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.cancellationAction) { Button("取消",action:onCancel) } }
+        }.navigationViewStyle(.stack)
+    }
+}
+
+private struct EngineOptions: Equatable {
+    var video = true, document = true, work = false, live = false, autoSubmit = true, doAI = false, chuangguan = false
+    var beisu = 1, vgqtlv = 85
+    var tkToken = ""
+    static func draft() -> EngineOptions { EngineOptions() }
+    func payload() -> [String: Any] {
+        return ["video": video, "document": document, "work": work, "live": live, "autoSubmit": autoSubmit,
+                "doAI": doAI, "chuangguan": chuangguan, "beisu": beisu, "vgqtlv": vgqtlv, "tkToken": tkToken,
+                "doRenmu": false, "doNoMission": false]
+    }
+}
+
+private struct EngineOptionsSheet: View {
+    @Binding var options: EngineOptions
+    let onDone: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationView {
+            Form {
+                Section("任务类型") {
+                    Toggle("视频任务", isOn: $options.video)
+                    Toggle("文档/图书/链接", isOn: $options.document)
+                    Toggle("章节测试", isOn: $options.work)
+                    Toggle("直播任务", isOn: $options.live)
+                    Toggle("闯关模式", isOn: $options.chuangguan)
+                }
+                Section("答题设置") {
+                    Toggle("AI 答题（题库）", isOn: $options.doAI)
+                    Toggle("正确率达标自动提交", isOn: $options.autoSubmit)
+                    Stepper("最低正确率：\(options.vgqtlv)%", value: $options.vgqtlv, in: 0...100, step: 5)
+                    Stepper("视频倍速：\(options.beisu)x（>2 有风险）", value: $options.beisu, in: 1...4, step: 1)
+                }
+                Section("题库 Token（32 位小写字母数字；来自参考脚本的题库）") {
+                    TextField("留空则自动生成", text: $options.tkToken)
+                        .textInputAutocapitalization(.never).autocorrectionDisabled()
+                }
+            }.navigationTitle("脚本选项").navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement:.cancellationAction) { Button("取消") { dismiss() } }
+                    ToolbarItem(placement:.confirmationAction) { Button("保存", action:onDone) }
+                }
+        }.navigationViewStyle(.stack)
+    }
+}
+
+private struct EngineLogSheet: View {
+    let lines: [String]
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        NavigationView {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(lines.indices, id: \.self) { i in
+                        Text(lines[i]).font(.system(size: 12, design: .monospaced))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }.padding()
+            }.navigationTitle("任务日志").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } } }
+        }.navigationViewStyle(.stack)
     }
 }
