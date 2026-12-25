@@ -177,6 +177,7 @@
     var important = (color === 'red' || color === 'green' || color === 'orange') && S.options && S.options.showLogs === true;
     try { if (window.CX && window.CX.log) window.CX.log(JSON.stringify({ msg: msg, color: color || 'black', silent: !important })); } catch (e) { }
   }
+  function taskProgress(frac) { if (!S.taskSpan) return; var p = (S.taskBase || 0) + (S.taskSpan || 0) * Math.max(0, Math.min(1, frac)); setProgress(Math.round(p * 10) / 10); }
   function setProgress(p) { S.progress = p > 100 ? 100 : p; try { if (window.CX && window.CX.progress) window.CX.progress(JSON.stringify({ percent: S.progress, phase: S.phase })); } catch (e) { } }
 
   // ================= 题库/AI 查答案 =================
@@ -297,13 +298,20 @@
 
   // 章节列表：从课程主页的目录 DOM 拿 chapterId（章节页本身展示目录）
   function chapterIdsFromDoc() {
-    var ids = [];
+    var ids = [], all = [];
     var nodes = document.querySelectorAll('[id^="cur"]');
     for (var i = 0; i < nodes.length; i++) {
       var id = nodes[i].id || '';
-      if (/^cur\d+$/.test(id)) ids.push(id.replace('cur', ''));
+      if (!/^cur\d+$/.test(id)) continue;
+      var html = nodes[i].innerHTML || '';
+      all.push(id.replace('cur', ''));
+      // 参考脚本：只挑未完成章节（节点里带 jobUnfinishCount，或闯关模式下不含“已完成”）
+      if (html.indexOf('jobUnfinishCount') >= 0 || (S.options.chuangguan && html.indexOf('已完成') < 0)) {
+        ids.push(id.replace('cur', ''));
+      }
     }
-    return ids;
+    // 页面 DOM 里没有任何未完成标记（结构变化）时退回全部章节
+    return ids.length ? ids : all;
   }
 
   async function handleTask(job) {
@@ -357,7 +365,7 @@
       var r = await http({ url: url, headers: { 'Referer': 'https://mooc1.chaoxing.com/ananas/modules/video/index.html?v=2025-0725-1842' } });
       if (!r || r.status !== 200) { log('上传视频进度失败，重试', 'red'); await sleep(3000); i--; continue; }
       var j = {}; try { j = JSON.parse(r.responseText); } catch (e2) { }
-      setProgress(Math.round((st.t / duration) * 100));
+      taskProgress(st.t / duration);
       if (j.isPassed) { log('视频任务完成：' + prop.name, 'green'); break; }
       if (st.isdrag === 4) { log('视频已观看完毕但任务未完成：' + prop.name, 'red'); break; }
       log('视频已看 ' + Math.floor(st.t / 60) + ' 分钟，总计 ' + Math.ceil(duration / 60) + ' 分钟');
@@ -686,6 +694,36 @@
     if (C.chapterId) { ids = [C.chapterId].concat(ids.filter(function (x) { return x !== C.chapterId; })); }
     if (!ids.length) { log('未找到章节列表', 'red'); return; }
     log('共有 ' + ids.length + ' 个章节');
+    // 先统计所有章节的任务点总数（用于按任务点算总进度），并判断哪些章节还没完成
+    S.totalTasks = 0; S.doneTasks = 0;
+    var chapterJobs = {};
+    var pending = [];
+    for (var q = 0; q < ids.length && S.running; q++) {
+      var cid = ids[q];
+      var cj = [], qp = 0;
+      while (qp < 6) {
+        var apiHost0 = 'https://mooc1.chaoxing.com';
+        var c0 = await http({ url: apiHost0 + '/knowledge/cards?clazzid=' + C.classId + '&courseid=' + C.courseId + '&knowledgeid=' + cid + '&num=' + qp + '&ut=s&cpi=' + C.cpi + '&v=20160407-1',
+          headers: { 'Referer': apiHost0 + '/mycourse/studentstudy?chapterId=' + cid + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() } });
+        if (!c0 || !c0.responseText) break;
+        var pj0 = collectTasksFromHTML(c0.responseText);
+        if (qp > 0 && !pj0.length) break;
+        cj = cj.concat(pj0);
+        qp++;
+      }
+      chapterJobs[cid] = cj;
+      var open = 0;
+      for (var z = 0; z < cj.length; z++) {
+        var fin = cj[z].job && (cj[z].job.finish === true || cj[z].job.finish === 1 || cj[z].job.finish === '1');
+        if (!fin) open++;
+      }
+      S.totalTasks += cj.length;
+      if (open > 0) pending.push(cid);
+      setProgress(Math.round(((q + 1) / ids.length) * 100));
+    }
+    if (!S.totalTasks) { setProgress(100); log('没有可刷的任务点，可能已经全部完成', 'green'); return; }
+    log('共 ' + S.totalTasks + ' 个任务点，待刷章节 ' + pending.length + ' 个');
+    if (pending.length) ids = pending;
     for (var i = 0; i < ids.length && S.running; i++) {
       C.chapterId = ids[i];
       if (S.options.chuangguan) { await http({ url: '/mooc-ans/mycourse/studentstudyAjax?courseId=' + C.courseId + '&clazzid=' + C.classId + '&chapterId=' + C.chapterId }); }
@@ -700,7 +738,8 @@
         }
       } catch (e) { }
       var jobs = [], page = 0;
-      while (true) {
+      if (chapterJobs && chapterJobs[C.chapterId]) { jobs = chapterJobs[C.chapterId]; page = 99; }
+      while (page < 5) {
         var apiHost = 'https://mooc1.chaoxing.com';
         var card = await http({ url: apiHost + '/knowledge/cards?clazzid=' + C.classId + '&courseid=' + C.courseId + '&knowledgeid=' + C.chapterId + '&num=' + page + '&ut=s&cpi=' + C.cpi + '&v=20160407-1',
           headers: { 'Referer': apiHost + '/mycourse/studentstudy?chapterId=' + C.chapterId + '&courseId=' + C.courseId + '&clazzid=' + C.classId + '&cpi=' + C.cpi + '&enc=' + randomString() + '&mooc2=1&openc=' + randomString() } });
@@ -713,15 +752,19 @@
         if (page > 30) break;
       }
       if (!jobs.length) {
-        if (!C.debugged) { C.debugged = true; log('debug cards head: ' + (window.__lastCard || '').substring(0, 200)); }
-        log('章节 ' + C.chapterId + ' 无任务点'); continue;
+        continue;
       }
       log('章节 ' + C.chapterId + ' 有 ' + jobs.length + ' 个任务点');
       for (var k = 0; k < jobs.length && S.running; k++) {
+        S.taskSpan = S.totalTasks ? (100 / S.totalTasks) : 0;
+        S.taskBase = (S.doneTasks || 0) * S.taskSpan;
+        setProgress(Math.round(S.taskBase * 10) / 10);
         await handleTask(jobs[k]);
+        S.doneTasks = (S.doneTasks || 0) + 1;
+        S.taskBase = S.doneTasks * S.taskSpan;
+        setProgress(Math.round(S.taskBase * 10) / 10);
         await sleep(rnd(1000, 2500));
       }
-      setProgress(Math.round(((i + 1) / ids.length) * 100));
     }
     log('所有任务已完成', 'green');
   }
