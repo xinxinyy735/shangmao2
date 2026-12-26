@@ -85,6 +85,12 @@ assert.equal(lookup("刷课",[["章节","/plaza/app"]]),"");
 assert.equal(lookup("考试",[["考试","javascript:submit()"],["考试","https://chaoxing.com.fake/exam"]]),"");
 assert.equal(lookup("selection",[],"example.org"),"");
 assert.equal(lookup("selection",[]),"题目与选项");
+assert.equal(lookup("question",[],"example.org"),"");
+const questionNode={innerText:"",textContent:"下列叙述正确的是？ A. 甲 B. 乙",cloneNode(){return this},querySelectorAll(){return []}};
+const questionDoc={querySelectorAll(sel){return sel==="iframe"?[]:sel.includes("TiMu")?[questionNode]:[]},body:{innerText:""}};
+const questionScript=vm.runInNewContext(nav.replace("__MODE__",JSON.stringify("question")),{URL,location:{hostname:"mooc1.chaoxing.com",protocol:"https:",href:"https://mooc1.chaoxing.com/mooc2/work/dowork"},window:{getSelection:()=>""},document:questionDoc});
+assert.equal(questionScript,"下列叙述正确的是？ A. 甲 B. 乙");
+console.log("Assessment question recognition fixture passed");
 const menu = (selector)=>vm.runInNewContext(nav.replace("__MODE__",JSON.stringify("刷课")),{
   URL, location:new URL("https://mooc2-ans.chaoxing.com/mooc2-ans/mycourse/studentcourse"),
   document:{querySelector:()=>selector, querySelectorAll:()=>[

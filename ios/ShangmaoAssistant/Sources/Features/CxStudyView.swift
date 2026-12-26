@@ -204,7 +204,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func selectedText(_ receive:@escaping (String)->Void) {
-        evaluateMenu("selection",receive)
+        evaluateMenu("question",receive)
     }
     private func evaluateMenu(_ title:String,_ receive:@escaping (String)->Void) {
         let ticket = generation
@@ -250,8 +250,11 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             guard let self = self, self.generation == ticket else { return }
             self.busy = false
             if result as? Bool == true {
-                self.overview = false
-                self.status = ""
+                self.status = "正在打开章节…"
+                DispatchQueue.main.asyncAfter(deadline:.now()+1.2) { [weak self] in
+                    guard let self=self, self.generation==ticket, self.overview else{return}
+                    self.status = "章节链接已点击，但学习通仍停留在目录。请点具体章节标题，或重新加载后重试。"
+                }
             } else {
                 self.status = "本章节暂不可打开，请刷新目录。"
             }
@@ -695,7 +698,7 @@ struct CxStudyView: View {
                     }.accessibilityIdentifier("cx.back")
                     Spacer()
                     if module.ai && !session.routing {
-                        Button("使用选中文字") {
+                        Button("识别题目 / 获取文本") {
                             session.selectedText { value in
                                 if value.isEmpty { session.status = "请先选中题目，或打开 AI 答题手动输入。" }
                                 else { question = value; answer = ""; showingAI = true }

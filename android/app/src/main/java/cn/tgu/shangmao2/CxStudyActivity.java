@@ -124,7 +124,7 @@ public final class CxStudyActivity extends CampusScreen {
         root.addView(web,Ui.lp(FULL,0,1));
         tools = Ui.row(this);
         back=action(tools,"返回",this::onBackPressed);
-        if(ai())action(tools,"使用选中文字",()->readMenu("selection",true,0)).setTextSize(12);
+        if(ai())action(tools,"识别题目 / 获取文本",()->readMenu("question",true,0)).setTextSize(12);
         else if(module==0) chapterOptions=action(tools,"选项",()->{
             if(overview)pickProjects(selectedCourse);
             else checkChapters();
@@ -277,9 +277,8 @@ public final class CxStudyActivity extends CampusScreen {
             if(generation!=ticket || isDestroyed())return;
             openingLesson=false;
             if("true".equals(result)){
-                overview=false;
-                status.setText("");
-                showContent();
+                status.setText("正在打开章节…");
+                chapterScroll.postDelayed(()->{if(generation==ticket&&overview&&!isDestroyed())status.setText("章节链接已点击，但学习通仍停留在目录。请点具体章节标题，或重新加载后重试。");},1200);
             } else status.setText("本章节暂不可打开，请刷新目录。");
         });
     }
