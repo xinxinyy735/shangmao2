@@ -65,7 +65,7 @@ public final class StudyAIActivity extends CampusScreen {
         scroll.addView(body);
         root.addView(scroll,Ui.lp(-1,0,1));
         setContentView(root);
-        if(settings) buildSettings(); else buildQuestion();
+        if(settings) buildSettings(); else {buildQuestion();if(getIntent().hasExtra("question")&&getIntent().getStringExtra("question")!=null&&!getIntent().getStringExtra("question").trim().isEmpty())ask.post(this::submit); }
     }
     private interface Change { void after(); }
     private void watch(EditText field, Change callback) {

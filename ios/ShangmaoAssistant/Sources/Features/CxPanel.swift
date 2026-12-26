@@ -174,7 +174,7 @@ struct AnswerSheet:View {
             }.navigationTitle("AI 答题").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { stop(); dismiss() } } }
                 .sheet(isPresented:$editing,onDismiss:{ config = currentConfig() }) { AISettings() }
-        }.navigationViewStyle(.stack).onDisappear { stop() }
+        }.navigationViewStyle(.stack).onAppear { if !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && answer.isEmpty && running == nil { ask() } }.onDisappear { stop() }
     }
     private func stop() { running?.cancel(); running = nil }
     private func ask() {
