@@ -1,0 +1,48 @@
+(function(start) {
+  function inspect(){
+    if(location.protocol!=="https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname))return "outside";
+    const visible=el=>el.getClientRects().length>0 && el.ownerDocument.defaultView.getComputedStyle(el).visibility!=="hidden";
+    const docs=[document], videos=[];
+    let embedded=false, content=false, catalog=false, interactive=false;
+    for(const doc of docs){
+      for(const f of doc.querySelectorAll("iframe")){
+        if(!visible(f))continue;
+        try {
+          const child=f.contentDocument;
+          if(child && !docs.includes(child) && docs.length<40)docs.push(child);
+          if(!child && /\/studentstudy|\/knowledge\/cards|\/ananas\/modules\//i.test(f.src))embedded=true;
+        }catch(_){}
+      }
+      for(const v of doc.querySelectorAll("video"))if(visible(v))videos.push(v);
+      const has=sel=>Array.from(doc.querySelectorAll(sel)).some(visible);
+      catalog ||= has('a.clicktitle,.posCatalog_name,.menulist-menu-title');
+      interactive ||= has('.TiMu,.questionBox,.ans-question,form input[type=radio],form input[type=checkbox]');
+      content ||= has('.ans-cc,.ans-job,.ans-attach-ct,.knowledge-content,embed,object,canvas,article') ||
+        (!catalog && !!doc.body?.innerText.trim());
+    }
+    if(interactive)return "interactive";
+    if(videos.length===1){
+      const v=videos[0];
+      if(v.error)return "error";
+      if(v.ended)return v.__smPlaying ? "ended" : "finished";
+      if(!v.paused){
+        v.__smPlaying=true;
+        return "playing:"+(Number.isFinite(v.duration) && v.duration>0 ? Math.min(100,Math.floor(100*v.currentTime/v.duration)) : "");
+      }
+      if(start && !document.hidden && !v.__smPlaying && !v.__smTried && (v.currentSrc || v.src || v.querySelector('source'))){
+        v.__smTried=true;
+        try{v.play()?.catch(()=>{});}catch(_){}
+      }
+      return "paused";
+    }
+    if(videos.length>1 || embedded)return "embedded";
+    if(content)return "content";
+    return catalog ? "catalog" : "empty";
+  }
+  const state=inspect();
+  if(state.startsWith("playing:"))return state.length>8 ? "视频播放中 · "+state.slice(8)+"%" : "视频播放中";
+  return ({outside:"请在课程页面播放。",interactive:"请先完成页面上的互动。",error:"播放器加载失败，请重新加载或打开学习通。",
+    finished:"视频已结束",paused:"视频已暂停，点播放器继续。",embedded:"请在课程内嵌播放器中查看进度。",
+    content:"已显示章节内容",catalog:"仍在目录，请点网页中的章节或返回目录重试。",
+    empty:"页面暂无内容，请重新加载或返回目录。",ended:"ended"})[state];
+})(__START__)

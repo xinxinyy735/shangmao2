@@ -1,11 +1,74 @@
 (function (mode) {
   if (location.protocol !== "https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return "";
   if (mode === "selection" || mode === "question") {
+    window.smApplyChoices = null;
     const clean = value => String(value || "").replace(/\s+/g," ").trim();
-    const selected = clean(window.getSelection()); if(selected && selected.length<=12000)return selected;
-    const docs=[document];for(const f of document.querySelectorAll("iframe")){try{if(f.contentDocument)docs.push(f.contentDocument)}catch(_){}}
-    for(const doc of docs)for(const node of doc.querySelectorAll(".TiMu,.questionBox .noSplitBx,[class*=question-item],[class*=questionItem],.paper-question-item,.subject")){const c=node.cloneNode(true);c.querySelectorAll("button,input,textarea,select,.answer,.rightAnswer,.analysis,.answerCard").forEach(e=>e.remove());const text=clean(c.innerText||c.textContent);if(text.length>=8&&text.length<=12000)return text;}
-    for(const doc of docs){const text=clean(doc.body&&(doc.body.innerText||doc.body.textContent));if(text.length>=8&&text.length<=12000&&/[？?]|单选|多选|判断|填空/.test(text))return text;}return "";
+    const docs=[document], visible = el => !el.getClientRects ||
+      (el.getClientRects().length>0 && el.ownerDocument.defaultView.getComputedStyle(el).visibility!=="hidden");
+    for(const doc of docs){
+      const selected=clean((doc===document ? window : doc.defaultView)?.getSelection?.());
+      if(selected)return selected.length<=12000 ? selected : "";
+      for(const frame of doc.querySelectorAll("iframe")){
+        if(!visible(frame))continue;
+        try{
+          const child=frame.contentDocument;
+          if(child && !docs.includes(child) && docs.length<40)docs.push(child);
+        }catch(_){}
+      }
+    }
+    if(mode==="selection")return "";
+    const selector=".TiMu,.questionBox .noSplitBx,.question-item,.questionItem,.paper-question-item,.subject-item,.exam-question,.questionLi,.question-box,.questionWrap,.singleQuesId,.questionBox,.Py-mian1,[data-question-id]";
+    const blocks=[], targets=[];
+    for(const doc of docs){
+      const nodes=Array.from(doc.querySelectorAll(selector)).filter(visible);
+      for(const node of nodes){
+        if(nodes.some(n=>n!==node && n.contains?.(node)))continue;
+        const c=node.cloneNode(true);
+        c.querySelectorAll('script,style,button,input,textarea,select,[hidden],[aria-hidden="true"],.rightAnswer,.analysis,.answerCard,.answerAnalysis,.myAnswer,.mark_answer,.student-info,.userInfo,.score,.answer-result').forEach(e=>e.remove());
+        for(const e of c.querySelectorAll('.answer'))if(!e.querySelector('li,label,input[type=radio],input[type=checkbox]'))e.remove();
+        for(const img of c.querySelectorAll('img')){
+          const alt=clean(img.alt || img.title);
+          img.replaceWith(' '+(alt || '【缺少图片】')+' ');
+        }
+        for(const el of c.querySelectorAll('li,p,div,br,label,td,tr'))el.after(' ');
+        const text=clean(c.textContent || c.innerText);
+        if(text.length>=2){
+          blocks.push(text);
+          const options=Array.from(node.querySelectorAll('input[type=radio],input[type=checkbox]'));
+          const snapshot=options.map(input=>[input,input.value,input.name]);
+          targets.push({node,snapshot,text:node.textContent});
+        }
+      }
+    }
+    // Never send a page body, name, navigation bar or login form as a question.
+    const result=blocks.length<2 ? blocks[0]||"" : blocks.map((v,i)=>"【第"+(i+1)+"题】"+v).join("\n");
+    if(result.length>12000)return "__SM_TOO_LONG__";
+    // Only fill explicitly labelled, unchanged, unanswered choice groups on request.
+    // Do not guess option order or touch buttons, navigation or submit controls.
+    if(result)window.smApplyChoices = answers => {
+      window.smApplyChoices=null;
+      let filled=0;
+      for(const [i,{node,snapshot,text}] of targets.entries()){
+        const letters=answers[i+1];
+        if(!/^[A-H]{1,8}$/.test(letters||"") || !node.isConnected || !visible(node) || node.textContent!==text || snapshot.length<2)continue;
+        const [first,,group]=snapshot[0], choices=new Map();
+        if(!group || (first.type==="radio" && letters.length!==1))continue;
+        for(const [el,value,name] of snapshot){
+          if(!node.contains(el) || el.value!==value || el.name!==name || name!==group || el.checked || el.matches(':disabled') || el.type!==first.type)break;
+          const label=el.labels?.[0] || el.closest('li');
+          const mark=clean(label?.textContent).match(/^([A-H])(?:[.、．:：)）]|\s)/);
+          if(!mark || !node.contains(label) || !visible(label))break;
+          choices.set(mark[1],el);
+        }
+        const selected=new Set(letters);
+        if(choices.size!==snapshot.length || selected.size!==letters.length || [...selected].some(k=>!choices.has(k)))continue;
+        if(first.type==="radio" && Array.from(first.ownerDocument.getElementsByName(group)).some(e=>e.type==="radio" && e.checked))continue;
+        for(const k of selected)choices.get(k).click();
+        if([...selected].every(k=>choices.get(k).checked))filled++;
+      }
+      return filled;
+    };
+    return result;
   }
   // The new course shell opens chapters first and switches an iframe later.
   // A tab click is not evidence that the requested list has loaded.

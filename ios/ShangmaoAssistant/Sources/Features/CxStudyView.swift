@@ -2,7 +2,7 @@ import SwiftUI
 import WebKit
 
 private struct CxChapter: Decodable {
-    let title, state:String
+    let key, title, state:String
     let tags:[Int]
     let enabled:Bool
     static let groups = ["视频","章节测试","文档与课件","直播与回放","任务引擎","非任务点","未标明类型"]
@@ -71,6 +71,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var targetCourse:CxItem?
     private var targetModule:CxModule?
     private var startWhenReady = false
+    private var playlist:[String] = []
+    private var continuing = false
+    private var autoPlay = false
+    private var watching = 0
     var canStart:Bool { visibleItems.contains { items[$0].enabled } }
     var inLesson:Bool { targetModule == .course && !overview && !items.isEmpty }
     private var directTried = false
@@ -126,7 +130,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         let assessment = module == .work || module == .exam
         let address = assessment ? item.classHome : item.url
         guard let url = address, !url.isEmpty, url != home else { status = "课程信息不完整，请刷新课程。"; return }
-        open(url)
+        open(url,course:module == .course)
         targetCourse = item
         targetModule = module
         courseTitle = item.name
@@ -142,6 +146,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     private func nextRequest() {
+        watching += 1
+        autoPlay = false
+        continuing = false
+        playlist.removeAll()
         generation += 1
         timeout?.cancel()
         reader?.navigationDelegate = nil
@@ -203,6 +211,16 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
+    func fillChoices(_ lines:String) {
+        guard targetModule?.ai == true, let data = try? JSONEncoder().encode(lines) else { return }
+        let ticket = generation
+        let source = script("cx-choice").replacingOccurrences(of:"__ANSWERS__",with:String(decoding:data,as:UTF8.self))
+        web.evaluateJavaScript(source) { [weak self] value,_ in
+            guard let self = self, self.generation == ticket else { return }
+            let count = value as? Int ?? 0
+            self.status = count > 0 ? "已填入 "+String(count)+" 道选择题，请逐题核对。未交卷。" : "没有可匹配的空白选项，请手动核对。"
+        }
+    }
     func selectedText(_ receive:@escaping (String)->Void) {
         evaluateMenu("question",receive)
     }
@@ -216,9 +234,11 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
     func refresh() { fetch(list,course:nil) }
     static let desktopUA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-    private func makeWeb() -> WKWebView {
+    private func makeWeb(course:Bool) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = cookies
+        config.allowsInlineMediaPlayback = true
+        if course { config.mediaTypesRequiringUserActionForPlayback = [] }
         let view = WKWebView(frame:.zero,configuration:config)
         view.navigationDelegate = self
         view.uiDelegate = self
@@ -229,14 +249,68 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
     func openChapter(_ index:Int) {
         guard items.indices.contains(index), items[index].enabled else { return }
+        playlist = []
+        autoPlay = false
         openLesson("window.smOpenChapter && window.smOpenChapter(\(index))")
     }
 
     func startCourse() {
-        guard canStart else { return }
-        openLesson("window.smStartChapter && window.smStartChapter(\(visibleItems))")
+        guard canStart, overview, !busy else { return }
+        let available = visibleItems.filter { items[$0].enabled }
+        let pending = available.filter { items[$0].state != "已完成" }
+        let ordered = pending.isEmpty ? Array(available.prefix(1)) : pending
+        playlist = ordered.map { items[$0].key }
+        playNext()
     }
 
+    private func playNext() {
+        continuing = false
+        guard let key = playlist.first else { status = "已播放到所选视频末尾。"; return }
+        let matches = visibleItems.filter { items[$0].key == key && items[$0].enabled }
+        guard matches.count == 1, let index = matches.first else {
+            status = "目录已变化，请重新选择章节。"
+            playlist = []
+            return
+        }
+        playlist.removeFirst()
+        autoPlay = true
+        openLesson("window.smOpenChapter && window.smOpenChapter(\(index))")
+    }
+
+    private func observeLesson(_ attempt:Int = 0) {
+        guard inLesson else { return }
+        watching += 1
+        let token = watching, ticket = generation
+        DispatchQueue.main.asyncAfter(deadline:.now() + (attempt == 0 ? 0.45 : 1.2)) { [weak self] in
+            guard let self = self, self.inLesson, ticket == self.generation, token == self.watching else { return }
+            guard UIApplication.shared.applicationState == .active else { self.observeLesson(attempt); return }
+            let source = self.script("cx-lesson").replacingOccurrences(of:"__START__",with:self.autoPlay ? "true" : "false")
+            self.web.evaluateJavaScript(source) { [weak self] result,_ in
+                guard let self = self, self.inLesson, ticket == self.generation, token == self.watching else { return }
+                let state = result as? String ?? "无法读取播放器状态，请在页面内查看。"
+                if state == "ended" {
+                    self.status = "视频播放结束"
+                    if self.autoPlay, let course = self.targetCourse, !self.playlist.isEmpty {
+                        let remaining = self.playlist
+                        self.enterClass(course,module:.course)
+                        self.playlist = remaining
+                        self.continuing = true
+                    }
+                    return
+                }
+                let playing = state.hasPrefix("视频播放中") || state.hasPrefix("视频已暂停")
+                if playing || attempt >= 3 { self.status = state }
+                if playing || attempt < 10 { self.observeLesson(attempt+1) }
+            }
+        }
+    }
+
+    func stopPlayback() {
+        watching += 1
+        playlist = []
+        autoPlay = false
+        web.pauseAllMediaPlayback(completionHandler:nil)
+    }
     func returnToCatalog() {
         if let course = targetCourse { enterClass(course,module:.course) }
     }
@@ -251,7 +325,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             self.busy = false
             if result as? Bool == true {
                 self.overview = false
-                self.status = "章节已打开；若内容未显示，请返回目录后重试。"
+                self.status = "正在加载课程内容…"
+                self.observeLesson()
             } else {
                 self.status = "本章节暂不可打开，请刷新目录。"
             }
@@ -272,7 +347,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 let start = self.startWhenReady
                 self.startWhenReady = false
                 self.checkChapters()
-                if start { self.startCourse() }
+                if self.continuing { self.playNext() }
+                else if start { self.startCourse() }
             } else if attempt < 6 {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.65) { [weak self] in
                     guard let self = self, ticket == self.generation, self.overview else { return }
@@ -280,9 +356,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 }
             } else {
                 self.startWhenReady = false
-                self.status = "未读取到章节，请重新登录或刷新目录。"
+                self.status = "未读取到章节，已切换到课程原页。"
+                self.overview = false
                 self.busy = false
-                self.checkChapters()
             }
         }
     }
@@ -295,13 +371,13 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         #endif
     }
 
-    func open(_ address: String) {
+    func open(_ address: String, course:Bool = false) {
         guard let url = URL(string: address), url.scheme == "https" else { return }
         nextRequest()
         if !browsing || address == home || address == login || address == notices {
             web.navigationDelegate = nil
             web.stopLoading()
-            web = makeWeb()
+            web = makeWeb(course:course)
         }
         if address == home || address == login { attendance = nil }
         if address != home && address != login { checkingNotices = address == notices }
@@ -374,6 +450,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 self.pending = self.load(url,in:self.web)
             } else {
                 self.busy = false
+                self.routing = false
                 self.status = "未取得本班\(target)列表，请重试或重新登录。"
             }
         }
@@ -418,6 +495,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         } else if targetModule == .course {
             startWhenReady = false
             overview = false
+            observeLesson()
         }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
@@ -449,6 +527,7 @@ struct CxStudyView: View {
     @StateObject private var session = CxSession()
     var module:CxModule = .course
     @State private var showingAI = false
+    @State private var captured = ""
     @State private var question = ""
     @State private var answer = ""
     @State private var started = false
@@ -503,7 +582,7 @@ struct CxStudyView: View {
                 }
             }
             if module.ai {
-                Button { showingAI = true } label: {
+                Button { captured = ""; showingAI = true } label: {
                     TguCard {
                         HStack(spacing:12) {
                             NishiIconBadge(systemName:"sparkles",tint:.indigo,size:42)
@@ -656,11 +735,15 @@ struct CxStudyView: View {
                     }
                     if module.ai {
                         Spacer()
-                        Button { showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
+                        Button { captured = ""; showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
                             .buttonStyle(.borderedProminent)
                     }
                 }.padding(.horizontal)
                 if session.busy { ProgressView() }
+                if module.ai && !session.routing {
+                    Text("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。")
+                        .font(.caption).foregroundColor(.secondary).padding(.horizontal)
+                }
                 if !session.status.isEmpty {
                     Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
                 }
@@ -695,12 +778,13 @@ struct CxStudyView: View {
                     }.accessibilityIdentifier("cx.back")
                     Spacer()
                     if module.ai && !session.routing {
-                        Button("识别题目 / 获取文本") {
+                        Button("识题并作答") {
                             session.selectedText { value in
-                                if value.isEmpty { session.status = "请先选中题目，或打开 AI 答题手动输入。" }
-                                else { question = value; answer = ""; showingAI = true }
+                                if value.isEmpty { session.status = "未识别到文本题，请选中题目和选项或手动输入。" }
+                                else if value == "__SM_TOO_LONG__" { session.status = "题目超过 12000 字，请分段选中后再识别。" }
+                                else { captured = value; question = value; answer = ""; showingAI = true }
                             }
-                        }
+                        }.accessibilityIdentifier("cx.solve")
                     } else if module == .course && !session.overview {
                         Button("章节进度") { session.checkChapters() }
                     }
@@ -710,7 +794,8 @@ struct CxStudyView: View {
             }
         }.padding(.vertical).tint(.tguBlue)
         .background(Color.tguBg.ignoresSafeArea())
-        .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer) }
+        .onDisappear { session.stopPlayback() }
+        .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer,captured:captured,apply:session.fillChoices) }
         .sheet(item:$pickerCourse) { course in
             CxProjectPicker(title:course.name,selected:session.selected,unfinished:session.unfinished) { selected,unfinished,start in
                 session.selected = selected

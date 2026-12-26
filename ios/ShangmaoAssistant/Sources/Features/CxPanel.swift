@@ -140,6 +140,16 @@ struct AnswerSheet:View {
     @Environment(\.dismiss) private var dismiss
     @Binding var question:String
     @Binding var answer:String
+    let captured:String
+    let apply:(String)->Void
+    @State private var confirming = false
+    @State private var pending = true
+    private var choiceLines:String {
+        guard !captured.isEmpty, question == captured else { return "" }
+        return answer.components(separatedBy:.newlines).map { $0.trimmingCharacters(in:.whitespaces) }
+            .filter { $0.range(of:"^【第[1-9][0-9]*题】 *[A-H]{1,8}$",options:.regularExpression) != nil }
+            .joined(separator:"\n")
+    }
     @State private var config = currentConfig()
     @State private var editing = false
     @State private var problem = ""
@@ -169,12 +179,32 @@ struct AnswerSheet:View {
                     Section("参考答案与解析 · 请自行核对") {
                         Text(verbatim:answer).textSelection(.enabled)
                         Button("复制解析") { UIPasteboard.general.string = answer }
+                        if !choiceLines.isEmpty {
+                            Button("填入空白选项") { confirming = true }.accessibilityIdentifier("cx.fill")
+                        }
                     }
                 }
             }.navigationTitle("AI 答题").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { stop(); dismiss() } } }
-                .sheet(isPresented:$editing,onDismiss:{ config = currentConfig() }) { AISettings() }
-        }.navigationViewStyle(.stack).onAppear { if !question.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty && answer.isEmpty && running == nil { ask() } }.onDisappear { stop() }
+                 .sheet(isPresented:$editing,onDismiss:{ config = currentConfig(); beginIfReady() }) { AISettings() }
+                .alert("只填入匹配的空白选择题。平台可能自动保存，请先核对。不会交卷。",isPresented:$confirming) {
+                    Button("取消",role:.cancel) {}
+                    Button("确认填入") { apply(choiceLines); dismiss() }
+                }
+        }.navigationViewStyle(.stack).onAppear { beginIfReady() }.onDisappear { stop() }
+    }
+    private func beginIfReady() {
+        guard pending, !captured.isEmpty, captured == question, answer.isEmpty, running == nil else { return }
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        if FlowFixture.scenario == "solve" {
+            pending = false
+            answer = FlowFixture.solve(question)
+            return
+        }
+        #endif
+        guard !config.key.isEmpty else { problem = "请先配置 AI 接口，保存后将解析当前题目。"; return }
+        pending = false
+        ask()
     }
     private func stop() { running?.cancel(); running = nil }
     private func ask() {

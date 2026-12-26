@@ -7,6 +7,11 @@ enum FlowFixture {
     static let scenario = ProcessInfo.processInfo.environment["TGU_TEST_SCENARIO"] ?? ""
     static var isWash:Bool { scenario.hasPrefix("wash") }
 
+    static func solve(_ question:String) -> String {
+        guard question.contains("【第1题】1 + 1"), question.contains("【第2题】选择偶数"),
+              question.contains("C. 四"), !question.contains("模拟") else { return "识题内容有误" }
+        return "【第1题】A\n【第2题】AC"
+    }
     static func html(for url: URL) -> String {
         let page:String
         switch url.lastPathComponent {
@@ -32,6 +37,19 @@ enum FlowFixture {
                 setTimeout(function(){document.querySelector('#target').setAttribute('data-url','https://mooc1.chaoxing.com'+path)},250);
               }
             </script>
+            """
+        case "list" where scenario == "solve", "exam-list" where scenario == "solve":
+            page = """
+            <div>模拟账号（不得传给模型）</div>
+            <div class="TiMu"><p>1 + 1 等于几？</p>
+            <label><input type="radio" name="one" onchange="document.getElementById('result').textContent='首题已选二'">A. 二</label>
+            <label><input type="radio" name="one">B. 三</label>
+            <div class="analysis">模拟解析</div></div>
+            <div class="questionBox"><div class="noSplitBx"><p>选择偶数</p>
+            <label><input type="checkbox" name="two">A. 零</label>
+            <label><input type="checkbox" name="two">B. 一</label>
+            <label><input type="checkbox" name="two">C. 四</label></div></div>
+            <p id="result">尚未选择</p>
             """
         case "list": page = "<p>演示作业列表</p>"
         case "exam-list": page = "<p>演示考试列表</p>"

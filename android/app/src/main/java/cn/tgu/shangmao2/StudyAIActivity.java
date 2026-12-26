@@ -14,6 +14,9 @@ public final class StudyAIActivity extends CampusScreen {
     private EditText question;
     private TextView answer,ask,modelLabel,disclosure,copy;
     private StudyAI config,active;
+    private boolean pending;
+    private TextView apply;
+    private String choices="";
 
     static void settings(Context c) {
         c.startActivity(new Intent(c,StudyAIActivity.class).putExtra("settings",true));
@@ -65,7 +68,11 @@ public final class StudyAIActivity extends CampusScreen {
         scroll.addView(body);
         root.addView(scroll,Ui.lp(-1,0,1));
         setContentView(root);
-        if(settings) buildSettings(); else {buildQuestion();if(getIntent().hasExtra("question")&&getIntent().getStringExtra("question")!=null&&!getIntent().getStringExtra("question").trim().isEmpty())ask.post(this::submit); }
+        if(settings)buildSettings();
+        else {
+            buildQuestion();
+            pending=saved==null && question.length()>0;
+        }
     }
     private interface Change { void after(); }
     private void watch(EditText field, Change callback) {
@@ -125,7 +132,14 @@ public final class StudyAIActivity extends CampusScreen {
             if(cm!=null){cm.setPrimaryClip(ClipData.newPlainText("解析",answer.getText()));toast("已复制");}
         });
         copy.setVisibility(View.GONE);
-        watch(question,()->{answer.setText("");copy.setVisibility(View.GONE);});
+        apply=action("填入空白选项",false,()->new AlertDialog.Builder(this)
+                .setMessage("只填入匹配的空白选择题。平台可能自动保存，请先核对。不会交卷。")
+                .setNegativeButton("取消",null).setPositiveButton("确认填入",(d,i)->{
+                    setResult(RESULT_OK,new Intent().putExtra("choices",choices).putExtra("page",getIntent().getIntExtra("page",-1)));
+                    finish();
+                }).show());
+        apply.setVisibility(View.GONE);
+        watch(question,()->{pending=false;answer.setText("");copy.setVisibility(View.GONE);apply.setVisibility(View.GONE);});
     }
     @Override protected void onResume(){
         super.onResume();
@@ -133,6 +147,10 @@ public final class StudyAIActivity extends CampusScreen {
         config=Creds.studyConfig(this);
         modelLabel.setText(config.valid()?config.model+"  ·  AI 设置":"先配置 AI 接口");
         disclosure.setText("只将上方题目发送给 "+(config.valid()?config.endpoint().getHost():"你配置的模型服务")+"。请先删除个人信息，并遵守课程规则。");
+        if(pending && config.valid()){
+            pending=false;
+            submit();
+        }
     }
     private void busy(boolean value){
         question.setEnabled(!value);
@@ -149,11 +167,18 @@ public final class StudyAIActivity extends CampusScreen {
         busy(true);
         answer.setText("正在请求模型…");
         copy.setVisibility(View.GONE);
+        apply.setVisibility(View.GONE);
         new Thread(()->{
             String result=job.ask(input);
             runOnUiThread(()->{
                 if(active!=job || isFinishing() || isDestroyed())return;
                 active=null;busy(false);answer.setText(result);copy.setVisibility(View.VISIBLE);
+                if(input.equals(getIntent().getStringExtra("question"))){
+                    StringBuilder codes=new StringBuilder();
+                    for(String line:result.split("\n"))if(line.trim().matches("【第[1-9][0-9]*题】 *[A-H]{1,8}"))codes.append(line.trim()).append('\n');
+                    choices=codes.toString();
+                    if(!choices.isEmpty() && choices.length()<12000)apply.setVisibility(View.VISIBLE);
+                }
             });
         }).start();
     }

@@ -5,8 +5,11 @@
   // from a row is evaluated by the native client.
   const types=[/视频|video/i,/测验|测试|习题|quiz|workid/i,/文档|课件|ppt|pdf|document/i,/直播|回放|live/i,/任务引擎|renwu/i,/非任务点|无任务点/];
   const docs=[document];
-  for(const frame of document.querySelectorAll("iframe")){
-    try{if(frame.contentDocument) docs.push(frame.contentDocument)}catch(_){}
+  for(const doc of docs) for(const frame of doc.querySelectorAll("iframe")){
+    try {
+      const child=frame.contentDocument;
+      if(child && !docs.includes(child) && docs.length<40)docs.push(child);
+    }catch(_){}
   }
   for(const doc of docs) for(const el of doc.querySelectorAll('[id^="cur"],a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title')){
     if(el.id?.startsWith("cur") && !/^cur\d+$/.test(el.id) && !el.matches("a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title")) continue;
@@ -24,15 +27,37 @@
     // Older school templates attach the handler to the chapter heading,
     // a nested icon, or the title's parent rather than the link text.
     const actions = "a.clicktitle,a.posCatalog_name,.posCatalog_name[onclick],a[href*='studentstudy'],a[onclick*='study'],a[onclick*='Study'],[onclick*='getTeacherAjax'],a[href*='getTeacherAjax']";
-    const link = label.closest(actions) || row.querySelector(actions) || (row.matches?.(actions) ? row : null);
+    const link = row.querySelector(actions) || label.closest(actions) || (row.matches?.(actions) ? row : null)
+      || (label.matches?.(".posCatalog_name,.menulist-menu-title") ? label : null);
     const enabled=!!link && !link.closest("form") && !(state && /解锁/.test(state[0]));
     links.push(enabled?link:null);
-    rows.push({title,state:state?state[0]:"",tags,enabled});
+    const key=/^cur[0-9]+$/.test(row.id) ? row.id : title;
+    rows.push({key,title,state:state?state[0]:"",tags,enabled});
   }
   window.smOpenChapter = function(i) {
     const link=links[i];
     if (!link || !link.isConnected) return false;
-    link.click();
+    // A regular study link can open in the mounted view without a popup.
+    // Leave links with page handlers to the course site's own navigation.
+    const raw=link.getAttribute?.("data-url") || link.getAttribute?.("data-href") || link.getAttribute?.("href");
+    let dest;
+    if(raw && !link.onclick && !link.getAttribute?.("onclick")) {
+      try {
+        const u=new URL(raw,link.ownerDocument?.baseURI || location.href);
+        if(u.protocol==="https:" && !u.port && !u.username && !u.password &&
+           /^mooc[\w-]*\.chaoxing\.com$/.test(u.hostname) && /\/mycourse\/studentstudy\/?$/i.test(u.pathname)){
+          const parent=new URL(location.href).searchParams;
+          const field=(q,re)=>Array.from(q).find(([k])=>re.test(k))?.[1];
+          for(const re of [/^courseid$/i,/^cla(?:ss|zz)id$/i]){
+            const want=field(parent,re), got=field(u.searchParams,re);
+            if(want && got && want!==got)return false;
+          }
+          dest=u.href;
+        }
+      } catch(_) {}
+    }
+    if(dest && (link.target==="_blank" || !link.getAttribute?.("href") || link.getAttribute("href")==="#")) location.assign(dest);
+    else link.click();
     return true;
   };
   // Only a user action can start a lesson. Keep the original catalog order,

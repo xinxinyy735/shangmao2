@@ -41,10 +41,27 @@ public final class CxStudyActivity extends CampusScreen {
     private int routeHops;
     private TextView chapterOptions, back;
     private boolean startWhenReady, openingLesson, readingCatalog;
+    private final java.util.ArrayList<String> playlist=new java.util.ArrayList<>();
+    private boolean continuing, autoPlay, foreground;
+    private int watching;
     private boolean inLesson(){ return module==0 && selectedCourse!=null && !overview && chapters.length()>0; }
     private boolean ai(){return module==2 || module==3;}
     private void answer(String text){
-        startActivity(new android.content.Intent(this,StudyAIActivity.class).putExtra("question",text));
+        startActivityForResult(new android.content.Intent(this,StudyAIActivity.class).putExtra("question",text)
+                .putExtra("page",generation),320);
+    }
+    @Override protected void onActivityResult(int code,int result,android.content.Intent data){
+        super.onActivityResult(code,result,data);
+        if(code!=320 || result!=RESULT_OK || data==null || !ai())return;
+        String lines=data.getStringExtra("choices");
+        int ticket=data.getIntExtra("page",-1);
+        if(ticket!=generation || lines==null){status.setText("页面已变化，请重新识题。");return;}
+        web.evaluateJavascript(script("cx-choice").replace("__ANSWERS__",JSONObject.quote(lines)),raw->{
+            if(ticket!=generation || isDestroyed())return;
+            int count=0;
+            try{count=Integer.parseInt(raw);}catch(Exception ignored){}
+            status.setText(count>0?"已填入 "+count+" 道选择题，请逐题核对。未交卷。":"没有可匹配的空白选项，请手动核对。");
+        });
     }
     private void readMenu(String mode, boolean selection, int attempt) {
         int ticket=generation;
@@ -57,12 +74,13 @@ public final class CxStudyActivity extends CampusScreen {
                 if(item instanceof String)value=(String)item;
             }catch(Exception ignored){}
             if(selection) {
-                if(value.isEmpty()) status.setText("请先选中题目，或打开 AI 答题手动输入。");
+                if(value.isEmpty()) status.setText("未识别到文本题，请选中题目和选项或手动输入。");
+                else if("__SM_TOO_LONG__".equals(value))status.setText("题目超过 12000 字，请分段选中后再识别。");
                 else answer(value);
             } else if("handled".equals(value)) {
                 routing=false;
                 showContent();
-                status.setText("学习通 · "+mode);
+                status.setText("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。");
             } else if(!value.startsWith("https://") && attempt<7){
                 web.postDelayed(()->{if(ticket==generation && !isDestroyed() && routing)readMenu(mode,false,attempt+1);},600);
             } else {
@@ -73,7 +91,11 @@ public final class CxStudyActivity extends CampusScreen {
                 if(routeHops<2 && value.startsWith("https://") && !value.equals(web.getUrl())){
                     routeHops++;
                     web.loadUrl(value);
-                } else status.setText("未取得本班"+mode+"列表，请重新加载或登录。");
+                } else {
+                    routing=false;
+                    showContent();
+                    status.setText("未取得本班"+mode+"列表，请在课程原页选择或重新登录。");
+                }
             }
         });
     }
@@ -124,7 +146,7 @@ public final class CxStudyActivity extends CampusScreen {
         root.addView(web,Ui.lp(FULL,0,1));
         tools = Ui.row(this);
         back=action(tools,"返回",this::onBackPressed);
-        if(ai())action(tools,"识别题目 / 获取文本",()->readMenu("question",true,0)).setTextSize(12);
+        if(ai())action(tools,"识题并作答",()->readMenu("question",true,0)).setTextSize(12);
         else if(module==0) chapterOptions=action(tools,"选项",()->{
             if(overview)pickProjects(selectedCourse);
             else checkChapters();
@@ -138,6 +160,7 @@ public final class CxStudyActivity extends CampusScreen {
         WebSettings settings = web.getSettings();
         settings.setUserAgentString("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
         settings.setJavaScriptEnabled(true);
+        if(module==0)settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setDomStorageEnabled(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -199,6 +222,7 @@ public final class CxStudyActivity extends CampusScreen {
                     overview=startWhenReady=readingCatalog=false;
                     showContent();
                     status.setText("学习通 · "+host);
+                    observeLesson(0);
                 }
             }
         });
@@ -216,6 +240,12 @@ public final class CxStudyActivity extends CampusScreen {
                 return;
             }
             readingCatalog=false;
+            if(chapters.length()==0){
+                overview=startWhenReady=continuing=false;
+                showContent();
+                status.setText("未读取到章节，已切换到课程原页。");
+                return;
+            }
             renderChapters();
             if(!openingLesson)checkChapters();
         });
@@ -254,7 +284,11 @@ public final class CxStudyActivity extends CampusScreen {
             final int index=i;
             if(row.optBoolean("enabled")){
                 available.put(index);
-                card.setOnClickListener(v->openLesson("window.smOpenChapter && window.smOpenChapter("+index+")"));
+                card.setOnClickListener(v->{
+                    playlist.clear();
+                    autoPlay=false;
+                    openLesson("window.smOpenChapter && window.smOpenChapter("+index+")");
+                });
             }
             chapterRows.addView(card,Ui.margin(Ui.lp(FULL,WRAP),dp(2),0,dp(2),dp(10)));
         }
@@ -262,10 +296,76 @@ public final class CxStudyActivity extends CampusScreen {
             available.length()==0?"所选章节尚未解锁或暂不可打开，请调整选项。":"已筛选 "+shown+" / "+chapters.length()+" 节");
         start.setEnabled(available.length()>0);
         start.setAlpha(start.isEnabled()?1f:.45f);
-        start.setOnClickListener(v->openLesson("window.smStartChapter && window.smStartChapter("+available+")"));
+        start.setOnClickListener(v->{
+            if(openingLesson || readingCatalog || !overview)return;
+            playlist.clear();
+            for(int k=0;k<available.length();k++){
+                JSONObject row=chapters.optJSONObject(available.optInt(k));
+                if(!"已完成".equals(row.optString("state")))playlist.add(row.optString("key"));
+            }
+            if(playlist.isEmpty() && available.length()>0)playlist.add(chapters.optJSONObject(available.optInt(0)).optString("key"));
+            playNext(available);
+        });
         boolean launch=startWhenReady;
         startWhenReady=false;
-        if(launch && start.isEnabled())start.performClick();
+        if(continuing)playNext(available);
+        else if(launch && start.isEnabled())start.performClick();
+    }
+
+    private void playNext(JSONArray available){
+        continuing=false;
+        if(playlist.isEmpty())return;
+        String key=playlist.remove(0);
+        int index=-1;
+        for(int k=0;k<available.length();k++){
+            int i=available.optInt(k);
+            if(key.equals(chapters.optJSONObject(i).optString("key"))){
+                if(index!=-1){index=-1;break;}
+                index=i;
+            }
+        }
+        if(index<0){playlist.clear();status.setText("目录已变化，请重新选择章节。");return;}
+        autoPlay=true;
+        openLesson("window.smOpenChapter && window.smOpenChapter("+index+")");
+    }
+
+    @Override protected void onPause(){
+        foreground=false;
+        if(web!=null)web.onPause();
+        super.onPause();
+    }
+    @Override protected void onResume(){
+        super.onResume();
+        foreground=true;
+        if(web!=null){web.onResume();observeLesson(0);}
+    }
+    private void observeLesson(int attempt){
+        if(!inLesson() || !foreground)return;
+        final int token=++watching, ticket=generation;
+        web.postDelayed(()->{
+            if(token!=watching || ticket!=generation || !inLesson() || !foreground || isDestroyed())return;
+            web.evaluateJavascript(script("cx-lesson").replace("__START__",Boolean.toString(autoPlay)),raw->{
+                if(token!=watching || ticket!=generation || !inLesson() || !foreground || isDestroyed())return;
+                String state="无法读取播放器状态，请在页面内查看。";
+                try{
+                    Object result=new JSONTokener(raw).nextValue();
+                    if(result instanceof String)state=(String)result;
+                }catch(Exception ignored){}
+                if("ended".equals(state)){
+                    status.setText("视频播放结束");
+                    if(autoPlay && !playlist.isEmpty()){
+                        java.util.List<String> rest=new java.util.ArrayList<>(playlist);
+                        openClass(selectedCourse);
+                        playlist.addAll(rest);
+                        continuing=true;
+                    }
+                    return;
+                }
+                boolean playing=state.startsWith("视频播放中") || state.startsWith("视频已暂停");
+                if(playing || attempt>=3)status.setText(state);
+                if(playing || attempt<10)observeLesson(attempt+1);
+            });
+        },attempt==0?450:1200);
     }
 
     private void openLesson(String action){
@@ -278,8 +378,9 @@ public final class CxStudyActivity extends CampusScreen {
             openingLesson=false;
             if("true".equals(result)){
                 overview=false;
-                status.setText("章节已打开；若内容未显示，请返回目录后重试。");
+                status.setText("正在加载课程内容…");
                 showContent();
+                observeLesson(0);
             } else status.setText("本章节暂不可打开，请刷新目录。");
         });
     }
@@ -494,6 +595,8 @@ public final class CxStudyActivity extends CampusScreen {
         generation++;
         cancelRead();
         overview=routing=directTried=false;
+        playlist.clear();
+        autoPlay=continuing=false;
         startWhenReady=openingLesson=readingCatalog=false;
         chapters=new JSONArray();
         routeHops=0;

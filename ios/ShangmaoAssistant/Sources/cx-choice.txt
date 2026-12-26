@@ -1,0 +1,11 @@
+(function(reply){
+  if(location.protocol!=="https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname) || typeof window.smApplyChoices!=="function")return 0;
+  const answers={};
+  for(const line of reply.split(/\r?\n/)){
+    const m=line.trim().match(/^【第([1-9][0-9]*)题】\s*([A-H]{1,8})$/);
+    if(!m)continue;
+    if(m[1] in answers)return 0;
+    answers[m[1]]=m[2];
+  }
+  return window.smApplyChoices(answers);
+})(__ANSWERS__)

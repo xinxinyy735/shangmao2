@@ -56,6 +56,23 @@ final class FlowUITests: XCTestCase {
         tap("cx.startFromList",app)
         expectPage("演示章节详情",app)
     }
+    func testRecognizeAndReviewChoices() {
+        let app = launch("solve")
+        for name in ["作业","考试"] {
+            tap("cx.module." + name,app)
+            tap("cx.course",app)
+            expectPage("尚未选择",app)
+            tap("cx.solve",app)
+            let fill = app.buttons["cx.fill"].firstMatch
+            XCTAssertTrue(fill.waitForExistence(timeout:30))
+            if !fill.isHittable { app.swipeUp() }
+            fill.tap()
+            tap("确认填入",app)
+            expectPage("首题已选二",app)
+            XCTAssertTrue(app.staticTexts["已填入 2 道选择题，请逐题核对。未交卷。"].waitForExistence(timeout:15))
+            tap("cx.close",app)
+        }
+    }
     func testWorkExamSignAndNotifications() {
         let app = launch("study")
         for (name,page) in [("作业","演示作业列表"),("考试","演示考试列表"),("签到","演示签到验证"),("通知","演示通知中心")] {
