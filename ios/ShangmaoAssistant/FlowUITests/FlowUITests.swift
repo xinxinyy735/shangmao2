@@ -51,7 +51,10 @@ final class FlowUITests: XCTestCase {
         let timer = app.staticTexts["wash.timer"].firstMatch
         XCTAssertTrue(timer.waitForExistence(timeout:45))
         XCTAssertEqual(app.staticTexts["wash.status"].firstMatch.label,expectedStatus)
-        XCTAssertTrue(timer.label.hasPrefix("19:") || timer.label == "20:00",timer.label)
+        // Each accessibility read takes a fresh snapshot. The clock can tick
+        // from 20:00 to 19:59 between the two sides of a comparison.
+        let displayed = timer.label
+        XCTAssertNotNil(displayed.range(of: #"^(20:00|19:[0-5][0-9])$"#, options:.regularExpression), displayed)
         XCTAssertFalse(app.staticTexts["洗衣完成"].exists)
     }
     func testConfirmMachineIdleTwice() {
