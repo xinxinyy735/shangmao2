@@ -44,7 +44,7 @@ final class CxProjectPicker {
         TextView name=Ui.text(host,21,Ui.text(host),true);
         name.setText("选择学习项目");
         heading.addView(name,Ui.lp(0,WRAP,1));
-        selectAll=Ui.text(host,14,Ui.BLUE,true);
+        selectAll=Ui.text(host,14,Ui.dark(host)?0xff9ac6ff:Ui.BLUE,true);
         selectAll.setGravity(Gravity.CENTER);
         selectAll.setOnClickListener(v->{
             java.util.Arrays.fill(selected,!allSelected());

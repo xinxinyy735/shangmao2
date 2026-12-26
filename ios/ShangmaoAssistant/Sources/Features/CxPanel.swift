@@ -62,8 +62,8 @@ struct CxPanel: View {
                             VStack(spacing:8) {
                                 NishiIconBadge(systemName:item.symbol,tint:item.tint,size:42)
                                 Text(item.rawValue).font(.subheadline.weight(.medium))
-                            }.frame(maxWidth:.infinity)
-                        }.buttonStyle(.plain)
+                            }.frame(maxWidth:.infinity,minHeight:64).contentShape(Rectangle())
+                        }.buttonStyle(.plain).accessibilityIdentifier("cx.module." + item.rawValue)
                     }
                 }
             }

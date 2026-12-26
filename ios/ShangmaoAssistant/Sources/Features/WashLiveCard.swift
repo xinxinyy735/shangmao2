@@ -43,7 +43,7 @@ struct WashSession: Codable, Identifiable {
             timing.setEnd(end,now:now)
         } else {
             let measured = result["measured"] as? Date ?? now
-            timing.update(minutes: next == "running" ? (result["remain"] as? Int ?? 0) : 0, now:measured)
+            timing.update(minutes: (next == "running" || next == "verifying") ? (result["remain"] as? Int ?? 0) : 0, now:measured)
         }
         synced = now
     }
@@ -71,7 +71,7 @@ struct WashLiveCard: View {
         VStack(alignment:.leading,spacing:14) {
             HStack(spacing:8) {
                 Circle().fill(Color(rgb:0x79efdc)).frame(width:8,height:8)
-                Text(status).font(.subheadline.bold())
+                Text(status).font(.subheadline.bold()).accessibilityIdentifier("wash.status")
                 Spacer()
                 Button { refresh() } label: {
                     Label(fetching ? "同步中" : "刷新",systemImage:"arrow.clockwise")
@@ -83,8 +83,8 @@ struct WashLiveCard: View {
                 HStack(spacing:12) {
                     VStack(alignment:.leading,spacing:4) {
                         if let time = session.timing.remaining(at:tick.date), let end = session.timing.end {
-                            Text("预计剩余 · 分钟 / 秒").font(.caption)
-                            Text(time).font(.system(size:44,weight:.bold,design:.rounded)).monospacedDigit()
+                            Text(session.state == "verifying" ? "设备预计剩余 · 分钟 / 秒" : "预计剩余 · 分钟 / 秒").font(.caption)
+                            Text(time).font(.system(size:44,weight:.bold,design:.rounded)).monospacedDigit().accessibilityIdentifier("wash.timer")
                                 .lineLimit(1).minimumScaleFactor(0.65)
                             Text("预计 \(end.formatted(date:.omitted,time:.shortened)) 结束").font(.subheadline)
                         } else {

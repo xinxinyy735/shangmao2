@@ -19,8 +19,12 @@ enum PgWash {
     }
 
     static var loggedIn: Bool {
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        return FlowFixture.isWash
+        #else
         let t = token
         return !t.isEmpty && t != "guest"
+        #endif
     }
 
     private static let allowed = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~")
@@ -48,6 +52,9 @@ enum PgWash {
     }
 
     private static func call(_ path: String, _ fields: [String: String]) -> [String: Any]? {
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        return FlowFixture.wash(path,fields)
+        #else
         let ts = String(Int(Date().timeIntervalSince1970 * 1000))
         let sign = sha256("appSecret=\(secret)&channel=\(channel)&timestamp=\(ts)&token=\(token)&version=\(version)&\(path)")
         var body = fields.map { "\(enc($0.key))=\(enc($0.value))" }.joined(separator: "&")
@@ -81,6 +88,7 @@ enum PgWash {
         }.resume()
         _ = sem.wait(timeout: .now() + 25)
         return out
+        #endif
     }
 
     static func sendCode(_ phone: String) -> [String: Any] {

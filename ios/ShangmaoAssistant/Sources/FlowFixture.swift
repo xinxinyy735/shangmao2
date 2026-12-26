@@ -1,0 +1,82 @@
+#if TGU_UI_TESTS && targetEnvironment(simulator)
+import Foundation
+import ShangmaoCore
+
+/// Only compiled into the separate simulator UI test application.
+enum FlowFixture {
+    static let scenario = ProcessInfo.processInfo.environment["TGU_TEST_SCENARIO"] ?? ""
+    static var isWash:Bool { scenario.hasPrefix("wash") }
+
+    static func html(for url: URL) -> String {
+        let page:String
+        switch url.lastPathComponent {
+        case "backclazzdata":
+            page = #"<pre>{"result":1,"channelList":[{"cpi":71,"content":{"id":10,"course":{"data":[{"name":"演示数据库课程","id":42,"teacherfactor":"测试教师"}]}}}]}</pre>"#
+        case "activelist":
+            page = #"<pre>{"result":1,"data":{"activeList":[{"status":1,"activeType":2,"id":555,"nameOne":"测试签到"}]}}</pre>"#
+        case "studentcourse":
+            page = """
+            <p>已完成任务点 1/3</p>
+            <div id="cur11"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示章节详情</p>'">视频示范</a><span class="bntHoverTips">进行中</span></div>
+            <div id="cur12"><a class="clicktitle">章节测验</a><span class="bntHoverTips">已完成</span></div>
+            <div id="cur13"><a class="clicktitle">课件</a><span class="bntHoverTips">未解锁</span></div>
+            """
+        case "stu":
+            page = """
+            <div id="cur99"><a class="clicktitle">错误的默认章节</a></div>
+            <button class="zy" onclick="later('/mooc2/work/list?courseId=42&amp;classId=10&amp;enc=fixture')">作业</button>
+            <button class="ks" onclick="later('/exam-ans/mooc2/exam/exam-list?courseid=42&amp;clazzid=10')">考试</button>
+            <a id="target"></a>
+            <script>
+              function later(path){
+                setTimeout(function(){document.querySelector('#target').setAttribute('data-url','https://mooc1.chaoxing.com'+path)},250);
+              }
+            </script>
+            """
+        case "list": page = "<p>演示作业列表</p>"
+        case "exam-list": page = "<p>演示考试列表</p>"
+        case "preSign": page = "<p>演示签到验证</p>"
+        case "myNotice": page = "<p>演示通知中心</p>"
+        default: page = "<p>未知测试路由</p>"
+        }
+        return "<!doctype html><meta name='viewport' content='width=device-width'><body>" + page + "</body>"
+    }
+
+    static func prepareOrder() {
+        guard isWash else { return }
+        let plan = WashPlan(["name":"标准洗","skuId":"demo","price":"2.00"])!
+        var order = WashOrder(number:"demo-order",machine:"演示洗衣机",plan:plan,code:"DEMO",goods:"82")
+        order.method = 13
+        UserDefaults.standard.set(try! JSONEncoder().encode(order),forKey:"wash.pending")
+    }
+
+    private static var reads = 0
+    private static var synced = false
+    private static let lock = NSLock()
+    static func wash(_ path:String,_ fields:[String:String]) -> [String:Any]? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard isWash else { return nil }
+        switch path {
+        case "/order/pay_status":
+            guard fields["orderNo"] == "demo-order", fields["payType"] == "13" else { return nil }
+            reads += 1
+            return ["code":0,"data":reads > 1]
+        case "/order/detail":
+            guard fields["orderId"] == "demo-order" else { return nil }
+            let state = scenario == "washConflict" ? 3 : (synced ? 2 : 0)
+            let detail:[String:Any] = ["orderStatus":state,"id":"demo-order","goodsId":82,
+                "completeTime":Int(Date().timeIntervalSince1970 + 1200)]
+            return ["code":0,"data":detail]
+        case "/order/sync":
+            precondition(reads > 1 && !synced && fields["orderNo"] == "demo-order")
+            synced = true
+            return ["code":0,"data":true]
+        case "/goods/normal/details":
+            guard fields["goodsId"] == "82" else { return nil }
+            return ["code":0,"data":["name":"演示洗衣机","remainTime":20,"deviceErrorCode":"2"] as [String:Any]]
+        default: fatalError("Unexpected request in offline wash test")
+        }
+    }
+}
+#endif

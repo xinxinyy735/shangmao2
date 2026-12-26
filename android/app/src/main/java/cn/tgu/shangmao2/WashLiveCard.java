@@ -158,7 +158,8 @@ final class WashLiveCard extends LinearLayout {
         String next = r.optString("status","unknown");
         if (!("waiting".equals(state) && "idle".equals(next) && updated-started < 180000)) state = next;
         if ("running".equals(state) && orderEnd > updated) clock.setEnd(orderEnd,updated);
-        else clock.update("running".equals(state)?r.optInt("remain",0):0,r.optLong("measured",updated));
+        else clock.update(("running".equals(state)||"verifying".equals(state))?r.optInt("remain",0):0,
+                r.optLong("measured",updated));
         nextCheck = updated + ("waiting".equals(state)||"verifying".equals(state) ? 12000 : 30000);
     }
 
@@ -194,11 +195,9 @@ final class WashLiveCard extends LinearLayout {
 
     private void displayTime() {
         String text = clock.remaining(System.currentTimeMillis());
-        boolean idle = "idle".equals(state);
         String newValue = text.isEmpty() ? ("completed".equals(state)?"洗衣完成":finished()?"跟踪结束":"等待同步") : text;
-        if (newValue.contentEquals(countdown.getText()) && !text.isEmpty()) return;
         caption.setVisibility(text.isEmpty() ? GONE : VISIBLE);
-        caption.setText("预计剩余 · 分钟 / 秒");
+        caption.setText("verifying".equals(state)?"设备预计剩余 · 分钟 / 秒":"预计剩余 · 分钟 / 秒");
         countdown.setTextSize(text.isEmpty() ? 22 : text.length() > 5 ? 30 : 40);
         countdown.setText(newValue);
         finish.setText(text.isEmpty() ? ("completed".equals(state)?"订单已完成，请核对设备后取衣":finished()?"请核对机器和订单状态":"暂未确认结束时间，请以设备为准")

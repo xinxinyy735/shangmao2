@@ -1,6 +1,10 @@
 package cn.tgu.shangmao2;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.view.Gravity;
+import android.view.Window;
+import android.widget.ScrollView;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -48,14 +52,70 @@ final class WashCheckout {
         message("订单已保留，请选择支付方式。");
         if(active)choose();
     }
+    private int dp(int n){return Ui.dp(host,n);}
     private void choose(){
-        if(!hasOrder() || busy || method()!=0)return;
-        new AlertDialog.Builder(host).setTitle(field("title"))
-            .setItems(new String[]{"钱包余额支付","支付宝","微信支付"},(d,index)->{
-                if(index==0)new AlertDialog.Builder(host).setTitle("确认使用钱包余额支付？")
-                    .setMessage(field("title")).setPositiveButton("确认支付",(v,w)->pay(2)).setNegativeButton("取消",null).show();
-                else pay(index==1?13:32);
-            }).setNegativeButton("稍后支付",null).show();
+        if(!hasOrder() || busy || method()!=0 || !active)return;
+        Dialog sheet=new Dialog(host);
+        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout body=Ui.col(host);
+        body.setPadding(dp(18),dp(20),dp(18),dp(16));
+        body.setBackground(Ui.round(host,Ui.cardColor(host),24));
+        TextView heading=Ui.text(host,21,Ui.text(host),true);
+        heading.setText("选择支付方式");
+        body.addView(heading);
+        TextView order=Ui.text(host,15,Ui.sub(host),false);
+        order.setText(field("title"));
+        body.addView(order,Ui.margin(Ui.lp(-1,-2),0,dp(6),0,dp(16)));
+        option(sheet,body,2,"余","胖乖钱包","确认后使用账户余额",0xff7753ba);
+        option(sheet,body,13,"支","支付宝","前往支付宝确认付款",0xff1069ca);
+        option(sheet,body,32,"微","微信支付","需设备支持微信支付链接",0xff098458);
+        TextView later=Ui.lifeAction(host,"稍后支付",false);
+        later.setOnClickListener(v->sheet.dismiss());
+        body.addView(later,Ui.margin(Ui.lp(-1,dp(48)),0,dp(5),0,0));
+        ScrollView scroll=new ScrollView(host);
+        scroll.addView(body);
+        sheet.setContentView(scroll);
+        Window w=sheet.getWindow();
+        w.setGravity(Gravity.BOTTOM);
+        w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
+        w.setDimAmount(.42f);
+        sheet.show();
+        android.util.DisplayMetrics size=host.getResources().getDisplayMetrics();
+        android.view.WindowManager.LayoutParams lp=w.getAttributes();
+        lp.width=Math.min(size.widthPixels-dp(18),dp(520));
+        lp.y=dp(8);
+        w.setAttributes(lp);
+    }
+    private void option(Dialog sheet,LinearLayout body,int channel,String badge,String name,String hint,int tint){
+        LinearLayout row=Ui.row(host);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(Ui.round(host,Ui.bg(host),16));
+        row.setPadding(dp(12),dp(12),dp(12),dp(12));
+        TextView icon=Ui.text(host,18,0xffffffff,true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(Ui.round(host,tint,13));
+        icon.setText(badge);
+        icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        row.addView(icon,Ui.lp(dp(40),dp(40)));
+        LinearLayout labels=Ui.col(host);
+        TextView label=Ui.text(host,16,Ui.text(host),true);
+        label.setText(name);
+        labels.addView(label);
+        TextView subtitle=Ui.text(host,13,Ui.sub(host),false);
+        subtitle.setText(hint);
+        labels.addView(subtitle,Ui.margin(Ui.lp(-1,-2),0,dp(3),0,0));
+        row.addView(labels,Ui.margin(Ui.lp(0,-2,1),dp(12),0,dp(8),0));
+        TextView next=Ui.text(host,23,Ui.sub(host),false);
+        next.setText("›");
+        row.addView(next);
+        row.setContentDescription(name+"，"+hint);
+        row.setOnClickListener(view->{
+            sheet.dismiss();
+            if(channel==2)new AlertDialog.Builder(host).setTitle("确认使用钱包余额支付？")
+                .setMessage(field("title")).setPositiveButton("确认支付",(v,w)->pay(2)).setNegativeButton("取消",null).show();
+            else pay(channel);
+        });
+        body.addView(row,Ui.margin(Ui.lp(-1,-2),0,0,0,dp(10)));
     }
     private void render(){
         if(panel==null)return;

@@ -171,7 +171,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         view.customUserAgent = CxSession.desktopUA
         reader = view
         view.navigationDelegate = self
-        pending = view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+        pending = load(url,in:view)
         let limit = DispatchWorkItem { [weak self, weak view] in
             guard let self = self, let view = view, self.reader === view else { return }
             self.finishRead(nil, error:"学习通响应超时，请刷新重试。")
@@ -257,6 +257,14 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
+    private func load(_ url:URL, in view:WKWebView) -> WKNavigation? {
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        return view.loadHTMLString(FlowFixture.html(for:url),baseURL:url)
+        #else
+        return view.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+        #endif
+    }
+
     func open(_ address: String) {
         guard let url = URL(string: address), url.scheme == "https" else { return }
         nextRequest()
@@ -268,7 +276,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         if address == home || address == login { attendance = nil }
         if address != home && address != login { checkingNotices = address == notices }
         browsing = true
-        pending = web.load(URLRequest(url:url, cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+        pending = load(url,in:web)
     }
 
     func webView(_ view:WKWebView, decidePolicyFor action:WKNavigationAction,
@@ -333,7 +341,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             if self.routeHops < 2, let url = URL(string:destination), url.scheme == "https",
                let host = url.host, host.hasSuffix(".chaoxing.com"), url != self.web.url {
                 self.routeHops += 1
-                self.pending = self.web.load(URLRequest(url:url,cachePolicy:.reloadIgnoringLocalCacheData,timeoutInterval:25))
+                self.pending = self.load(url,in:self.web)
             } else {
                 self.busy = false
                 self.status = "未取得本班\(target)列表，请重试或重新登录。"
@@ -522,6 +530,7 @@ struct CxStudyView: View {
                                 }
                             }
                         }.buttonStyle(.plain).disabled(!row.enabled)
+                         .accessibilityIdentifier("cx.chapter.\(index)")
                     }
                 }
             }.padding(.horizontal)
@@ -545,8 +554,8 @@ struct CxStudyView: View {
             if module == .course { pickerCourse = course }
             else { session.enter(course,module:module) }
         } label: {
-            courseCard(course)
-        }.buttonStyle(.plain)
+            courseCard(course).contentShape(Rectangle())
+        }.buttonStyle(.plain).accessibilityIdentifier(session.attendance == nil ? "cx.course" : "cx.activity")
     }
 
     @ViewBuilder
@@ -586,7 +595,7 @@ struct CxStudyView: View {
             HStack {
                 Text("学习通 · "+module.rawValue).font(.headline)
                 Spacer()
-                Button("关闭") { dismiss() }.frame(minHeight:44)
+                Button("关闭") { dismiss() }.frame(minHeight:44).accessibilityIdentifier("cx.close")
             }.padding(.horizontal)
             if session.browsing {
                 HStack {
@@ -695,11 +704,11 @@ private struct CxProjectPicker: View {
                     }
                 }
                 Toggle("只看未完成和进度未知的章节",isOn:$unfinished)
-                Button("查看章节（\(selected.count) 类）") { apply(selected,unfinished) }.disabled(selected.isEmpty)
+                Button("查看章节（\(selected.count) 类）") { apply(selected,unfinished) }.disabled(selected.isEmpty).accessibilityIdentifier("cx.apply")
             }.navigationTitle("选择学习项目").navigationBarTitleDisplayMode(.inline)
              .toolbar {
                 ToolbarItem(placement:.cancellationAction){ Button("取消"){ dismiss() } }
-                ToolbarItem(placement:.confirmationAction){ Button("全选"){ selected=Set(CxChapter.groups.indices) } }
+                ToolbarItem(placement:.confirmationAction){ Button(selected.count == CxChapter.groups.count ? "清空" : "全选"){ selected = selected.count == CxChapter.groups.count ? [] : Set(CxChapter.groups.indices) } }
              }
         }.navigationViewStyle(.stack)
     }

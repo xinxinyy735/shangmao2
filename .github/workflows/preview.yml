@@ -82,3 +82,37 @@ jobs:
           name: iPhone-verified
           path: ios/ShangmaoAssistant/screenshots/
           retention-days: 7
+
+  flows:
+    runs-on: macos-15-intel
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install XcodeGen
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSL --retry 3 https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o gen.zip
+          echo "85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b  gen.zip" | shasum -a 256 -c -
+          unzip -q gen.zip
+          tool=$(find "$RUNNER_TEMP" -type f -name xcodegen | head -1)
+          chmod +x "$tool"
+          dirname "$tool" >> "$GITHUB_PATH"
+      - name: Check learning modules and wash recovery offline
+        working-directory: ios/ShangmaoAssistant
+        run: |
+          set -eo pipefail
+          xcodegen generate --spec flows.yml
+          device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$device"
+          xcodebuild -project ShangmaoAssistant.xcodeproj -scheme FlowChecks -configuration Debug \
+            -destination "platform=iOS Simulator,id=$device" -derivedDataPath sim-tests \
+            -parallel-testing-enabled NO -resultBundlePath FlowChecks.xcresult test \
+            | tee flow-test.log | grep -E 'error:|Test Case|Test Suite|Executed |Testing (started|failed)|failed|passed'
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: iPhone-flow-failures
+          path: |
+            ios/ShangmaoAssistant/FlowChecks.xcresult
+            ios/ShangmaoAssistant/flow-test.log
+          retention-days: 3

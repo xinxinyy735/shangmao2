@@ -1,0 +1,59 @@
+import XCTest
+
+final class FlowUITests: XCTestCase {
+    override func setUp() {
+        super.setUp()
+        continueAfterFailure = false
+    }
+
+    private func launch(_ scenario:String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["TGU_TEST_SCENARIO"] = scenario
+        app.launchArguments = ["-onboarding2171","YES","-remind.on","NO","-previewTab",
+            scenario.hasPrefix("wash") ? "3" : "2","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launch()
+        return app
+    }
+
+    private func tap(_ id:String, _ app:XCUIApplication) {
+        let button = app.buttons[id].firstMatch
+        XCTAssertTrue(button.waitForExistence(timeout:35), "找不到按钮 " + id)
+        button.tap()
+    }
+    private func expectPage(_ label:String, _ app:XCUIApplication) {
+        XCTAssertTrue(app.webViews.staticTexts[label].firstMatch.waitForExistence(timeout:30),label)
+        XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
+    }
+
+    func testCourseSelectionAndLesson() {
+        let app = launch("study")
+        tap("cx.module.刷课",app)
+        tap("cx.course",app)
+        tap("cx.apply",app)
+        XCTAssertTrue(app.buttons["cx.chapter.2"].waitForExistence(timeout:30))
+        XCTAssertFalse(app.buttons["cx.chapter.2"].isEnabled)
+        tap("cx.chapter.0",app)
+        expectPage("演示章节详情",app)
+    }
+    func testWorkExamSignAndNotifications() {
+        let app = launch("study")
+        for (name,page) in [("作业","演示作业列表"),("考试","演示考试列表"),("签到","演示签到验证"),("通知","演示通知中心")] {
+            tap("cx.module." + name,app)
+            if name != "通知" { tap("cx.course",app) }
+            if name == "签到" { tap("cx.activity",app) }
+            expectPage(page,app)
+            tap("cx.close",app)
+        }
+    }
+
+    private func expectWash(_ scenario:String,_ expectedStatus:String) {
+        let app = launch(scenario)
+        let timer = app.staticTexts["wash.timer"].firstMatch
+        XCTAssertTrue(timer.waitForExistence(timeout:45))
+        XCTAssertEqual(app.staticTexts["wash.status"].firstMatch.label,expectedStatus)
+        XCTAssertTrue(timer.label.hasPrefix("19:") || timer.label == "20:00",timer.label)
+        XCTAssertFalse(app.staticTexts["洗衣完成"].exists)
+    }
+    func testDelayedPaymentRestore() { expectWash("washDelayed","洗衣中") }
+    func testOrderDeviceConflict() { expectWash("washConflict","正在核对订单") }
+}

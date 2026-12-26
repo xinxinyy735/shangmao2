@@ -22,6 +22,9 @@ final class WashCheckout: ObservableObject {
     private var operation = UUID()
     private var needsCheck = false
     init() {
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        FlowFixture.prepareOrder()
+        #endif
         if let bytes = UserDefaults.standard.data(forKey:"wash.pending") {
             order = try? JSONDecoder().decode(WashOrder.self,from:bytes)
             needsCheck = (order?.method ?? 0) != 0

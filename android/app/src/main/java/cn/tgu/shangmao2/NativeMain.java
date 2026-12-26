@@ -1998,7 +1998,9 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     }
 
     void washPaid(String goods,String title,String number){
-        if(washLive==null || !washLive.isAttachedToWindow())washLive=new WashLiveCard(this);
+        // A quick status reply may precede the window's first attach.
+        // Reuse the card already added to the page even in that interval.
+        if(washLive==null)washLive=new WashLiveCard(this);
         washLive.start(goods,title,null,number);
         if(pgResultBox!=null)pgResultBox.removeAllViews();
     }
