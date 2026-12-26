@@ -18,6 +18,7 @@ struct ShangmaoApp: App {
             .onOpenURL { url in
                 // 支付完成后微信/支付宝会跳到 shangmao2://pay/result?...（App 自定义 scheme）→ 回到助手界面
                 if url.scheme?.lowercased() == "shangmao2" {
+                    checkout.resume()
                     NotificationCenter.default.post(name: .tguPayReturn, object: url)
                 }
             } }

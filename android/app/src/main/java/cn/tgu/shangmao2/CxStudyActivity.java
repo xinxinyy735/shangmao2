@@ -8,10 +8,8 @@ import android.view.ViewGroup;
 import android.webkit.*;
 import android.widget.*;
 import java.io.*;
-import java.util.*;
 import org.json.*;
-import android.webkit.JavascriptInterface;
-import android.app.AlertDialog;
+import android.net.Uri;
 
 public final class CxStudyActivity extends CampusScreen {
     private static final String HOME = "https://v8.chaoxing.com/";
@@ -32,20 +30,16 @@ public final class CxStudyActivity extends CampusScreen {
     private TextView noMatches;
     private ScrollView scroll;
     private TextView status, refresh;
-    private boolean browsing, failed, routePending;
+    private boolean browsing, failed;
     private int module;
-    // ===== 脚本任务引擎（cx-engine.js，参考用户提供的浏览器脚本算法） =====
-    private JSONObject engineOptions = new JSONObject();
-    private final java.util.List<String> engineLogs = new java.util.ArrayList<>();
-    private boolean engineRunning;
-    private int enginePercent;
-    private TextView engineStatus, engineLogView;
-    private ProgressBar engineBar;
-    private LinearLayout engineProgressRow;
-    private ProgressBar engineBarTop;
-    private TextView enginePercentText;
-    private String pendingEngineStart = null;
-    private LinearLayout engineCardRef;
+    private JSONObject selectedCourse;
+    private ScrollView chapterScroll;
+    private LinearLayout chapterRows;
+    private JSONArray chapters = new JSONArray();
+    private final boolean[] filters = {true,true,true,true,true,true,true};
+    private boolean unfinished, overview, routing, directTried;
+    private int routeHops;
+    private TextView chapterOptions;
     private boolean ai(){return module==2 || module==3;}
     private void answer(String text){
         startActivity(new android.content.Intent(this,StudyAIActivity.class).putExtra("question",text));
@@ -63,13 +57,22 @@ public final class CxStudyActivity extends CampusScreen {
             if(selection) {
                 if(value.isEmpty()) status.setText("请先选中题目，或打开 AI 答题手动输入。");
                 else answer(value);
-            } else if("handled".equals(value)) return;
-            else if("chapters".equals(value)) checkChapters();
-            else if(value.startsWith("https://")) load(value);
-            else if(attempt < 3) web.postDelayed(()->{
-                if(ticket==generation && !isDestroyed())readMenu(mode,false,attempt+1);
-            },650);
-            else status.setText("请在课程页选择「"+(module==4?"活动":module==0?"章节":mode)+"」。");
+            } else if("handled".equals(value)) {
+                routing=false;
+                showContent();
+                status.setText("学习通 · "+mode);
+            } else if(!value.startsWith("https://") && attempt<7){
+                web.postDelayed(()->{if(ticket==generation && !isDestroyed() && routing)readMenu(mode,false,attempt+1);},600);
+            } else {
+                if(value.isEmpty() && module==3 && !directTried && selectedCourse!=null){
+                    directTried=true;
+                    value=selectedCourse.optString("examList");
+                }
+                if(routeHops<2 && value.startsWith("https://") && !value.equals(web.getUrl())){
+                    routeHops++;
+                    web.loadUrl(value);
+                } else status.setText("未取得本班"+mode+"列表，请重新加载或登录。");
+            }
         });
     }
     private int generation;
@@ -108,18 +111,10 @@ public final class CxStudyActivity extends CampusScreen {
         status.setPadding(dp(6),dp(8),dp(6),dp(8));
         browserStatus=status;
         root.addView(browserStatus);
-        // 浏览课程页面时的脚本进度条（只显示进度）
-        engineProgressRow = Ui.row(this);
-        engineProgressRow.setVisibility(View.GONE);
-        engineBarTop = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        engineBarTop.setMax(100);
-        engineBarTop.setLayoutParams(new LinearLayout.LayoutParams(0, dp(10), 1f));
-        engineBarTop.setProgress(enginePercent);
-        engineProgressRow.addView(engineBarTop);
-        enginePercentText = Ui.text(this,13,Ui.sub(this),false);
-        enginePercentText.setText("");
-        engineProgressRow.addView(enginePercentText, Ui.margin(Ui.lp(WRAP,WRAP), dp(8), 0, 0, 0));
-        root.addView(engineProgressRow, Ui.margin(Ui.lp(FULL,WRAP),0,dp(2),0,dp(2)));
+        chapterScroll = new ScrollView(this);
+        chapterRows = Ui.col(this);
+        chapterScroll.addView(chapterRows);
+        root.addView(chapterScroll,Ui.lp(FULL,0,1));
         scroll = new ScrollView(this);
         buildDashboard();
         root.addView(scroll,Ui.lp(FULL,0,1));
@@ -128,9 +123,14 @@ public final class CxStudyActivity extends CampusScreen {
         tools = Ui.row(this);
         action(tools,"返回",this::onBackPressed);
         if(ai())action(tools,"使用选中文字",()->readMenu("selection",true,0)).setTextSize(12);
-        else if(module==0){ action(tools,"刷课",()->startEngineManual()); action(tools,"选项",this::showEngineOptions); }
-        else if(module==0)action(tools,"章节进度",this::checkChapters);
-        action(tools,"重新加载",web::reload);
+        else if(module==0) chapterOptions=action(tools,"选项",()->{
+            if(overview)pickProjects(selectedCourse);
+            else checkChapters();
+        });
+        action(tools,"重新加载",()->{
+            if((overview||routing) && selectedCourse!=null)openClass(selectedCourse);
+            else web.reload();
+        });
         root.addView(tools);
         setContentView(root);
         WebSettings settings = web.getSettings();
@@ -144,13 +144,8 @@ public final class CxStudyActivity extends CampusScreen {
         settings.setDisplayZoomControls(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        web.setWebChromeClient(new WebChromeClient() {
-            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage m) {
-                android.util.Log.i("CxEngine", "console: " + m.message() + " @ " + m.lineNumber());
-                return true;
-            }
-        });
-        web.addJavascriptInterface(new CxEngineBridge(), "CXNative");
+        web.setWebChromeClient(new WebChromeClient());
+        CookieManager.getInstance().setAcceptCookie(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 if (isDataPage(url)) {
@@ -163,6 +158,10 @@ public final class CxStudyActivity extends CampusScreen {
                 if (!browsing) return;
                 if (isDataPage(url)) { load(LIST); return; }
                 generation++;
+                if(ai() && selectedCourse!=null && chapterPage(Uri.parse(url).getPath())){
+                    routing=true;
+                    showContent();
+                }
                 failed = false;
                 status.setText("正在加载…");
             }
@@ -177,135 +176,93 @@ public final class CxStudyActivity extends CampusScreen {
                 if (!browsing || failed || url == null || !url.equals(view.getUrl())) return;
                 if (isDataPage(url)) { load(LIST); return; }
                 if (resetHistory) { view.clearHistory(); resetHistory = false; }
-                boolean login = url.startsWith(HOME) || url.startsWith("https://passport2.chaoxing.com/");
-                boolean engineWanted = pendingEngineStart != null && !login;
-                boolean route = routePending && !login && !engineWanted;
-                routePending = false;
-                if (route) readMenu(CxPanel.NAMES[module],false,0);
-                else if (engineWanted) {
-                    String mode = pendingEngineStart; pendingEngineStart = null;
-                    injectEngine(mode);
+                Uri page=Uri.parse(url);
+                String host=page.getHost()==null?"":page.getHost();
+                String path=page.getPath()==null?"":page.getPath();
+                if(url.equals(HOME) || host.startsWith("passport")){
+                    routing=overview=false;
+                    showContent();
+                    status.setText(module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」");
+                } else if(routing){
+                    status.setText("正在打开"+CxPanel.NAMES[module]+"列表…");
+                    readMenu(CxPanel.NAMES[module],false,0);
+                } else if(module==0 && selectedCourse!=null && (path.endsWith("/studentcourse") || path.endsWith("/stu"))){
+                    overview=true;
+                    showContent();
+                    readChapters(0);
+                } else {
+                    overview=false;
+                    showContent();
+                    status.setText("学习通 · "+host);
                 }
-                else status.setText(login ? (module==1?"登录完成后点「通知中心」":"登录完成后点「课程列表」")
-                        : "学习通 · "+android.net.Uri.parse(url).getHost());
             }
         });
         load(module==1?NOTICE:LIST);
     }
 
-    /** 注入 cx-engine.js 并启动任务（mode: chapters/homework/exam） */
-    private void injectEngine(String mode) {
-        String engine = scriptPlain("cx-engine.js");
-        if (engine == null || engine.length() < 100) { toast("引擎脚本缺失"); return; }
-        engineRunning = true;
-        engineLogs.clear();
-        enginePercent = 0;
-        JSONObject opt = new JSONObject();
-        try {
-            opt = new JSONObject(engineOptions.toString());
-            if (!mode.isEmpty()) opt.put("mode", mode);
-        } catch (Throwable ignored) { }
-        final String optJson = opt.toString();
-        web.evaluateJavascript(engine, null);
-        web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", r2 -> {
-            if (r2 == null || "null".equals(r2) || "false".equals(r2)) {
-                // 注入失败/页面未就绪，重试一次
-                web.postDelayed(() -> {
-                    web.evaluateJavascript(engine, null);
-                    web.postDelayed(() -> web.evaluateJavascript("window.CxEngine && window.CxEngine.start(" + optJson + ");", null), 300);
-                }, 800);
+    private void readChapters(int attempt){
+        final int ticket=generation;
+        web.evaluateJavascript(script("cx-tasks"),raw->{
+            if(ticket!=generation || !overview || isDestroyed())return;
+            try { chapters=new JSONArray(raw); }
+            catch(Exception ignored){ chapters=new JSONArray(); }
+            if(chapters.length()==0 && attempt<6){
+                web.postDelayed(()->{if(ticket==generation && overview && !isDestroyed())readChapters(attempt+1);},650);
+                return;
             }
-        }), 250);
+            renderChapters();
+            checkChapters();
+        });
     }
-    private void startEngineManual() {
-        if (engineRunning) { web.evaluateJavascript("window.CxEngine && window.CxEngine.stop();", null); engineRunning = false; refreshEngineUi(); return; }
-        injectEngine("chapters");
-    }
-    private void toast(String s) { android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_SHORT).show(); }
-    private String scriptPlain(String name) {
-        try (BufferedReader source = new BufferedReader(new InputStreamReader(getAssets().open(name), "UTF-8"))) {
-            StringBuilder text = new StringBuilder();
-            String line;
-            while ((line = source.readLine()) != null) text.append(line).append('\n');
-            return text.toString();
-        } catch (IOException e) { return "null"; }
-    }
-
-    /** WebView 里的 CX.request → 原生发起（带 WebView Cookie），结果回调 CX_onResponse */
-    private final class CxEngineBridge {
-        @JavascriptInterface public void request(String json) {
-            runOnUiThread(() -> {
-                try {
-                    JSONObject o = new JSONObject(json);
-                    String url = o.optString("url"), method = o.optString("method", "GET"), data = o.optString("data", "");
-                    JSONObject headers = o.optJSONObject("headers");
-                    Map<String, String> h = new LinkedHashMap<>();
-                    if (headers != null) { for (java.util.Iterator<String> it = headers.keys(); it.hasNext(); ) { String k = it.next(); h.put(k, headers.optString(k)); } }
-                    new Thread(() -> {
-                        int st = 0; String text = "";
-                        try {
-                            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-                            c.setRequestMethod(method);
-                            c.setConnectTimeout(15000); c.setReadTimeout(25000);
-                            c.setInstanceFollowRedirects(true);
-                            String cookie = CookieManager.getInstance().getCookie(url);
-                            if (cookie != null) c.setRequestProperty("Cookie", cookie);
-                            c.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36");
-                            if (h != null) for (Map.Entry<String, String> e : h.entrySet()) c.setRequestProperty(e.getKey(), e.getValue());
-                            if (("POST".equals(method) || "PUT".equals(method)) && !data.isEmpty()) {
-                                c.setDoOutput(true);
-                                if (!h.containsKey("Content-Type")) c.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
-                                try (OutputStream os = c.getOutputStream()) { os.write(data.getBytes("UTF-8")); }
-                            }
-                            st = c.getResponseCode();
-                            InputStream is = st >= 200 && st < 400 ? c.getInputStream() : c.getErrorStream();
-                            if (is != null) {
-                                ByteArrayOutputStream bs = new ByteArrayOutputStream();
-                                byte[] buf = new byte[8192]; int n;
-                                while ((n = is.read(buf)) > 0) bs.write(buf, 0, n);
-                                text = bs.toString("UTF-8");
-                                String set = c.getHeaderField("Set-Cookie");
-                                if (set != null) CookieManager.getInstance().setCookie(url, set);
-                            }
-                        } catch (Throwable ignored) { }
-                        final int fst = st; final String ftext = text;
-                                runOnUiThread(() -> web.evaluateJavascript("window.CX_onResponse && window.CX_onResponse(" + fst + "," + JSONObject.quote(ftext) + ");", null));
-                    }).start();
-                } catch (Throwable ignored) { }
+    private void renderChapters(){
+        chapterRows.removeAllViews();
+        chapterScroll.scrollTo(0,0);
+        TextView title=Ui.text(this,18,Ui.text(this),true);
+        title.setText(selectedCourse.optString("name"));
+        chapterRows.addView(title,Ui.margin(Ui.lp(FULL,WRAP),dp(6),dp(10),dp(6),dp(6)));
+        TextView count=Ui.text(this,13,Ui.sub(this),false);
+        chapterRows.addView(count,Ui.margin(Ui.lp(FULL,WRAP),dp(6),0,0,dp(14)));
+        int shown=0;
+        for(int i=0;i<chapters.length();i++){
+            JSONObject row=chapters.optJSONObject(i);
+            if(row==null)continue;
+            JSONArray types=row.optJSONArray("tags");
+            int type=-1;
+            if(types!=null)for(int k=0;k<types.length();k++){
+                int flag=types.optInt(k,-1);
+                if(flag>=0 && flag<filters.length && filters[flag]){type=flag;break;}
+            }
+            String state=row.optString("state","");
+            if(type<0 || (unfinished && "已完成".equals(state)))continue;
+            shown++;
+            LinearLayout card=Ui.card(this);
+            TextView text=Ui.text(this,16,Ui.text(this),true);
+            text.setText(row.optString("title"));
+            card.addView(text);
+            TextView subtitle=Ui.text(this,13,"已完成".equals(state)?0xff109880:Ui.sub(this),false);
+            subtitle.setText(CxProjectPicker.NAMES[type]+(state.isEmpty()?"":"  ·  "+state)+(row.optBoolean("enabled")?"   ›":""));
+            card.addView(subtitle,Ui.margin(Ui.lp(FULL,WRAP),0,dp(6),0,0));
+            final int index=i;
+            if(row.optBoolean("enabled"))card.setOnClickListener(v->{
+                final int ticket=generation;
+                web.evaluateJavascript("!!(window.smOpenChapter && window.smOpenChapter("+index+"))",result->{
+                    if(generation!=ticket || isDestroyed())return;
+                    if("true".equals(result)){overview=false;showContent();}
+                    else status.setText("本章节暂不可打开，请刷新目录。");
+                });
             });
+            chapterRows.addView(card,Ui.margin(Ui.lp(FULL,WRAP),dp(2),0,dp(2),dp(10)));
         }
-        @JavascriptInterface public void log(String json) {
-            runOnUiThread(() -> {
-                try {
-                    JSONObject o = new JSONObject(json);
-                    if (o.optBoolean("silent", false)) return;   // 过程日志不显示，只显示进度
-                    String msg = o.optString("msg");
-                    engineLogs.add(msg);
-                    if (engineLogs.size() > 200) engineLogs.remove(0);
-                    refreshEngineUi();
-                } catch (Throwable ignored) { }
-            });
-        }
-        @JavascriptInterface public void progress(String json) {
-            runOnUiThread(() -> {
-                try {
-                    JSONObject o = new JSONObject(json);
-                    enginePercent = o.optInt("percent", enginePercent);
-                    refreshEngineUi();
-                } catch (Throwable ignored) { }
-            });
-        }
-        @JavascriptInterface public void done(String json) { runOnUiThread(() -> { engineRunning = false; refreshEngineUi(); }); }
-        @JavascriptInterface public void left(String n) {
-            runOnUiThread(() -> { engineLogs.add("题库剩余次数：" + n); refreshEngineUi(); });
-        }
+        count.setText(chapters.length()==0?"未读取到章节，请登录或重新加载。":shown==0?"没有符合条件的章节，可在选项中调整类型。":
+            "已筛选 "+shown+" / "+chapters.length()+" 节");
     }
-    private void refreshEngineUi() {
-        if (engineStatus != null) engineStatus.setText(engineRunning ? "任务运行中… 进度 " + enginePercent + "%" : (enginePercent > 0 ? "进度 " + enginePercent + "%" : ""));
-        if (engineBar != null) engineBar.setProgress(enginePercent);
-        if (engineBarTop != null) engineBarTop.setProgress(enginePercent);
-        if (enginePercentText != null) enginePercentText.setText(engineRunning || enginePercent > 0 ? enginePercent + "%" : "");
-        if (engineProgressRow != null) engineProgressRow.setVisibility((engineRunning || enginePercent > 0) && browsing ? View.VISIBLE : View.GONE);
+    private void pickProjects(JSONObject course){
+        if(course==null)return;
+        CxProjectPicker.show(this,course.optString("name"),filters,unfinished,(values,only)->{
+            System.arraycopy(values,0,filters,0,filters.length);
+            unfinished=only;
+            if(overview)renderChapters();else openClass(course);
+        });
     }
 
     private void checkChapters() {
@@ -348,29 +305,6 @@ public final class CxStudyActivity extends CampusScreen {
         enterClass.setOnClickListener(v->launchCx());
         hero.addView(enterClass,Ui.margin(Ui.lp(FULL,dp(44)),0,dp(8),0,0));
         body.addView(hero,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
-        // 脚本任务卡：只在进入课程页面后（或签到）显示，课程列表页不显示
-        LinearLayout engineCard = Ui.card(this);
-        TextView eTitle = Ui.text(this,16,Ui.text(this),true);
-        eTitle.setText("脚本任务");
-        engineCard.addView(eTitle);
-        LinearLayout eRow = Ui.row(this);
-        TextView startBtn = Ui.lifeAction(this,"开始",true);
-        startBtn.setOnClickListener(v -> { if (engineRunning) { web.evaluateJavascript("window.CxEngine && window.CxEngine.stop();", null); engineRunning=false; refreshEngineUi(); } else { if (browsing) injectEngine(""); else toast("请先进入课程页面"); } });
-        TextView optBtn = Ui.lifeAction(this,"选项",false);
-        optBtn.setOnClickListener(v -> showEngineOptions());
-        eRow.addView(startBtn,Ui.margin(Ui.lp(0,dp(44),1),0,dp(8),0,0));
-        eRow.addView(optBtn,Ui.lp(0,dp(44),1));
-        engineCard.addView(eRow,Ui.margin(Ui.lp(FULL,WRAP),0,dp(8),0,0));
-        engineBar = new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
-        engineBar.setMax(100); engineBar.setProgress(enginePercent);
-        engineCard.addView(engineBar,Ui.margin(Ui.lp(FULL,dp(10)),0,dp(8),0,dp(6)));
-        engineStatus = Ui.text(this,13,Ui.sub(this),false);
-        refreshEngineUi();
-        engineCard.addView(engineStatus);
-        // 过程日志不显示，只留进度条
-        engineCard.setVisibility(View.GONE); // 课程列表页不显示，进入课程页后显示
-        engineCardRef = engineCard;
-        body.addView(engineCard,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(14)));
         if(ai()){
             LinearLayout aiCard=Ui.card(this);
             LinearLayout row=Ui.row(this);
@@ -501,17 +435,33 @@ public final class CxStudyActivity extends CampusScreen {
     }
 
     private void openClass(JSONObject row) {
-        String url = row.optString(module==2?"classHome":module==3?"examList":"url","");
-        if(url.isEmpty() || module==4){status.setText("课程信息不完整，请刷新课程。");return;}
+        String url = row.optString(ai()?"classHome":"url","");
+        if(url.isEmpty() || HOME.equals(url) || module==4){status.setText(module==4?"缺少班级信息，请刷新课程。":"课程信息不完整，请刷新课程。");return;}
         load(url);
-        routePending = module!=3 && !HOME.equals(url);
-        if (module == 0) { pendingEngineStart = "chapters"; }
+        selectedCourse=row;
+        overview=module==0;
+        routing=ai();
+        if(routing)status.setText("正在打开"+CxPanel.NAMES[module]+"列表…");
+        showContent();
+    }
+
+    private void showContent(){
+        boolean visible=browsing && !overview && !routing;
+        web.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
+        web.setLayoutParams(Ui.lp(FULL,visible?0:1,visible?1:0));
+        chapterScroll.setVisibility(overview?View.VISIBLE:View.GONE);
+        if(chapterOptions!=null) chapterOptions.setText(overview?"选项":"章节进度");
+        scroll.setVisibility(browsing?View.GONE:View.VISIBLE);
+        tools.setVisibility(browsing?View.VISIBLE:View.GONE);
     }
 
     private void load(String url) {
         generation++;
         cancelRead();
-        routePending=false;
+        overview=routing=directTried=false;
+        routeHops=0;
+        selectedCourse=null;
+        chapterRows.removeAllViews();
         if (LIST.equals(url) || LOGIN.equals(url)) attendance=null;
         resetHistory=!browsing || LOGIN.equals(url) || NOTICE.equals(url);
         browsing = !isDataPage(url);
@@ -529,12 +479,7 @@ public final class CxStudyActivity extends CampusScreen {
         web.getSettings().setCacheMode(browsing ? WebSettings.LOAD_DEFAULT : WebSettings.LOAD_NO_CACHE);
         cards.removeAllViews();
         refresh.setText(module==1?"通知中心":browsing?"课程列表":"刷新课程");
-        web.setVisibility(browsing ? View.VISIBLE : View.INVISIBLE);
-        web.setLayoutParams(Ui.lp(FULL,browsing ? 0 : 1,browsing ? 1 : 0));
-        tools.setVisibility(browsing ? View.VISIBLE : View.GONE);
-        if (engineCardRef != null) engineCardRef.setVisibility((browsing && module == 0) || attendance != null ? View.VISIBLE : View.GONE);
-        scroll.setVisibility(browsing ? View.GONE : View.VISIBLE);
-        refreshEngineUi();
+        showContent();
         status.setText(browsing?"正在加载…":attendance==null?"正在同步课程…":"正在查询签到…");
         if (browsing) web.loadUrl(url);
         else readData(url);
@@ -579,7 +524,7 @@ public final class CxStudyActivity extends CampusScreen {
                 } else if(module==4 && !row.optString("activities").isEmpty()) {
                     attendance = row;
                     reloadActivities();
-                } else openClass(row);
+                } else if(module==0)pickProjects(row);else openClass(row);
             });
             cards.addView(card,Ui.margin(Ui.lp(FULL,WRAP),0,0,0,dp(12)));
         }
@@ -587,49 +532,8 @@ public final class CxStudyActivity extends CampusScreen {
         scroll.scrollTo(0,0);
     }
 
-    private void showEngineOptions() {
-        LinearLayout body = Ui.col(this);
-        ScrollView sv = new ScrollView(this); sv.addView(body);
-        Ui.pad(body, dp(18), dp(10), dp(18), dp(10));
-        java.util.LinkedHashMap<String, String> toggles = new java.util.LinkedHashMap<>();
-        toggles.put("video", "视频任务"); toggles.put("document", "文档/图书/链接");
-        toggles.put("work", "章节测试"); toggles.put("live", "直播任务"); toggles.put("chuangguan", "闯关模式");
-        toggles.put("doAI", "AI 答题（题库）"); toggles.put("autoSubmit", "正确率达标自动提交");
-        final java.util.List<CheckBox> checks = new java.util.ArrayList<>();
-        for (java.util.Map.Entry<String, String> en : toggles.entrySet()) {
-            CheckBox cb = new CheckBox(this);
-            cb.setText(en.getValue());
-            cb.setTextColor(Ui.text(this));
-            cb.setChecked(engineOptions.optBoolean(en.getKey(), en.getKey().equals("video") || en.getKey().equals("document") || en.getKey().equals("autoSubmit")));
-            cb.setTag(en.getKey());
-            checks.add(cb);
-            body.addView(cb);
-        }
-        final EditText beisu = Sheets.input(this, "视频倍速（1-4）", String.valueOf(engineOptions.optInt("beisu", 1)));
-        body.addView(beisu);
-        final EditText vg = Sheets.input(this, "最低正确率（0-100）", String.valueOf(engineOptions.optInt("vgqtlv", 85)));
-        body.addView(vg);
-        final EditText tk = Sheets.input(this, "题库 Token（32 位，留空自动生成）", engineOptions.optString("tkToken", ""));
-        body.addView(tk);
-        new AlertDialog.Builder(this).setTitle("脚本选项").setView(sv)
-            .setNegativeButton("取消", null)
-            .setPositiveButton("保存", (d, w) -> {
-                try {
-                    for (CheckBox cb : checks) engineOptions.put((String) cb.getTag(), cb.isChecked());
-                    engineOptions.put("beisu", Integer.parseInt(beisu.getText().toString().trim()));
-                    engineOptions.put("vgqtlv", Integer.parseInt(vg.getText().toString().trim()));
-                    engineOptions.put("tkToken", tk.getText().toString().trim());
-                } catch (Throwable ignored) { }
-                toast("已保存");
-            }).show();
-    }
-    private void showEngineLog() {
-        TextView tv = Ui.text(this, 12, Ui.text(this), false);
-        StringBuilder sb = new StringBuilder();
-        for (String l : engineLogs) sb.append(l).append('\n');
-        tv.setText(sb.length() == 0 ? "暂无日志" : sb.toString());
-        ScrollView sv = new ScrollView(this); sv.addView(tv);
-        new AlertDialog.Builder(this).setTitle("任务日志").setView(sv).setPositiveButton("好", null).show();
+    private static boolean chapterPage(String path) {
+        return path != null && path.matches("(?i).*/mycourse/(stu|studentcourse|studentstudy)/?");
     }
 
     @Override public void onBackPressed() {
@@ -637,9 +541,11 @@ public final class CxStudyActivity extends CampusScreen {
             if (attendance!=null) load(LIST); else finish();
             return;
         }
+        if(overview||routing){load(LIST);return;}
         WebBackForwardList history = web.copyBackForwardList();
         int prev = history.getCurrentIndex()-1;
-        if (prev>=0 && !LIST.equals(history.getItemAtIndex(prev).getUrl())) web.goBack();
+        if (prev>=0 && ai() && chapterPage(Uri.parse(history.getItemAtIndex(prev).getUrl()).getPath())) load(LIST);
+        else if (prev>=0 && !LIST.equals(history.getItemAtIndex(prev).getUrl())) web.goBack();
         else if(module==1)finish();
         else reloadActivities();
     }

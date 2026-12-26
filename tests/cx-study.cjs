@@ -110,3 +110,53 @@ const workRoute = vm.runInNewContext(nav.replace("__MODE__",'"作业"'), {
 assert.equal(new URL(workRoute).pathname,'/mooc2/work/list');
 assert.equal(new URL(workRoute).searchParams.get('enc'),'mock+value');
 assert.equal(new URL(workRoute).searchParams.get('classId'),'10');
+
+// Unlike the chapter frame, an assessment menu can populate its iframe later.
+function shell(mode, page, elements, selector) {
+  return vm.runInNewContext(nav.replace("__MODE__",JSON.stringify(mode)),{
+    URL,URLSearchParams,location:new URL(page),
+    document:{querySelectorAll:()=>elements,querySelector:selector}
+  });
+}
+function frame(src) { return {getAttribute:k=>k==="src"?src:null}; }
+for(const [mode,tag,address] of [["考试",".ks",classes[0].examList],["作业",".zy",workRoute]]) {
+  let clicks=0;
+  const tab={click:()=>{ clicks++; }};
+  const find=key=>key===tag?tab:null;
+  const items=[frame(classes[0].url),frame(address.replace(/(clazzid|classId)=10/,"$1=99"))];
+  assert.equal(shell(mode,classes[0].classHome,items,find),"");
+  assert.equal(shell(mode,classes[0].classHome,items,find),"");
+  assert.equal(clicks,1);
+  items.push(frame(address));
+  assert.equal(shell(mode,classes[0].classHome,items,find),address);
+  assert.equal(shell(mode,address,[],()=>null),"handled");
+  assert.equal(shell(mode,address,[],key=>key.includes("posCatalog")?{}:null),"");
+  assert.equal(shell(mode,classes[0].url,[frame(classes[0].url)],()=>null),"");
+  const legacy={previousElementSibling:{click:()=>{clicks++;}}};
+  shell(mode,classes[0].url,[],key=>key===(mode==="考试"?".testTip":".workTip")?legacy:null);
+  assert.equal(clicks,2);
+}
+const tasks=script("cx-tasks");
+let tapped=0;
+const lesson=(id,title,flag)=>{
+  const link={isConnected:true,closest:k=> k==="form"?null:link,click:()=>{tapped++;}};
+  const row={id:"cur"+id,textContent:title,closest:q=>q.includes("[id^=")?row:null,getAttribute:()=>null,
+    querySelector:k=>k.startsWith("a.clicktitle")?link:null,
+    querySelectorAll:()=>[{textContent:flag,getAttribute:()=>null}]};
+  return row;
+};
+const a1=lesson(1,"视频讲解","已完成"), a2=lesson(2,"章节测试","未解锁"),a3=lesson(3,"导论","未学");
+const page={URL,window:{},location:new URL(classes[0].url),
+  document:{querySelectorAll:q=>q==="iframe"?[]:[a1,a1,a2,a3]}};
+const titles=tasks.runInNewContext(page);
+assert.equal(titles.length,3);
+assert.equal(titles[0].state,"已完成");
+assert.equal(titles[0].tags[0],0);
+assert.equal(titles[1].tags[0],1);
+assert.equal(titles[2].tags[0],6);
+assert.equal(tapped,0);
+assert.equal(page.window.smOpenChapter(1),false);
+assert.equal(page.window.smOpenChapter(0),true);
+assert.equal(tapped,1);
+assert.equal(tasks.runInNewContext({...page,location:new URL("https://chaoxing.com.example.org/")}).length,0);
+console.log("Dynamic assessment frame, legacy menus and native chapter picker passed");

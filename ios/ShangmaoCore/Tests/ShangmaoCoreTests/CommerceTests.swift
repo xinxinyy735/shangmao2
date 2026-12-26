@@ -16,6 +16,9 @@ final class CommerceTests:XCTestCase {
         XCTAssertEqual(CampusValue.text(NSNumber(value:9007199254740993 as Int64)),"9007199254740993")
         XCTAssertFalse(CampusValue.paid(["code":1,"data":true]))
         XCTAssertFalse(CampusValue.paid(["code":0,"data":false]))
+        XCTAssertFalse(CampusValue.paid(["code":0,"data":2]))
+        XCTAssertFalse(CampusValue.paid(["code":0,"data":["paid":true]]))
+        XCTAssertTrue(CampusValue.paid(["code":0,"data":"1"]))
         XCTAssertTrue(CampusValue.paid(["code":"0","data":true]))
     }
     func testPaymentLinkEscaping() throws {

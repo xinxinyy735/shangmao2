@@ -1,38 +1,56 @@
 (function (mode) {
   if (location.protocol !== "https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return "";
   if (mode === "selection") {
-    const text = String(window.getSelection() || "").trim();
+    let text = String(window.getSelection() || "").trim();
+    if (!text && document.querySelectorAll) for (const frame of document.querySelectorAll("iframe")) {
+      try { text = String(frame.contentWindow.getSelection() || "").trim(); } catch (_) {}
+      if (text) break;
+    }
     return text.length <= 12000 ? text : "";
   }
-  if (mode === "作业" && /\/mycourse\/stu\/?$/.test(location.pathname || "")) {
-    // Use the class session's own list link or its current form field. Never persist it.
+  // The new course shell opens chapters first and switches an iframe later.
+  // A tab click is not evidence that the requested list has loaded.
+  const path = location.pathname || "";
+  if ((mode === "作业" || mode === "考试") && /\/(?:work\/list|exam\/exam-list)\/?$/i.test(path) &&
+      document.querySelector?.('div[id^="cur"] a.clicktitle, .posCatalog_select .posCatalog_name, .chapter_unit li a.clicktitle')) return "";
+  if (mode === "作业" && /\/mooc2\/work\/(?:list|dowork)\/?$/i.test(path)) return "handled";
+  if (mode === "考试" && /\/(?:mooc2\/exam\/exam-list|exam\/test\/examcode\/examnotes)\/?$/i.test(path)) return "handled";
+  const shell = /\/mycourse\/(?:stu|studentcourse)\/?$/i.test(path);
+  if ((mode === "作业" || mode === "考试") && shell) {
+    const work = mode === "作业";
     const q = new URL(location.href).searchParams;
-    const course = q.get("courseid"), clazz = q.get("clazzid"), cpi = q.get("cpi");
-    if (![course, clazz, cpi].every(x=>/^[1-9]\d*$/.test(x))) return "";
-    for (const el of document.querySelectorAll("a[href], iframe[src], [data-url], [data-href]")) {
-      const raw = el.getAttribute("data-url") || el.getAttribute("data-href") ||
-        el.getAttribute("href") || el.getAttribute("src");
+    const get = (params, keys) => keys.map(k => params.get(k)).find(Boolean) || "";
+    const courses = ["courseid","courseId"], classes = ["clazzid","clazzId","classId","classid"];
+    const course = get(q,courses), clazz = get(q,classes), cpi = get(q,["cpi","personId"]);
+    const numbers = [course,clazz,cpi].every(x=>/^[1-9]\d*$/.test(x));
+    const listPath = work ? /\/mooc2\/work\/list\/?$/i : /\/mooc2\/exam\/exam-list\/?$/i;
+    for (const el of document.querySelectorAll("iframe[src], a[href], [data-url], [data-href]")) {
+      const raw = el.getAttribute("src") || el.getAttribute("data-url") || el.getAttribute("data-href") || el.getAttribute("href");
       if (!raw) continue;
       try {
         const url = new URL(raw, location.href), p = url.searchParams;
         if (url.protocol !== "https:" || url.username || url.password || url.port ||
-            !/^mooc[\w-]*\.chaoxing\.com$/.test(url.hostname) ||
-            !/\/mooc2\/work\/list\/?$/.test(url.pathname)) continue;
-        if ((p.get("courseId") || p.get("courseid")) === course &&
-            (p.get("classId") || p.get("clazzid")) === clazz &&
-            (!p.has("cpi") || p.get("cpi") === cpi) && p.get("enc")) return url.href;
+            !/^mooc[\w-]*\.chaoxing\.com$/.test(url.hostname) || !listPath.test(url.pathname)) continue;
+        if (course && get(p,courses) === course && clazz && get(p,classes) === clazz &&
+            (!p.has("cpi") || !cpi || p.get("cpi") === cpi)) return url.href;
       } catch (_) {}
     }
-    const field = document.querySelector('input#workEnc, input[name="workEnc"]');
-    const enc = field && field.value && field.value.trim();
-    if (!enc) {
-      const tab = document.querySelector(".zy") || document.querySelector(".workTip")?.previousElementSibling;
-      if (!tab || !tab.click) return "";
-      tab.click();
-      return "handled";
+    if (work && numbers) {
+      const field = document.querySelector('input#workEnc, input[name="workEnc"]');
+      const enc = field && field.value && field.value.trim();
+      if (enc) return "https://mooc1.chaoxing.com/mooc2/work/list?" +
+        new URLSearchParams({courseId:course,classId:clazz,cpi,ut:"s",enc}).toString();
     }
-    return "https://mooc1.chaoxing.com/mooc2/work/list?" +
-      new URLSearchParams({courseId:course, classId:clazz, cpi, ut:"s", enc}).toString();
+    const tab = document.querySelector(work ? ".zy" : ".ks") ||
+      document.querySelector(work ? ".workTip" : ".testTip")?.previousElementSibling;
+    if (tab && tab.click && !tab.__smSelected && !tab.closest?.("form")) {
+      tab.__smSelected = true;
+      tab.click();
+      return "";
+    }
+    // A navigation link labelled 作业/考试 can point to the default chapter
+    // frame. Never accept that as the result of an assessment lookup.
+    return "";
   }
   if (mode === "刷课" && document.querySelector &&
       document.querySelector('div[id^="cur"] a.clicktitle, .chapter_unit li a.clicktitle, .posCatalog_name, .posCatalog_select')) return "chapters";
@@ -52,6 +70,7 @@
       const url = new URL(href, location.href);
       if (url.protocol === "https:" && !url.username && !url.password && !url.port &&
           /(^|\.)chaoxing\.com$/.test(url.hostname) && url.href !== location.href &&
+          !((mode === "作业" || mode === "考试") && /\/mycourse\/(?:studentcourse|studentstudy)\/?$/i.test(url.pathname)) &&
           !/\/(?:plaza|newsign|pptSign|apis|backclazzdata)(?:\/|$)/i.test(url.pathname)) return url.href;
     } catch (_) {}
   }

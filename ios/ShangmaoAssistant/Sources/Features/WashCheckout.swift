@@ -51,7 +51,7 @@ final class WashCheckout: ObservableObject {
                     self.notice = response["msg"] as? String ?? "下单失败"
                     return
                 }
-                self.order = WashOrder(number:number,machine:machine,plan:plan,code:code)
+                self.order = WashOrder(number:number,machine:machine,plan:plan,code:code,goods:goods)
                 self.notice = "订单已创建，请核对设备和套餐后支付。"
             }
         }
@@ -77,18 +77,22 @@ final class WashCheckout: ObservableObject {
                 }
                 guard response["ok"] as? Bool == true,
                       let url = CampusValue.alipayURL(CampusValue.text(response["prepayParam"])) else {
-                    self.needsCheck = false
+                    self.restoreChoice()
                     self.notice = "未获取到支付宝支付信息，订单已保留。"
                     return
                 }
                 self.notice = "请在支付宝内确认，返回后将查询支付状态。"
                 UIApplication.shared.open(url,options:[:]) { opened in
                     guard self.operation == id, !opened else { return }
-                    self.needsCheck = false
+                    self.restoreChoice()
                     self.notice = "无法打开支付宝，请确认已安装。订单已保留。"
                 }
             }
         }
+    }
+    private func restoreChoice() {
+        order?.method = 0
+        needsCheck = false
     }
     var canPay:Bool { !busy && !needsCheck }
     func resume() {
@@ -101,23 +105,69 @@ final class WashCheckout: ObservableObject {
         busy = true
         checking = true
         notice = "正在核对支付状态…"
+        verify(current,id:id,attempt:0)
+    }
+
+    // A return URL is a wake-up signal only. Never repeat a charge on resume.
+    private func verify(_ current:WashOrder, id:UUID, attempt:Int) {
+        guard operation == id, order?.number == current.number else { return }
+        guard PgWash.loggedIn, UIApplication.shared.applicationState != .background else {
+            busy = false
+            checking = false
+            return
+        }
         DispatchQueue.global(qos:.userInitiated).async {
-            let r = PgWash.payStatus(current.number,current.method == 0 ? 13 : current.method)
+            let result = current.method == 0 ? nil : PgWash.payStatus(current.number,current.method)
+            let paid = result?["paid"] as? Bool == true
+            let state = PgWash.detail(current.number,goods:current.goods ?? "")
             DispatchQueue.main.async {
-                guard self.operation == id else { return }
-                self.busy = false
-                self.checking = false
-                guard r["ok"] as? Bool == true, r["known"] as? Bool == true else {
-                    self.notice = "支付状态尚未确认，请稍后查询，避免重复支付。"
+                guard self.operation == id, self.order?.number == current.number else { return }
+                if state?.closed == true || state?.completed == true {
+                    if state?.completed == true {
+                        var live = WashSession(code:current.code,name:current.machine,plan:current.plan)
+                        live.goods = current.goods ?? ""
+                        live.orderID = current.number
+                        self.live = live
+                    }
+                    self.reset()
+                    self.notice = state?.completed == true ? "正在核对设备状态，请以机器显示为准。" : "订单已关闭或退款，请在胖乖核对。"
                     return
                 }
-                self.needsCheck = false
-                if r["paid"] as? Bool == true {
-                    self.live = WashSession(code:current.code, name:current.machine, plan:current.plan)
-                    self.order = nil
-                    self.notice = "支付成功，正在同步设备状态。"
+                if paid || state?.active == true || current.syncRequested == true {
+                    // Record the one-shot sync before dispatch so a second callback,
+                    // view recreation or cold launch cannot send it twice.
+                    let shouldSync = paid && current.syncRequested != true && state?.active != true
+                    if shouldSync { self.order?.syncRequested = true }
+                    self.notice = "已确认付款，正在同步设备…"
+                    DispatchQueue.global(qos:.userInitiated).async {
+                        let synced = !shouldSync || PgWash.syncPaid(current.number,method:current.method)
+                        DispatchQueue.main.async {
+                            guard self.operation == id else { return }
+                            var live = WashSession(code:current.code,name:current.machine,plan:current.plan)
+                            live.goods = current.goods ?? ""
+                            live.orderID = current.number
+                            self.live = live
+                            self.reset()
+                            self.notice = synced ? "付款已确认，请以设备运行状态为准。" : "已付款，设备同步未确认，请在胖乖查看，勿重复付款。"
+                        }
+                    }
+                    return
+                }
+                let delays = [2.0,4.0,8.0,12.0]
+                if current.method != 0 && attempt < delays.count {
+                    self.notice = "正在等待支付结果（\(attempt+1)/\(delays.count)），请勿重复付款。"
+                    DispatchQueue.main.asyncAfter(deadline:.now()+delays[attempt]) { [weak self] in
+                        self?.verify(current,id:id,attempt:attempt+1)
+                    }
+                    return
+                }
+                self.busy = false
+                self.checking = false
+                if state?.status == "0" && result?["ok"] as? Bool == true && result?["known"] as? Bool == true {
+                    self.restoreChoice()
+                    self.notice = "平台显示未支付。如已扣款，请先核对订单，勿重复付款。"
                 } else {
-                    self.notice = "暂未确认到账。如已扣款，请稍后再查询，勿重复付款。"
+                    self.notice = "暂未确认到账，订单已保留，请稍后查结果。"
                 }
             }
         }

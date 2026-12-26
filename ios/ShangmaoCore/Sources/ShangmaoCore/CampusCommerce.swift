@@ -14,7 +14,7 @@ public enum CampusValue {
     public static func success(_ value:Any?) -> Bool { text(value) == "0" }
     public static func paid(_ result:[String:Any]) -> Bool {
         guard success(result["code"]) else { return false }
-        if let paid = result["data"] as? Bool { return paid }
+        if let flag = result["data"] as? NSNumber, CFGetTypeID(flag) == CFBooleanGetTypeID() { return flag.boolValue }
         return ["true","1"].contains(text(result["data"]).lowercased())
     }
     public static func cardCode(_ input:Any?) -> String? {
@@ -63,7 +63,10 @@ public struct WashOrder: Codable {
     public let price:String
     public let code:String
     public var method:Int
-    public init(number:String,machine:String,plan:WashPlan,code:String) {
+    public var goods:String?
+    public var syncRequested:Bool?
+    public init(number:String,machine:String,plan:WashPlan,code:String,goods:String? = nil) {
+        self.goods = goods
         self.number = number
         self.machine = machine
         self.plan = plan.title

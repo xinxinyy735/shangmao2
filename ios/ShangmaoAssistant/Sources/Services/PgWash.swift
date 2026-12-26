@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 import ShangmaoCore
 import CryptoKit
 
@@ -99,38 +100,31 @@ enum PgWash {
         return ["ok": false, "msg": (r?["msg"] as? String) ?? "登录失败"]
     }
 
-    /// 正在进行的已支付订单（官方没有「剩余时间」接口：倒计时 = 订单 createTime + markMinutes，
-    /// 与 pangguai-ios 参考实现一致；details 的 remainTime 常常是 0/缺失，不能作为唯一来源）
-    static func runningOrder() -> [String: Any]? {
-        guard let r = call("/order/list", ["page": "1", "pageSize": "10", "orderStatus": ""]),
-              CampusValue.success(r["code"]) else { return nil }
-        var rows: [[String: Any]] = []
-        if let d = r["data"] as? [String: Any], let items = d["items"] as? [[String: Any]] { rows = items }
-        else if let arr = r["data"] as? [[String: Any]] { rows = arr }
-        guard !rows.isEmpty else { return nil }
-        let fmt = DateFormatter()
-        fmt.locale = Locale(identifier: "en_US_POSIX")
-        fmt.timeZone = TimeZone(identifier: "Asia/Shanghai") ?? .current
-        fmt.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let now = Date()
-        var best: [String: Any]?
-        var bestEnd = Date.distantPast
-        for row in rows {
-            guard CampusValue.text(row["orderStatus"]) == "2" else { continue }
-            let minutes = Int(CampusValue.amount(row["markMinutes"]) ?? 0)
-            guard minutes > 0 else { continue }
-            guard let start = fmt.date(from: CampusValue.text(row["createTime"])) else { continue }
-            let end = start.addingTimeInterval(Double(minutes * 60))
-            if end > now && end > bestEnd {
-                bestEnd = end
-                best = ["end": end, "orderNo": CampusValue.text(row["orderNo"]),
-                        "machineName": CampusValue.text(row["machineName"]), "minutes": minutes]
-            }
-        }
-        return best
+    static func detail(_ number:String, goods:String) -> WashOrderState? {
+        guard !number.isEmpty,
+              let r = call("/order/detail", ["orderId":number]), CampusValue.success(r["code"]),
+              let row = r["data"] as? [String:Any] else { return nil }
+        return WashOrderState(row,order:number,goods:goods,now:Date())
     }
 
-    static func query(_ raw: String, trackingID: String? = nil) -> [String: Any] {
+    // For an independently scanned machine, verify goodsId in the detail before
+    // associating an order. Names alone are not unique across laundries.
+    private static func runningOrder(goods:String, name:String) -> WashOrderState? {
+        guard let r = call("/order/list", ["page":"1","pageSize":"10","orderStatus":""]),
+              CampusValue.success(r["code"]) else { return nil }
+        let rows = (r["data"] as? [String:Any])?["items"] as? [[String:Any]] ?? r["data"] as? [[String:Any]] ?? []
+        for row in rows where CampusValue.text(row["orderStatus"]) == "2" {
+            let linked = WashOrderState(row,order:"",goods:goods,now:Date())
+            if linked == nil && (name.isEmpty || CampusValue.text(row["machineName"]) != name) { continue }
+            let id = ["id","orderId","orderNo"].map { CampusValue.text(row[$0]) }.first { !$0.isEmpty } ?? ""
+            if let d = detail(id,goods:linked == nil ? "" : goods), d.active,
+               linked != nil || d.devices.contains(goods) { return d }
+            if let linked = linked { return linked }
+        }
+        return nil
+    }
+
+    static func query(_ raw: String, trackingID: String? = nil, orderID:String = "") -> [String: Any] {
         let code = normalizeCode(raw)
         if code.isEmpty { return ["ok": false, "msg": "先扫码或粘贴机器码"] }
         var sd: [String:Any]?
@@ -152,7 +146,9 @@ enum PgWash {
         guard CampusValue.success(details?["code"]), let det = details?["data"] as? [String:Any],
               !det.isEmpty else { return ["ok":false,"msg":"无法获取设备详情，请重新查询"] }
         let errCode = CampusValue.text(det["deviceErrorCode"])
-        let value = CampusValue.amount(det["remainTime"]) ?? CampusValue.amount(sd?["remainTime"]) ?? 0
+        let measured = Date()
+        let device = CampusValue.amount(det["remainTime"]) ?? 0
+        let value = device > 0 ? device : CampusValue.amount(sd?["remainTime"]) ?? 0
         let remain = value > 0 && value <= 1440 ? Int(ceil(value)) : 0
         var kind: String
         if (errCode.isEmpty || errCode == "0") && remain == 0 { kind = "idle" }
@@ -162,9 +158,12 @@ enum PgWash {
         else if errCode == "4204" || errCode == "99" { kind = "offline" }
         else if errCode == "-100" || errCode == "4000" || errCode == "4107" || errCode == "5023" { kind = "fault" }
         else { kind = "unknown" }
-        // 订单推算的结束时间：有已支付且未到期的订单，就按订单倒计时（设备刚启动时 details 可能还是空闲）
-        let order = runningOrder()
-        if order != nil { kind = "running" }
+        let order: WashOrderState?
+        if !orderID.isEmpty { order = detail(orderID,goods:goodsId) }
+        else if kind == "running" { order = runningOrder(goods:goodsId,name:CampusValue.text(det["name"])) }
+        else { order = nil }
+        if let order = order { kind = order.resolveStatus(machine:kind) }
+        if !orderID.isEmpty && kind == "idle" { kind = "verifying" }
         let reply = trackingID == nil && kind == "idle" ? call("/goods/normal/skus", ["goodsId": goodsId]) : nil
         let sku = reply?["data"] as? [[String: Any]] ?? []
         let reason = CampusValue.success(reply?["code"]) ? "" : (reply?["msg"] as? String ?? "套餐查询失败")
@@ -179,17 +178,19 @@ enum PgWash {
             "remain": remain,
             "skus": sku, "skuError":reason, "errMsg":CampusValue.text(det["deviceErrorMsg"])
         ]
+        out["measured"] = measured
         if let order = order {
-            out["endAt"] = order["end"]
-            out["orderNo"] = order["orderNo"]
-            out["orderMinutes"] = order["minutes"]
-            out["machineName"] = order["machineName"]
+            out["orderNo"] = order.id
+            if let end = order.estimatedEnd(minutes:remain, measured:measured) { out["endAt"] = end }
         }
         return out
     }
 
     static func statusText(_ k: String) -> String {
         switch k {
+        case "completed": return "订单已完成"
+        case "verifying": return "正在核对订单"
+        case "closed": return "订单已关闭或退款"
         case "idle": return "空闲"
         case "running": return "使用中"
         case "reserved": return "已预约"
@@ -216,7 +217,7 @@ enum PgWash {
         let ok = CampusValue.success(r?["code"])
         var out: [String: Any] = ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "下单成功" : "下单失败")]
         let data = r?["data"] as? [String:Any]
-        let number = CampusValue.text(data?["orderId"])
+        let number = ["orderId","orderNo","tradeNo"].map { CampusValue.text(data?[$0]) }.first { !$0.isEmpty } ?? ""
         if ok && !number.isEmpty { out["orderNo"] = number }
         else if !CampusValue.text(data?["incompleteOrderId"]).isEmpty {
             out = ["ok":false,"msg":"已有未完成订单，请先在胖乖中核对，避免重复下单。"]
@@ -240,10 +241,15 @@ enum PgWash {
         return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "支付成功" : "余额支付失败")]
     }
 
+    static func syncPaid(_ number:String, method:Int) -> Bool {
+        let r = call("/order/sync", ["orderNo":number,"payType":String(method)])
+        return CampusValue.success(r?["code"])
+    }
+
     static func payStatus(_ orderNo: String, _ payType: Int) -> [String: Any] {
         let r = call("/order/pay_status", ["orderNo": orderNo, "payType": String(payType)])
         let paid = CampusValue.paid(r ?? [:])
-        let known = r?["data"] is Bool || ["true","false","0","1"].contains(CampusValue.text(r?["data"]).lowercased())
+        let known = (r?["data"] as? NSNumber).map { CFGetTypeID($0) == CFBooleanGetTypeID() } == true || ["true","false","0","1"].contains(CampusValue.text(r?["data"]).lowercased())
         return ["ok": CampusValue.success(r?["code"]), "paid": paid, "known":known,
                 "msg": (r?["msg"] as? String) ?? (paid ? "已支付" : "未支付")]
     }

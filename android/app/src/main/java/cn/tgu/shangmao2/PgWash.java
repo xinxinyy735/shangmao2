@@ -10,12 +10,9 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.security.MessageDigest;
-import java.text.SimpleDateFormat;
-import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.TimeZone;
 
 /**
  * 胖乖生活（qiekj）洗衣机状态查询，纯接口。
@@ -195,51 +192,44 @@ final class PgWash {
         return out;
     }
 
-    /** 正在进行的已支付订单（/order/list）：倒计时 = createTime + markMinutes */
-    static JSONObject runningOrder() {
-        JSONObject out = new JSONObject();
+    static WashOrderState detail(String number, String goods) {
+        if(number.isEmpty()) return null;
         try {
-            Map<String, String> f = new LinkedHashMap<>();
-            f.put("page", "1");
-            f.put("pageSize", "10");
-            f.put("orderStatus", "");
-            JSONObject r = call("/order/list", f);
-            if (r == null || r.optInt("code", -1) != 0) return out;
-            JSONArray rows = null;
-            JSONObject d = r.optJSONObject("data");
-            if (d != null) rows = d.optJSONArray("items");
-            if (rows == null) rows = r.optJSONArray("data");
-            if (rows == null) return out;
-            SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA);
-            fmt.setTimeZone(TimeZone.getTimeZone("Asia/Shanghai"));
-            long now = System.currentTimeMillis();
-            long bestEnd = 0;
-            JSONObject best = null;
-            int bestMinutes = 0;
-            for (int i = 0; i < rows.length(); i++) {
-                JSONObject row = rows.optJSONObject(i);
-                if (row == null) continue;
-                if (!"2".equals(row.optString("orderStatus", ""))) continue;
-                int minutes = row.optInt("markMinutes", 0);
-                if (minutes <= 0) continue;
-                Date start = null;
-                try { start = fmt.parse(row.optString("createTime", "")); } catch (Throwable ignored) { }
-                if (start == null) continue;
-                long end = start.getTime() + minutes * 60000L;
-                if (end > now && end > bestEnd) { bestEnd = end; best = row; bestMinutes = minutes; }
-            }
-            if (best != null) {
-                out.put("ok", true);
-                out.put("end", bestEnd);
-                out.put("orderNo", best.optString("orderNo", ""));
-                out.put("machineName", best.optString("machineName", ""));
-                out.put("minutes", bestMinutes);
-            }
-        } catch (Throwable ignored) { }
-        return out;
+            Map<String,String> f=new LinkedHashMap<>();
+            f.put("orderId",number);
+            JSONObject r=call("/order/detail",f);
+            if(r==null || r.optInt("code",-1)!=0) return null;
+            return WashOrderState.parse(r.optJSONObject("data"),number,goods,System.currentTimeMillis());
+        } catch(Exception ignored){return null;}
     }
 
-    static JSONObject details(String goodsId, JSONObject sd) {
+    private static WashOrderState runningOrder(String goods,String name) {
+        try {
+            Map<String,String> f=new LinkedHashMap<>();
+            f.put("page","1"); f.put("pageSize","10"); f.put("orderStatus","");
+            JSONObject r=call("/order/list",f);
+            if(r==null || r.optInt("code",-1)!=0) return null;
+            JSONObject data=r.optJSONObject("data");
+            JSONArray rows=data==null?r.optJSONArray("data"):data.optJSONArray("items");
+            if(rows==null) return null;
+            for(int i=0;i<rows.length();i++){
+                JSONObject row=rows.optJSONObject(i);
+                if(!"2".equals(WashOrderState.text(row,"orderStatus")))continue;
+                WashOrderState linked=WashOrderState.parse(row,"",goods,System.currentTimeMillis());
+                if(linked==null && (name.isEmpty() || !name.equals(WashOrderState.text(row,"machineName"))))continue;
+                String id=WashOrderState.text(row,"id");
+                if(id.isEmpty()) id=WashOrderState.text(row,"orderId");
+                if(id.isEmpty()) id=WashOrderState.text(row,"orderNo");
+                WashOrderState d=detail(id,goods);
+                if(d!=null && "2".equals(d.status) && (linked!=null || d.hasDevice))return d;
+                if(linked!=null)return linked;
+            }
+        } catch(Exception ignored){}
+        return null;
+    }
+
+    static JSONObject details(String goodsId, JSONObject sd) { return details(goodsId,sd,""); }
+    static JSONObject details(String goodsId, JSONObject sd, String orderID) {
         JSONObject out = new JSONObject();
         try {
             Map<String,String> fields = new LinkedHashMap<>();
@@ -249,7 +239,9 @@ final class PgWash {
             if (dd == null || dd.length() == 0 || reply.optInt("code", -1) != 0)
                 throw new IllegalStateException();
             String errCode = dd.optString("deviceErrorCode", "");
-            double minutes = dd.optDouble("remainTime", sd == null ? 0 : sd.optDouble("remainTime", 0));
+            out.put("measured",System.currentTimeMillis());
+            double minutes = dd.optDouble("remainTime",0);
+            if(minutes<=0 && sd!=null) minutes=sd.optDouble("remainTime",0);
             int remain = minutes > 0 && minutes <= 1440 ? (int)Math.ceil(minutes) : 0;
             String kind;
             if ((errCode.isEmpty() || "0".equals(errCode)) && remain == 0) kind = "idle";
@@ -271,14 +263,16 @@ final class PgWash {
             out.put("remain", remain);
             out.put("tel", dd.optString("tel", ""));
             out.put("errMsg", dd.optString("deviceErrorMsg", ""));
-            // 官方没有「剩余时间」接口：已支付且未到期的订单按 createTime + markMinutes 倒计时
-            JSONObject order = runningOrder();
-            if (order.optBoolean("ok", false)) {
-                out.put("end", order.optLong("end", 0));
-                out.put("orderNo", order.optString("orderNo", ""));
-                out.put("orderMinutes", order.optInt("minutes", 0));
-                out.put("status", "running");
+            WashOrderState order=!orderID.isEmpty()?detail(orderID,goodsId):
+                    "running".equals(kind)?runningOrder(goodsId,WashOrderState.text(dd,"name")):null;
+            if(order!=null){
+                out.put("orderNo",order.id);
+                long end=order.estimatedEnd(remain,out.optLong("measured"));
+                if(end>0)out.put("end",end);
+                kind=order.resolveStatus(kind);
             }
+            if(!orderID.isEmpty() && "idle".equals(kind))kind="verifying";
+            out.put("status",kind);
         } catch (Exception e) {
             try { out.put("ok", false).put("msg", "暂时无法获取设备状态，请刷新重试"); }
             catch (Exception ignored) {}
@@ -342,7 +336,11 @@ final class PgWash {
             out.put("msg", r == null ? "没返回" : r.optString("msg", ok ? "下单成功" : "下单失败"));
             if (ok) {
                 JSONObject d = r.optJSONObject("data");
-                out.put("orderNo", d == null ? "" : d.optString("orderId", ""));
+                String number=WashOrderState.text(d,"orderId");
+                if(number.isEmpty())number=WashOrderState.text(d,"orderNo");
+                if(number.isEmpty())number=WashOrderState.text(d,"tradeNo");
+                if(number.isEmpty())out.put("ok",false).put("msg","未收到订单号，请先在胖乖核对订单。");
+                else out.put("orderNo",number);
             } else if (r != null) {
                 JSONObject d = r.optJSONObject("data");
                 if (d != null) out.put("incompleteOrderId", d.optString("incompleteOrderId", ""));
@@ -391,6 +389,16 @@ final class PgWash {
         return out;
     }
 
+    static boolean syncPaid(String number,int method){
+        try {
+            Map<String,String> f=new LinkedHashMap<>();
+            f.put("orderNo",number);
+            f.put("payType",String.valueOf(method));
+            JSONObject r=call("/order/sync",f);
+            return r!=null && r.optInt("code",-1)==0;
+        }catch(Exception ignored){return false;}
+    }
+
     static JSONObject payStatus(android.content.Context ctx, String orderNo, int payType) {
         JSONObject out = new JSONObject();
         try {
@@ -398,7 +406,9 @@ final class PgWash {
             f.put("orderNo", orderNo);
             f.put("payType", String.valueOf(payType));
             JSONObject r = call("/order/pay_status", f);
-            boolean paid = r != null && r.optBoolean("data", false);
+            String flag=WashOrderState.text(r,"data");
+            boolean paid = r!=null && r.optInt("code",-1)==0 && ("true".equalsIgnoreCase(flag)||"1".equals(flag));
+            out.put("known",paid || "false".equalsIgnoreCase(flag) || "0".equals(flag));
             out.put("ok", r != null && r.optInt("code", -1) == 0);
             out.put("paid", paid);
             out.put("msg", r == null ? "没返回" : r.optString("msg", paid ? "已支付" : "未支付"));

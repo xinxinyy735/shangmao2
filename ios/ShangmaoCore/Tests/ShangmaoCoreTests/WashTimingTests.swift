@@ -10,6 +10,8 @@ final class WashTimingTests: XCTestCase {
         let saved = try JSONDecoder().decode(WashTiming.self, from: JSONEncoder().encode(clock))
         XCTAssertEqual(saved.remaining(at: now.addingTimeInterval(92)), "10:28")
         XCTAssertNil(saved.remaining(at: now.addingTimeInterval(720)))
+        clock.update(minutes:12,now:now.addingTimeInterval(730))
+        XCTAssertNil(clock.remaining(at:now.addingTimeInterval(730)))
     }
     func testCorrectionAndUnknown() {
         var clock = WashTiming()
@@ -29,5 +31,38 @@ final class WashTimingTests: XCTestCase {
         // 已过期的订单结束时间 → 清空
         clock.setEnd(now.addingTimeInterval(-5), now: now)
         XCTAssertNil(clock.remaining(at: now))
+    }
+    func testDelayedStartAndIdentity() throws {
+        // 10:00 local. The estimated finish from creation would already be past.
+        let instant = Date(timeIntervalSince1970:7200)
+        var row:[String:Any] = ["id":"11","orderNo":"a","orderStatus":2,
+          "lineItems":[["goodsId":82]],"createTime":"1970-01-01 09:20:00",
+          "markMinutes":30,"completeTime":"1970-01-01 10:20:00"]
+        func state(_ id:String = "11",_ goods:String = "82") -> WashOrderState? {
+            WashOrderState(row,order:id,goods:goods,now:instant)
+        }
+        XCTAssertNil(state("12"))
+        XCTAssertNil(state("11","83"))
+        XCTAssertEqual(state("a")?.deadline,instant.addingTimeInterval(1200))
+        XCTAssertEqual(state("")?.deadline,state()?.deadline)
+        XCTAssertNil(state()?.estimatedEnd(minutes:40,measured:instant))
+        XCTAssertEqual(state()?.estimatedEnd(minutes:20,measured:instant),state()?.deadline)
+        row["completeTime"] = "1970-01-01 09:59:00"
+        XCTAssertNil(state()?.deadline)
+        XCTAssertTrue(try XCTUnwrap(state()).active)
+        XCTAssertFalse(try XCTUnwrap(state()).completed)
+        row["completeTime"] = nil
+        XCTAssertNil(state()?.deadline)
+        row["orderStatus"] = 3
+        XCTAssertTrue(try XCTUnwrap(state()).completed)
+        XCTAssertEqual(state()?.resolveStatus(machine:"running"),"verifying")
+        XCTAssertEqual(state()?.resolveStatus(machine:"idle"),"completed")
+        row["orderStatus"] = 5
+        XCTAssertTrue(try XCTUnwrap(state()).closed)
+        XCTAssertFalse(try XCTUnwrap(state()).completed)
+        row["lineItems"] = nil
+        XCTAssertNil(state(""))
+        row["orderStatus"] = 99
+        XCTAssertNil(state())
     }
 }

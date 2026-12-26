@@ -13,19 +13,19 @@ final class WashTiming {
             return;
         }
         long target = now + minutes * 60000L;
-        if (end <= now || (minutes != lastMinutes && Math.abs(end - target) >= 45000))
+        if (end == 0 || (minutes != lastMinutes && (end <= now || Math.abs(end - target) >= 45000)))
             end = target;
         lastMinutes = minutes;
     }
 
-    /** 订单推算的结束时间（官方没有剩余时间接口：订单 createTime + markMinutes） */
+    /** 订单详情的预计完成时间，忽略秒级抖动 */
     void setEnd(long target, long now) {
         if (target <= now || target - now > 86400000L) {
             end = 0;
             lastMinutes = 0;
             return;
         }
-        if (end > now && Math.abs(end - target) < 45000) return;
+        if (end > now && Math.abs(end - target) < 5000) return;
         end = target;
         lastMinutes = Math.max(1, (int) Math.ceil((target - now) / 60000.0));
     }

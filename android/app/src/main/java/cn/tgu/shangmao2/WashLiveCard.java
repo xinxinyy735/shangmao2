@@ -20,7 +20,7 @@ final class WashLiveCard extends LinearLayout {
     private final SharedPreferences store;
     private final WashTiming clock = new WashTiming();
     private final TextView status, countdown, caption, finish, machine, synced, refresh;
-    private String goods, state;
+    private String goods, state, orderID;
     private long started, updated, nextCheck;
     private int generation;
     private boolean loading, failed;
@@ -82,8 +82,11 @@ final class WashLiveCard extends LinearLayout {
         state = store.getString("state","waiting");
         started = store.getLong("start",0);
         updated = store.getLong("updated",0);
-        clock.end = store.getLong("end",0);
-        clock.lastMinutes = store.getInt("minutes",0);
+        orderID = store.getString("order","");
+        if(store.getInt("format",0)==2){
+            clock.end = store.getLong("end",0);
+            clock.lastMinutes = store.getInt("minutes",0);
+        }
         machine.setText(store.getString("machine",""));
         if (!PgWash.loggedIn() || goods.isEmpty() || System.currentTimeMillis()-started >= 86400000L) clear();
         else render();
@@ -104,14 +107,24 @@ final class WashLiveCard extends LinearLayout {
         setVisibility(GONE);
     }
 
-    boolean tracking(String id) { return goods.equals(id) && !"idle".equals(state); }
+    private boolean finished(){
+        return "idle".equals(state) || "completed".equals(state) || "closed".equals(state);
+    }
+    boolean tracking(String id) { return goods.equals(id) && !finished(); }
 
-    void start(String id, String title, JSONObject observation) {
+    void start(String id,String title,JSONObject observation){start(id,title,observation,"");}
+    void start(String id,String title,JSONObject observation,String number) {
         if (id.isEmpty() || !PgWash.loggedIn()) return;
-        if (observation != null && !goods.isEmpty() && !goods.equals(id) && !"idle".equals(state)) return;
+        if (observation != null && !goods.isEmpty() && !goods.equals(id) && !finished()) return;
+        if (observation != null && tracking(id) && !orderID.isEmpty() &&
+                !orderID.equals(WashOrderState.text(observation,"orderNo"))) {
+            fetch();
+            return;
+        }
         generation++;
         loading = failed = false;
         if (!tracking(id) || observation == null) {
+            orderID = number;
             state = "waiting";
             started = System.currentTimeMillis();
             updated = nextCheck = 0;
@@ -132,35 +145,31 @@ final class WashLiveCard extends LinearLayout {
     }
 
     private void save() {
-        store.edit().putString("goods",goods).putString("machine",machine.getText().toString())
+        store.edit().putString("order",orderID).putInt("format",2).putString("goods",goods).putString("machine",machine.getText().toString())
                 .putString("state",state).putLong("start",started).putLong("updated",updated)
                 .putLong("end",clock.end).putInt("minutes",clock.lastMinutes).apply();
     }
 
     private void apply(JSONObject r) {
         updated = System.currentTimeMillis();
-        long orderEnd = r.optLong("end", 0);
-        if (orderEnd > updated) {
-            // 已支付且未到结束时间的订单：倒计时 = 订单 createTime + markMinutes
-            state = "running";
-            clock.setEnd(orderEnd, updated);
-            nextCheck = updated + 45000;
-            return;
-        }
+        String number=WashOrderState.text(r,"orderNo");
+        if(!number.isEmpty()) orderID=number;
+        long orderEnd = r.optLong("end",0);
         String next = r.optString("status","unknown");
         if (!("waiting".equals(state) && "idle".equals(next) && updated-started < 180000)) state = next;
-        clock.update("running".equals(state) ? r.optInt("remain",0) : 0,updated);
-        nextCheck = updated + ("waiting".equals(state) ? 15000 : 45000);
+        if ("running".equals(state) && orderEnd > updated) clock.setEnd(orderEnd,updated);
+        else clock.update("running".equals(state)?r.optInt("remain",0):0,r.optLong("measured",updated));
+        nextCheck = updated + ("waiting".equals(state)||"verifying".equals(state) ? 12000 : 30000);
     }
 
     private void fetch() {
-        if (loading || goods.isEmpty() || !PgWash.loggedIn() || "idle".equals(state)) return;
+        if (loading || goods.isEmpty() || !PgWash.loggedIn() || finished()) return;
         loading = true;
         refresh.setText("同步中…");
         final int request = generation;
-        final String id = goods;
+        final String id = goods, number = orderID;
         new Thread(() -> {
-            JSONObject result = PgWash.details(id,null);
+            JSONObject result = PgWash.details(id,null,number);
             screen.runOnUiThread(() -> {
                 if (request != generation || !isAttachedToWindow() || !PgWash.loggedIn()) return;
                 loading = false;
@@ -177,7 +186,7 @@ final class WashLiveCard extends LinearLayout {
         boolean idle = "idle".equals(state);
         status.setText("●  " + ("waiting".equals(state) ? "等待设备启动" : idle ? "设备已空闲" :
                 "running".equals(state) ? "洗衣中" : NativeMain.pgStatusText(state)));
-        refresh.setVisibility(idle ? INVISIBLE : VISIBLE);
+        refresh.setVisibility(finished() ? INVISIBLE : VISIBLE);
         refresh.setText(loading ? "同步中…" : "↻ 刷新");
         synced.setText(failed ? "同步失败，保留上次数据" : updated == 0 ? "正在同步设备状态" : "更新于 " + time(updated));
         displayTime();
@@ -186,19 +195,19 @@ final class WashLiveCard extends LinearLayout {
     private void displayTime() {
         String text = clock.remaining(System.currentTimeMillis());
         boolean idle = "idle".equals(state);
-        String newValue = text.isEmpty() ? (idle ? "当前空闲" : "等待同步") : text;
+        String newValue = text.isEmpty() ? ("completed".equals(state)?"洗衣完成":finished()?"跟踪结束":"等待同步") : text;
         if (newValue.contentEquals(countdown.getText()) && !text.isEmpty()) return;
         caption.setVisibility(text.isEmpty() ? GONE : VISIBLE);
         caption.setText("预计剩余 · 分钟 / 秒");
         countdown.setTextSize(text.isEmpty() ? 22 : text.length() > 5 ? 30 : 40);
         countdown.setText(newValue);
-        finish.setText(text.isEmpty() ? (idle ? "请核对机器和订单状态" : "设备暂未确认剩余时间")
+        finish.setText(text.isEmpty() ? ("completed".equals(state)?"订单已完成，请核对设备后取衣":finished()?"请核对机器和订单状态":"暂未确认结束时间，请以设备为准")
                 : "预计 " + time(clock.end) + " 结束");
     }
 
     private void update() {
         removeCallbacks(tick);
-        if (goods.isEmpty() || !isShown() || !hasWindowFocus() || "idle".equals(state)) return;
+        if (goods.isEmpty() || !isShown() || !hasWindowFocus() || finished()) return;
         displayTime();
         if (System.currentTimeMillis() >= nextCheck) fetch();
         postDelayed(tick,1000);

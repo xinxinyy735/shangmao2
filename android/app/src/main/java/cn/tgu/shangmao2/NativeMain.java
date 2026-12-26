@@ -86,6 +86,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
 
     @Override protected void onPause() {
         if (contentHost != null) contentHost.removeCallbacks(minuteTick);
+        if(washCheckout!=null) washCheckout.pause();
         super.onPause();
     }
     private TabBar nav;
@@ -101,6 +102,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
         setIntent(intent);
         Uri data = intent == null ? null : intent.getData();
         if (data != null && "shangmao2".equalsIgnoreCase(data.getScheme())) {
+            if(washCheckout!=null && washCheckout.hasOrder() && "wash".equals(data.getHost())) { washCheckout.resume(); return; }
             // 支付完成后支付宝/微信跳到 shangmao2://pay/result?... → 回到助手界面刷新余额
             if (lifeCard != null) lifeCard.reload();
             Toast.makeText(this, "已从支付返回，正在刷新余额", Toast.LENGTH_SHORT).show();
@@ -110,6 +112,9 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     @Override
     protected void onResume() {
         super.onResume();
+        PgWash.loadToken(this);
+        if(washCheckout==null)washCheckout=new WashCheckout(this);
+        washCheckout.resume();
         updateClock();
         if (PayWebActivity.returned) {
             PayWebActivity.returned = false;
@@ -1683,6 +1688,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     // ---------- 洗衣（胖乖） ----------
 
     private WashLiveCard washLive;
+    private WashCheckout washCheckout;
     private LifeCampusCard lifeCard;
     private int pgRequest;
     private boolean creatingWashOrder;
@@ -1758,6 +1764,8 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     }
 
     private void pgRenderLogged() {
+        if(washCheckout==null)washCheckout=new WashCheckout(this);
+        washCheckout.attach(pgBox);
         LinearLayout input = Ui.row(this);
         pgCodeInput = Sheets.input(this, "机器码或扫码链接", pgLastCode);
         pgCodeInput.setSingleLine(true);
@@ -1820,6 +1828,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
         logout.setText("退出胖乖账号");
         logout.setPadding(0, Ui.dp(this, 12), 0, 0);
         logout.setOnClickListener(v -> {
+            if(washCheckout.hasOrder()){Toast.makeText(this,"请先核对或移除洗衣订单记录",Toast.LENGTH_SHORT).show();return;}
             washLive.clear();
             PgWash.saveToken(this, "");
             pgLastCode = "";
@@ -1962,6 +1971,10 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     private void pgOrder(final String goodsId, final String orgId, final JSONObject sku, final String name) {
         if (!PgWash.loggedIn()) { pgRender(); return; }
         if (creatingWashOrder) return;
+        if(washCheckout.hasOrder()){
+            Toast.makeText(this,"请先核对已有订单，避免重复下单。",Toast.LENGTH_LONG).show();
+            return;
+        }
         creatingWashOrder = true;
         final String skuId = sku.optString("skuId", "");
         Toast.makeText(this, "正在下单…", Toast.LENGTH_SHORT).show();
@@ -1975,38 +1988,26 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
                             .setPositiveButton("好", null).show();
                     return;
                 }
-                final String orderNo = tr.optString("orderNo", "");
-                new AlertDialog.Builder(this).setTitle("选择支付方式")
-                        .setItems(new String[]{"钱包余额支付", "支付宝", "微信支付"}, (d, which) -> {
-                            int payType = which == 0 ? 2 : (which == 1 ? 13 : 32);
-                            pgPay(orderNo, payType, goodsId, name + " · " + sku.optString("name","洗衣"));
-                        })
-                        .setNegativeButton("取消", null).show();
+                if(!PgWash.loggedIn())return;
+                String price=WashOrderState.text(sku,"discountPrice");
+                if(price.isEmpty())price=WashOrderState.text(sku,"price");
+                washCheckout.created(tr.optString("orderNo",""),goodsId,
+                    name+" · "+sku.optString("name","洗衣")+" · ¥"+price);
             });
-        }).start();
+        },"wash-create").start();
     }
 
-    private void pgPay(final String orderNo, final int payType, String goodsId, String title) {
-        Toast.makeText(this, "正在支付…", Toast.LENGTH_SHORT).show();
-        new Thread(() -> {
-            final JSONObject r = payType == 2 ? PgWash.walletPay(this, orderNo)
-                    : PgWash.prePay(this, orderNo, payType);
-            runOnUiThread(() -> {
-                if (isDestroyed() || isFinishing()) return;
-                if (r.optBoolean("ok") && washLive != null && PgWash.loggedIn()) {
-                    washLive.start(goodsId,title,null);
-                    if (pgResultBox != null) pgResultBox.removeAllViews();
-                }
-                String extra = r.optString("prepayParam", "");
-                String msg = r.optString("msg", "") + (extra.isEmpty() ? "" : "\n" + extra);
-                new AlertDialog.Builder(this).setTitle(r.optBoolean("ok", false) ? "支付请求已提交" : "支付失败")
-                        .setMessage(msg).setPositiveButton("好", null).show();
-            });
-        }).start();
+    void washPaid(String goods,String title,String number){
+        if(washLive==null || !washLive.isAttachedToWindow())washLive=new WashLiveCard(this);
+        washLive.start(goods,title,null,number);
+        if(pgResultBox!=null)pgResultBox.removeAllViews();
     }
 
     static String pgStatusText(String k) {
         switch (k) {
+            case "completed": return "订单已完成";
+            case "closed": return "订单已关闭或退款";
+            case "verifying": return "正在核对订单";
             case "idle": return "空闲";
             case "running": return "使用中";
             case "reserved": return "已预约";

@@ -208,6 +208,7 @@ struct LifeView: View {
 
     private func queryPg(_ raw:String) {
         let code = PgWash.normalizeCode(raw)
+        let trackedOrder = checkout.live?.code == code && checkout.live?.finished == false ? (checkout.live?.orderID ?? "") : ""
         guard !querying else { return }
         pgSkus = []
         machineCode = ""
@@ -216,7 +217,7 @@ struct LifeView: View {
         querying = true
         pgText = "查询中…"
         DispatchQueue.global(qos:.userInitiated).async {
-            let r = PgWash.query(code)
+            let r = PgWash.query(code,orderID:trackedOrder)
             DispatchQueue.main.async {
                 querying = false
                 guard PgWash.normalizeCode(pgCode) == code else {
@@ -236,8 +237,8 @@ struct LifeView: View {
                 let rows = r["skus"] as? [[String:Any]] ?? []
                 pgSkus = rows.compactMap { WashPlan($0) }
                 if r["status"] as? String == "running" {
-                    if checkout.live == nil || checkout.live?.code == code || checkout.live?.state == "idle" {
-                        let item = checkout.live?.code == code ? checkout.live : nil
+                    if checkout.live == nil || checkout.live?.code == code || checkout.live?.finished == true {
+                        let item = checkout.live?.code == code && checkout.live?.finished == false ? checkout.live : nil
                         var session = item ?? WashSession(code:code,name:machineName,plan:"")
                         session.apply(r,at:Date())
                         checkout.live = session
@@ -440,7 +441,7 @@ struct LifeView: View {
                 }
                 WashOrderPanel()
                 if idle && !pgSkus.isEmpty && machineCode == PgWash.normalizeCode(pgCode)
-                    && (checkout.live?.code != machineCode || checkout.live?.state == "idle") {
+                    && (checkout.live?.code != machineCode || checkout.live?.finished == true) {
                     Text("可选套餐").font(.subheadline).bold()
                     ForEach(pgSkus) { plan in
                         HStack {

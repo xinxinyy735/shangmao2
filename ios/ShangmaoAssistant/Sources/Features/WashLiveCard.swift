@@ -7,6 +7,8 @@ struct WashSession: Codable, Identifiable {
     let name: String
     let plan: String
     var goods = ""
+    var orderID:String?
+    var finished:Bool { ["idle","completed","closed"].contains(state) }
     var state = "waiting"
     var timing = WashTiming()
     var started = Date()
@@ -22,27 +24,27 @@ struct WashSession: Codable, Identifiable {
 
     static func restore() -> WashSession? {
         guard PgWash.loggedIn, let data = UserDefaults.standard.data(forKey:"wash.live"),
-              let session = try? JSONDecoder().decode(Self.self, from:data),
+              var session = try? JSONDecoder().decode(Self.self, from:data),
               Date().timeIntervalSince(session.started) < 86400 else { return nil }
+        // Discard old estimates until the first fresh observation.
+        session.timing = WashTiming()
+        session.synced = nil
         return session
     }
 
     mutating func apply(_ result: [String:Any], at now: Date) {
         goods = CampusValue.text(result["goodsId"])
-        let next = CampusValue.text(result["status"])
-        if let end = result["endAt"] as? Date, end > now {
-            // 已支付且未到结束时间的订单：官方倒计时 = 订单 createTime + markMinutes
-            state = "running"
-            timing.setEnd(end, now: now)
-            synced = now
-            return
-        }
-        if next == "idle" && state == "waiting" && now.timeIntervalSince(started) < 180 {
-            synced = now
-            return
-        }
+        let number = CampusValue.text(result["orderNo"])
+        if !number.isEmpty { orderID = number }
+        var next = CampusValue.text(result["status"])
+        if next == "idle" && state == "waiting" && now.timeIntervalSince(started) < 180 { next = "waiting" }
         state = next
-        timing.update(minutes: next == "running" ? (result["remain"] as? Int ?? 0) : 0, now:now)
+        if next == "running", let end = result["endAt"] as? Date, end > now {
+            timing.setEnd(end,now:now)
+        } else {
+            let measured = result["measured"] as? Date ?? now
+            timing.update(minutes: next == "running" ? (result["remain"] as? Int ?? 0) : 0, now:measured)
+        }
         synced = now
     }
 }
@@ -75,7 +77,7 @@ struct WashLiveCard: View {
                     Label(fetching ? "同步中" : "刷新",systemImage:"arrow.clockwise")
                         .font(.footnote.bold()).padding(.horizontal,12).frame(height:34)
                         .background(Color.white.opacity(0.15)).clipShape(Capsule())
-                }.disabled(fetching).opacity(session.state == "idle" ? 0 : 1)
+                }.disabled(fetching).opacity(session.finished ? 0 : 1)
             }
             TimelineView(.periodic(from:.now,by:1)) { tick in
                 HStack(spacing:12) {
@@ -86,8 +88,8 @@ struct WashLiveCard: View {
                                 .lineLimit(1).minimumScaleFactor(0.65)
                             Text("预计 \(end.formatted(date:.omitted,time:.shortened)) 结束").font(.subheadline)
                         } else {
-                            Text(session.state == "idle" ? "请核对衣物" : "等待同步").font(.title2.bold())
-                            Text(session.state == "idle" ? "请确认设备状态后取衣" : "设备暂未确认剩余时间").font(.footnote)
+                            Text(session.state == "completed" ? "洗衣完成" : session.finished ? "跟踪结束" : "等待同步").font(.title2.bold())
+                            Text(session.state == "completed" ? "订单已完成，请核对设备后取衣" : session.finished ? "请以订单记录和设备状态为准" : "暂未确认结束时间，请以设备为准").font(.footnote)
                         }
                     }
                     Spacer()
@@ -116,19 +118,19 @@ struct WashLiveCard: View {
         .background(LinearGradient(colors:[Color(rgb:0x103d78),Color(rgb:0x136797),Color(rgb:0x087e85)],
                                    startPoint:.topLeading,endPoint:.bottomTrailing))
         .clipShape(RoundedRectangle(cornerRadius:22,style:.continuous))
-        .onAppear { if Date().timeIntervalSince(session.synced ?? .distantPast) > 5 { refresh() } else { nextCheck = Date().addingTimeInterval(45) } }
+        .onAppear { if Date().timeIntervalSince(session.synced ?? .distantPast) > 5 { refresh() } else { nextCheck = Date().addingTimeInterval(30) } }
         .onChange(of:phase) { if $0 == .active { refresh() } }
         .onReceive(poll) { now in
-            if phase == .active && session.state != "idle" && now >= nextCheck { refresh() }
+            if phase == .active && !session.finished && now >= nextCheck { refresh() }
         }
     }
 
     private func refresh() {
-        guard !session.code.isEmpty, !fetching, PgWash.loggedIn, session.state != "idle" else { return }
+        guard !session.code.isEmpty, !fetching, PgWash.loggedIn, !session.finished else { return }
         fetching = true
         let item = session
         DispatchQueue.global(qos:.utility).async {
-            let result = PgWash.query(item.code,trackingID:item.goods)
+            let result = PgWash.query(item.code,trackingID:item.goods,orderID:item.orderID ?? "")
             DispatchQueue.main.async {
                 fetching = false
                 guard var current = checkout.live, current.id == item.id else { return }
@@ -137,7 +139,7 @@ struct WashLiveCard: View {
                     current.apply(result,at:Date())
                     checkout.live = current
                 }
-                nextCheck = Date().addingTimeInterval(failed ? 60 : (current.state == "waiting" ? 15 : 45))
+                nextCheck = Date().addingTimeInterval(failed ? 60 : (current.state == "waiting" || current.state == "verifying" ? 12 : 30))
             }
         }
     }

@@ -1,0 +1,36 @@
+(function(){
+  if(location.protocol!=="https:" || !/(^|\.)chaoxing\.com$/.test(location.hostname)) return [];
+  const rows=[], seen=new Set(), links=[];
+  // Keep the actual element in its originating page. No arbitrary URL or code
+  // from a row is evaluated by the native client.
+  const types=[/视频|video/i,/测验|测试|习题|quiz|workid/i,/文档|课件|ppt|pdf|document/i,/直播|回放|live/i,/任务引擎|renwu/i,/非任务点|无任务点/];
+  const docs=[document];
+  for(const frame of document.querySelectorAll("iframe")){
+    try{if(frame.contentDocument) docs.push(frame.contentDocument)}catch(_){}
+  }
+  for(const doc of docs) for(const el of doc.querySelectorAll('[id^="cur"],a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title')){
+    if(el.id?.startsWith("cur") && !/^cur\d+$/.test(el.id) && !el.matches("a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title")) continue;
+    const row=el.closest('[id^="cur"],.posCatalog_select,.posCatalog_li,li')||el;
+    if(seen.has(row)) continue;
+    const label=row.querySelector(".posCatalog_name,a.clicktitle,.chapterName,.catalog_name,a[onclick]") || el;
+    const title=(label.getAttribute("title")||label.textContent||"").replace(/\s+/g," ").trim().slice(0,150);
+    if(!title) continue;
+    seen.add(row);
+    const info=[title,row.getAttribute("data-type"),...Array.from(row.querySelectorAll('[title],.bntHoverTips,[data-type]'),n=>n.getAttribute("title")||n.getAttribute("data-type")||n.textContent)].join(" ");
+    const tags=types.map((re,i)=>re.test(info)?i:-1).filter(i=>i>=0);
+    if(!tags.length)tags.push(6);
+    const state=info.match(/待解锁|未解锁|已完成|未完成|进行中|未学/) ||
+      (row.querySelector(".jobUnfinishCount") ? ["未完成"] : null);
+    const link=label.closest("a.clicktitle,a.posCatalog_name") || row.querySelector("a.clicktitle,a.posCatalog_name,.posCatalog_name[onclick],a[href*='studentstudy'],a[onclick*='study'],a[onclick*='Study']");
+    const enabled=!!link && !link.closest("form") && !(state && /解锁/.test(state[0]));
+    links.push(enabled?link:null);
+    rows.push({title,state:state?state[0]:"",tags,enabled});
+  }
+  window.smOpenChapter = function(i) {
+    const link=links[i];
+    if (!link || !link.isConnected) return false;
+    link.click();
+    return true;
+  };
+  return rows;
+})()
