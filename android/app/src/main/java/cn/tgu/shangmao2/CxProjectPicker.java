@@ -15,12 +15,12 @@ import android.widget.TextView;
 final class CxProjectPicker {
     static final String[] NAMES={"视频","章节测试","文档与课件","直播与回放","任务引擎","非任务点","未标明类型"};
     private static final int[] SYMBOLS={0,2,2,0,3,4,1};
-    interface Confirm { void accept(boolean[] selection,boolean unfinished); }
+    interface Confirm { void accept(boolean[] selection,boolean unfinished,boolean start); }
     private static final int FULL=-1, WRAP=-2;
     private final Activity host;
     private final boolean[] selected;
     private final TextView[] marks=new TextView[NAMES.length];
-    private final TextView submit,selectAll;
+    private final TextView submit,preview,selectAll,summary;
     private final Dialog dialog;
     private int dp(int value){return Ui.dp(host,value);}
 
@@ -44,13 +44,18 @@ final class CxProjectPicker {
         TextView name=Ui.text(host,21,Ui.text(host),true);
         name.setText("选择学习项目");
         heading.addView(name,Ui.lp(0,WRAP,1));
+        TextView cancel=Ui.text(host,14,Ui.sub(host),false);
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setText("取消");
+        cancel.setOnClickListener(v->dialog.dismiss());
         selectAll=Ui.text(host,14,Ui.dark(host)?0xff9ac6ff:Ui.BLUE,true);
         selectAll.setGravity(Gravity.CENTER);
         selectAll.setOnClickListener(v->{
             java.util.Arrays.fill(selected,!allSelected());
             refresh();
         });
-        heading.addView(selectAll,Ui.lp(dp(66),dp(44)));
+        heading.addView(selectAll,Ui.lp(dp(52),dp(44)));
+        heading.addView(cancel,Ui.lp(dp(48),dp(44)));
         body.addView(heading,Ui.margin(Ui.lp(FULL,WRAP),0,dp(8),0,0));
         TextView course=Ui.text(host,14,Ui.sub(host),false);
         course.setText(title);
@@ -84,15 +89,18 @@ final class CxProjectPicker {
         only.setMinHeight(dp(48));
         rows.addView(only,Ui.lp(FULL,WRAP));
         TextView hint=Ui.text(host,12,Ui.sub(host),false);
-        hint.setText("按课程目录提供的类型筛选，未标注的章节单独列出。");
+        hint.setText("优先打开未完成的章节。未标注类型的章节请选「未标明类型」。");
         rows.addView(hint,Ui.margin(Ui.lp(FULL,WRAP),0,dp(4),0,dp(8)));
+        summary=Ui.text(host,13,Ui.sub(host),false);
+        summary.setGravity(Gravity.CENTER);
+        body.addView(summary,Ui.margin(Ui.lp(FULL,WRAP),0,dp(8),0,0));
         LinearLayout footer=Ui.row(host);
-        TextView cancel=Ui.lifeAction(host,"取消",false);
-        cancel.setOnClickListener(v->dialog.dismiss());
-        footer.addView(cancel,Ui.lp(0,dp(48),1));
-        submit=Ui.lifeAction(host,"查看章节",true);
-        submit.setOnClickListener(v->{dialog.dismiss();confirm.accept(selected,only.isChecked());});
-        footer.addView(submit,Ui.margin(Ui.lp(0,dp(48),2),dp(10),0,0,0));
+        preview=Ui.lifeAction(host,"查看章节",false);
+        preview.setOnClickListener(v->{dialog.dismiss();confirm.accept(selected,only.isChecked(),false);});
+        footer.addView(preview,Ui.lp(0,dp(48),1));
+        submit=Ui.lifeAction(host,"开始刷课",true);
+        submit.setOnClickListener(v->{dialog.dismiss();confirm.accept(selected,only.isChecked(),true);});
+        footer.addView(submit,Ui.margin(Ui.lp(0,dp(48),1),dp(10),0,0,0));
         body.addView(footer,Ui.margin(Ui.lp(FULL,WRAP),0,dp(12),0,0));
         refresh();
         dialog.setContentView(body);
@@ -129,6 +137,8 @@ final class CxProjectPicker {
         selectAll.setText(allSelected()?"清空":"全选");
         submit.setEnabled(count>0);
         submit.setAlpha(count>0?1f:.45f);
-        submit.setText(count>0?"查看章节 · "+count+" 类":"至少选择一项");
+        preview.setEnabled(count>0);
+        preview.setAlpha(count>0?1f:.45f);
+        summary.setText(count>0?"已选 "+count+" 类学习项目":"请至少选择一项");
     }
 }

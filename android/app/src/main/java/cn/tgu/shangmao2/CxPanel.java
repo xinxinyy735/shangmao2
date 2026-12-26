@@ -11,7 +11,7 @@ final class CxPanel extends LinearLayout {
     static final String[] SECTIONS={"章节与任务点","通知中心","课程作业","考试安排","课堂签到"};
     static final int[] COLORS={0xff2678d9,0xffe58918,0xff7058d2,0xffde4f7a,0xff0b998e};
     static final String[] HELP={
-        "选择课程，进入章节学习并查看任务点进度。",
+        "选择课程和学习项目，点「开始刷课」进入章节。",
         "在学习通通知中心查看消息。",
         "选择课程查看作业列表和提交情况。",
         "选择课程查看考试安排。仅在允许使用 AI 时提问。",

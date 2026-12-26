@@ -35,5 +35,17 @@
     link.click();
     return true;
   };
+  // Only a user action can start a lesson. Keep the original catalog order,
+  // with completed chapters available for review when nothing else is open.
+  window.smStartChapter = function(indices) {
+    const chosen = new Set(indices);
+    let review = -1;
+    for (let i=0; i<rows.length; i++) {
+      if (!chosen.has(i) || !links[i]?.isConnected) continue;
+      if (rows[i].state !== "已完成") return window.smOpenChapter(i);
+      if (review < 0) review = i;
+    }
+    return review >= 0 && window.smOpenChapter(review);
+  };
   return rows;
 })()

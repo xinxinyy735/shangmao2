@@ -169,3 +169,25 @@ assert.equal(oldPage.window.smOpenChapter(0),true);
 assert.equal(tapped,2);
 assert.equal(tasks.runInNewContext({...page,location:new URL("https://chaoxing.com.example.org/")}).length,0);
 console.log("Dynamic assessment frame, legacy menus and native chapter picker passed");
+
+// Starting a course must open an eligible lesson, not just display the list.
+const order=[];
+const coursePage={...page,window:{},document:{querySelectorAll:q=>q==="iframe"?[]:[
+  ["视频回顾","已完成"],["视频预告","待解锁"],["文档","未学"],["视频一","未完成"],["视频二","进行中"]
+].map(([title,state],i)=>{
+  const entry=lesson(i,title,state);
+  entry.querySelector("a.clicktitle").click=()=>order.push(title);
+  return entry;
+})}};
+tasks.runInNewContext(coursePage);
+const start=coursePage.window.smStartChapter;
+assert.equal(typeof start,"function","missing course start action");
+assert.equal(start([]),false);
+assert.equal(start([1,999,-2]),false);
+assert.deepEqual(order,[]);
+assert.equal(start([0,1,3,4]),true);
+assert.deepEqual(order,["视频一"]);
+assert.equal(start([1,2,3,4]),true);
+assert.equal(start([0]),true);
+assert.deepEqual(order,["视频一","文档","视频回顾"]);
+console.log("Study start respects filters, locked lessons, progress and review");

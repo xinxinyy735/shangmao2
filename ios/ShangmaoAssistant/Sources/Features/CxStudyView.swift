@@ -70,6 +70,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     @Published private(set) var courseTitle = ""
     private var targetCourse:CxItem?
     private var targetModule:CxModule?
+    private var startWhenReady = false
+    var canStart:Bool { visibleItems.contains { items[$0].enabled } }
+    var inLesson:Bool { targetModule == .course && !overview && !items.isEmpty }
     private var directTried = false
     private var routeHops = 0
     var visibleItems:[Int] {
@@ -119,7 +122,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         return "https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist?fid=0&courseId=\(course)&classId=\(clazz)&showNotStartedActive=0"
     }
 
-    func enterClass(_ item:CxItem, module:CxModule) {
+    func enterClass(_ item:CxItem, module:CxModule, start:Bool = false) {
         let assessment = module == .work || module == .exam
         let address = assessment ? item.classHome : item.url
         guard let url = address, !url.isEmpty, url != home else { status = "课程信息不完整，请刷新课程。"; return }
@@ -128,6 +131,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         targetModule = module
         courseTitle = item.name
         overview = module == .course
+        startWhenReady = start && overview
         routing = assessment
         if assessment { menu = module.rawValue }
     }
@@ -145,6 +149,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         reader = nil
         pending = nil
         menu = ""
+        startWhenReady = false
         overview = false
         routing = false
         directTried = false
@@ -223,12 +228,33 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func openChapter(_ index:Int) {
-        guard overview, items.indices.contains(index), items[index].enabled else { return }
+        guard items.indices.contains(index), items[index].enabled else { return }
+        openLesson("window.smOpenChapter && window.smOpenChapter(\(index))")
+    }
+
+    func startCourse() {
+        guard canStart else { return }
+        openLesson("window.smStartChapter && window.smStartChapter(\(visibleItems))")
+    }
+
+    func returnToCatalog() {
+        if let course = targetCourse { enterClass(course,module:.course) }
+    }
+
+    private func openLesson(_ action:String) {
+        guard overview, !busy else { return }
         let ticket = generation
-        web.evaluateJavaScript("!!(window.smOpenChapter && window.smOpenChapter(\(index)))") { [weak self] result,_ in
+        busy = true
+        status = "正在打开章节…"
+        web.evaluateJavaScript("!!(\(action))") { [weak self] result,_ in
             guard let self = self, self.generation == ticket else { return }
-            if result as? Bool == true { self.overview = false }
-            else { self.status = "本章节暂不可打开，请刷新目录。" }
+            self.busy = false
+            if result as? Bool == true {
+                self.overview = false
+                self.status = ""
+            } else {
+                self.status = "本章节暂不可打开，请刷新目录。"
+            }
         }
     }
 
@@ -243,13 +269,17 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 self.items = items
                 self.status = ""
                 self.busy = false
+                let start = self.startWhenReady
+                self.startWhenReady = false
                 self.checkChapters()
+                if start { self.startCourse() }
             } else if attempt < 6 {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.65) { [weak self] in
                     guard let self = self, ticket == self.generation, self.overview else { return }
                     self.readTasks(attempt+1)
                 }
             } else {
+                self.startWhenReady = false
                 self.status = "未读取到章节，请重新登录或刷新目录。"
                 self.busy = false
                 self.checkChapters()
@@ -371,6 +401,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         let host = webView.url?.host ?? ""
         let path = webView.url?.path ?? ""
         if host.hasPrefix("passport") || webView.url?.absoluteString == home {
+            startWhenReady = false
+            items = []
             overview = false
             routing = false
             status = "登录完成后点「" + (checkingNotices ? "通知中心" : "课程列表") + "」"
@@ -384,6 +416,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             overview = true
             readTasks()
         } else if targetModule == .course {
+            startWhenReady = false
             overview = false
         }
     }
@@ -391,6 +424,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard navigation === pending else { return }
         if webView === reader { finishRead(nil,error:"学习通加载失败，请检查网络后重试。"); return }
         guard webView === web && browsing else { return }
+        startWhenReady = false
         busy = false
         if (error as NSError).code != NSURLErrorCancelled { status = "学习通加载失败，请检查网络后重试。" }
     }
@@ -507,11 +541,22 @@ struct CxStudyView: View {
                             Text("已筛选 \(session.visibleItems.count) / \(session.items.count) 节").font(.subheadline)
                             Spacer()
                             Button("选项") { showOptions = true }.buttonStyle(.bordered)
+                                .disabled(session.busy)
+                        }
+                        if !session.items.isEmpty {
+                            Button { session.startCourse() } label: {
+                                Label("开始刷课",systemImage:"play.fill")
+                                    .frame(maxWidth:.infinity,minHeight:30)
+                            }
+                            .buttonStyle(.borderedProminent).controlSize(.large)
+                            .disabled(session.busy || !session.canStart)
+                            .accessibilityIdentifier("cx.startFromList")
+                            if !session.canStart {
+                                Text(session.visibleItems.isEmpty ? "没有符合条件的章节，可在选项中调整类型。" : "所选章节尚未解锁或暂不可打开，请调整选项。")
+                                    .font(.footnote).foregroundColor(.secondary)
+                            }
                         }
                     }
-                }
-                if !session.items.isEmpty && session.visibleItems.isEmpty {
-                    Text("没有符合条件的章节，可在选项中调整类型。").foregroundColor(.secondary)
                 }
                 ForEach(session.visibleItems,id:\.self) { index in
                     if session.items.indices.contains(index) {
@@ -563,9 +608,14 @@ struct CxStudyView: View {
         TguCard {
             VStack(alignment: .leading, spacing: 7) {
                 HStack {
-                    Text(course.name).font(.headline)
+                    Text(course.name).font(.headline).multilineTextAlignment(.leading)
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    if module == .course {
+                        Label("开始刷课",systemImage:"play.fill")
+                            .font(.caption.bold()).fixedSize()
+                            .padding(.horizontal,12).padding(.vertical,8)
+                            .foregroundColor(.white).background(Color.tguBlue,in:Capsule())
+                    } else { Image(systemName: "chevron.right") }
                 }
                 if !course.teacher.isEmpty {
                     Text(course.teacher).font(.subheadline)
@@ -636,7 +686,13 @@ struct CxStudyView: View {
             if session.browsing {
                 if !session.overview && !session.chapters.isEmpty { Text(session.chapters).font(.caption) }
                 HStack {
-                    Button("返回") { if session.overview || session.routing { session.refresh() } else if session.canReturnInPage { session.web.goBack() } else if module == .notice { dismiss() } else { session.reloadActivities() } }
+                    Button(session.inLesson ? "返回目录" : "返回") {
+                        if session.inLesson { session.returnToCatalog() }
+                        else if session.overview || session.routing { session.refresh() }
+                        else if session.canReturnInPage { session.web.goBack() }
+                        else if module == .notice { dismiss() }
+                        else { session.reloadActivities() }
+                    }.accessibilityIdentifier("cx.back")
                     Spacer()
                     if module.ai && !session.routing {
                         Button("使用选中文字") {
@@ -656,18 +712,19 @@ struct CxStudyView: View {
         .background(Color.tguBg.ignoresSafeArea())
         .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer) }
         .sheet(item:$pickerCourse) { course in
-            CxProjectPicker(title:course.name,selected:session.selected,unfinished:session.unfinished) { selected,unfinished in
+            CxProjectPicker(title:course.name,selected:session.selected,unfinished:session.unfinished) { selected,unfinished,start in
                 session.selected = selected
                 session.unfinished = unfinished
                 pickerCourse = nil
-                session.enter(course,module:module)
+                session.enterClass(course,module:module,start:start)
             }
         }
         .sheet(isPresented:$showOptions) {
-            CxProjectPicker(title:session.courseTitle,selected:session.selected,unfinished:session.unfinished) { selected,unfinished in
+            CxProjectPicker(title:session.courseTitle,selected:session.selected,unfinished:session.unfinished) { selected,unfinished,start in
                 session.selected = selected
                 session.unfinished = unfinished
                 showOptions = false
+                if start { session.startCourse() }
             }
         }
         .onAppear {
@@ -690,25 +747,39 @@ private struct CxProjectPicker: View {
     let title:String
     @State var selected:Set<Int>
     @State var unfinished:Bool
-    let apply:(Set<Int>,Bool)->Void
+    let apply:(Set<Int>,Bool,Bool)->Void
     var body:some View {
         NavigationView {
             Form {
-                Section(header:Text(title),footer:Text("仅按课程目录提供的类型筛选。没有标注的章节会单独列出。")) {
+                Section(header:Text(title),footer:Text("优先打开未完成的章节。未标注类型的章节请选「未标明类型」。")) {
                     ForEach(CxChapter.groups.indices,id:\.self) { i in
                         Button {
                             if selected.contains(i) { selected.remove(i) } else { selected.insert(i) }
                         } label: {
                             Label(CxChapter.groups[i],systemImage:selected.contains(i) ? "checkmark.circle.fill" : "circle")
-                        }
+                        }.accessibilityIdentifier("cx.filter.\(i)")
                     }
                 }
                 Toggle("只看未完成和进度未知的章节",isOn:$unfinished)
-                Button("查看章节（\(selected.count) 类）") { apply(selected,unfinished) }.disabled(selected.isEmpty).accessibilityIdentifier("cx.apply")
-            }.navigationTitle("选择学习项目").navigationBarTitleDisplayMode(.inline)
+            }
+            .safeAreaInset(edge:.bottom,spacing:0) {
+                VStack(spacing:10) {
+                    Text(selected.isEmpty ? "请至少选择一项" : "已选 \(selected.count) 类学习项目")
+                        .font(.footnote).foregroundColor(.secondary)
+                    HStack(spacing:10) {
+                        Button { apply(selected,unfinished,false) } label: {
+                            Text("查看章节").frame(maxWidth:.infinity)
+                        }.buttonStyle(.bordered).accessibilityIdentifier("cx.apply")
+                        Button { apply(selected,unfinished,true) } label: {
+                            Label("开始刷课",systemImage:"play.fill").frame(maxWidth:.infinity)
+                        }.buttonStyle(.borderedProminent).accessibilityIdentifier("cx.start")
+                    }.font(.subheadline.bold()).controlSize(.large).disabled(selected.isEmpty)
+                }.padding(.horizontal).padding(.vertical,12).background(.regularMaterial)
+            }
+            .navigationTitle("选择学习项目").navigationBarTitleDisplayMode(.inline)
              .toolbar {
                 ToolbarItem(placement:.cancellationAction){ Button("取消"){ dismiss() } }
-                ToolbarItem(placement:.confirmationAction){ Button(selected.count == CxChapter.groups.count ? "清空" : "全选"){ selected = selected.count == CxChapter.groups.count ? [] : Set(CxChapter.groups.indices) } }
+                ToolbarItem(placement:.confirmationAction){ Button(selected.count == CxChapter.groups.count ? "清空" : "全选"){ selected = selected.count == CxChapter.groups.count ? [] : Set(CxChapter.groups.indices) }.accessibilityIdentifier("cx.toggleAll") }
              }
         }.navigationViewStyle(.stack)
     }

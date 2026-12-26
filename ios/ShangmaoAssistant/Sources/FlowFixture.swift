@@ -17,8 +17,8 @@ enum FlowFixture {
         case "studentcourse":
             page = """
             <p>已完成任务点 1/3</p>
-            <div id="cur11"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示章节详情</p>'">视频示范</a><span class="bntHoverTips">进行中</span></div>
-            <div id="cur12"><a class="clicktitle">章节测验</a><span class="bntHoverTips">已完成</span></div>
+            <div id="cur11"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示章节详情</p>'">视频示范</a><span class="bntHoverTips">已完成</span></div>
+            <div id="cur12"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示待学章节</p>'">章节测验</a><span class="bntHoverTips">进行中</span></div>
             <div id="cur13"><a class="clicktitle">课件</a><span class="bntHoverTips">未解锁</span></div>
             """
         case "stu":

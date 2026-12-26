@@ -34,7 +34,7 @@ enum CxModule: String, CaseIterable, Identifiable {
     }
     var hint:String {
         switch self {
-        case .course: return "选择课程，进入章节学习并查看任务点进度。"
+        case .course: return "选择课程和学习项目，点「开始刷课」进入章节。"
         case .notice: return "在学习通通知中心查看消息。"
         case .work: return "选择课程查看作业列表和提交情况。"
         case .exam: return "选择课程查看考试。仅在允许使用 AI 时提问。"

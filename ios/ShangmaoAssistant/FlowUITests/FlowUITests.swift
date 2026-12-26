@@ -35,6 +35,27 @@ final class FlowUITests: XCTestCase {
         tap("cx.chapter.0",app)
         expectPage("演示章节详情",app)
     }
+    func testStartSelectedCourseFromPicker() {
+        let app = launch("study")
+        tap("cx.module.刷课",app)
+        tap("cx.course",app)
+        tap("cx.start",app)
+        expectPage("演示待学章节",app)
+        tap("cx.back",app)
+        XCTAssertTrue(app.buttons["cx.startFromList"].waitForExistence(timeout:30))
+        XCTAssertFalse(app.webViews.staticTexts["演示待学章节"].exists)
+    }
+    func testStartFromFilteredChapterList() {
+        let app = launch("study")
+        tap("cx.module.刷课",app)
+        tap("cx.course",app)
+        tap("cx.toggleAll",app)
+        XCTAssertFalse(app.buttons["cx.start"].firstMatch.isEnabled)
+        tap("cx.filter.0",app)
+        tap("cx.apply",app)
+        tap("cx.startFromList",app)
+        expectPage("演示章节详情",app)
+    }
     func testWorkExamSignAndNotifications() {
         let app = launch("study")
         for (name,page) in [("作业","演示作业列表"),("考试","演示考试列表"),("签到","演示签到验证"),("通知","演示通知中心")] {
