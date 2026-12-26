@@ -22,6 +22,18 @@ final class WashOrderState {
     static String text(JSONObject row,String key) {
         return row==null || row.isNull(key) ? "" : row.optString(key,"").trim();
     }
+    // trade/create returns an internal orderId and a separate tradeNo used
+    // as orderNo by the payment service. Keep single-ID responses compatible.
+    static String paymentNumber(JSONObject row) {
+        for (String key : new String[]{"tradeNo","orderNo","orderId"}) {
+            Object raw = row == null ? null : row.opt(key);
+            if (!(raw instanceof Number || raw instanceof String)) continue;
+            String value = text(row,key);
+            if (!value.isEmpty() && !"null".equalsIgnoreCase(value)) return value;
+        }
+        return "";
+    }
+
     static WashOrderState parse(JSONObject row,String order,String goods,long now) {
         if(row==null) return null;
         String id="";
@@ -43,10 +55,10 @@ final class WashOrderState {
         String status=text(row,"orderStatus");
         if(!status.matches("[0-5]")) return null;
         long end="2".equals(status) ? timestamp(text(row,"completeTime")) : 0;
-        return new WashOrderState(order.isEmpty()?id:order,status,end>now && end-now<=86400000L?end:0,!devices.isEmpty());
+        return new WashOrderState(id,status,end>now && end-now<=86400000L?end:0,!devices.isEmpty());
     }
-    String resolveStatus(String machine) {
-        if ("3".equals(status)) return "idle".equals(machine) ? "completed" : "verifying";
+    String resolveStatus(String machine, boolean observedZero) {
+        if ("3".equals(status)) return "idle".equals(machine) && observedZero ? "completed" : "verifying";
         if ("145".contains(status)) return "closed";
         if ("2".equals(status) && "idle".equals(machine)) return "running";
         return machine;

@@ -5,6 +5,22 @@ import java.util.Locale;
 final class WashTiming {
     long end;
     int lastMinutes;
+    private long idleSince = -1;
+    void clearConfirmation() { idleSince = -1; }
+
+    // Two independent samples. A quick second tap is not a second poll.
+    String confirmedStatus(String status,long measured) {
+        if (!"completed".equals(status)) {
+            clearConfirmation();
+            return status;
+        }
+        long elapsed = measured - idleSince;
+        if (idleSince < 0 || elapsed < 0 || elapsed > 120000L) {
+            idleSince = measured;
+            return "verifying";
+        }
+        return elapsed >= 8000L ? "completed" : "verifying";
+    }
 
     void update(int minutes, long now) {
         if (minutes <= 0 || minutes > 1440) {

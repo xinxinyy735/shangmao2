@@ -11,8 +11,8 @@ public struct WashOrderState {
     public var completed:Bool { status == "3" }
     public var closed:Bool { ["1","4","5"].contains(status) }
 
-    public func resolveStatus(machine:String) -> String {
-        if completed { return machine == "idle" ? "completed" : "verifying" }
+    public func resolveStatus(machine:String, observedZero:Bool) -> String {
+        if completed { return machine == "idle" && observedZero ? "completed" : "verifying" }
         if closed { return "closed" }
         if active && machine == "idle" { return "running" }
         return machine
@@ -24,6 +24,16 @@ public struct WashOrderState {
         return end
     }
 
+    /// A trade number is passed as orderNo to the payment service. An orderId
+    /// belongs to the machine service and can differ from the payment number.
+    public static func paymentNumber(_ row:[String:Any]) -> String {
+        for key in ["tradeNo","orderNo","orderId"] {
+            let value = CampusValue.text(row[key])
+            if !value.isEmpty && value.lowercased() != "null" { return value }
+        }
+        return ""
+    }
+
     public init?(_ row:[String:Any], order:String, goods:String, now:Date) {
         let numbers = ["id","orderId","orderNo","tradeNo"].map { CampusValue.text(row[$0]) }.filter { !$0.isEmpty }
         guard let number = numbers.first, order.isEmpty || numbers.contains(order) else { return nil }
@@ -33,7 +43,7 @@ public struct WashOrderState {
         if !devices.isEmpty && !goods.isEmpty && !devices.contains(goods) { return nil }
         if order.isEmpty && (goods.isEmpty || !devices.contains(goods)) { return nil }
         self.devices = devices
-        id = order.isEmpty ? number : order
+        id = number
         status = CampusValue.text(row["orderStatus"])
         guard ["0","1","2","3","4","5"].contains(status) else { return nil }
         let stamp = CampusValue.text(row["completeTime"])

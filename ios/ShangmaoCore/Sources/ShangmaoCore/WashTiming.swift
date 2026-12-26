@@ -3,7 +3,21 @@ import Foundation
 public struct WashTiming: Codable {
     public private(set) var end: Date?
     public private(set) var lastMinutes = 0
+    private var idleSince:Date?
     public init() {}
+
+    public mutating func clearConfirmation() { idleSince = nil }
+    public mutating func confirmedStatus(_ status:String, measured:Date) -> String {
+        guard status == "completed" else {
+            clearConfirmation()
+            return status
+        }
+        guard let first = idleSince, (0...120).contains(measured.timeIntervalSince(first)) else {
+            idleSince = measured
+            return "verifying"
+        }
+        return measured.timeIntervalSince(first) >= 8 ? "completed" : "verifying"
+    }
 
     // Whole minutes can repeat across polls. Do not restart that minute every time.
     public mutating func update(minutes: Int, now: Date) {

@@ -108,9 +108,9 @@ enum PgWash {
         return ["ok": false, "msg": (r?["msg"] as? String) ?? "登录失败"]
     }
 
-    static func detail(_ number:String, goods:String) -> WashOrderState? {
+    static func detail(_ number:String, goods:String, byNumber:Bool = false) -> WashOrderState? {
         guard !number.isEmpty,
-              let r = call("/order/detail", ["orderId":number]), CampusValue.success(r["code"]),
+              let r = call("/order/detail", [(byNumber ? "orderNo" : "orderId"):number]), CampusValue.success(r["code"]),
               let row = r["data"] as? [String:Any] else { return nil }
         return WashOrderState(row,order:number,goods:goods,now:Date())
     }
@@ -170,7 +170,7 @@ enum PgWash {
         if !orderID.isEmpty { order = detail(orderID,goods:goodsId) }
         else if kind == "running" { order = runningOrder(goods:goodsId,name:CampusValue.text(det["name"])) }
         else { order = nil }
-        if let order = order { kind = order.resolveStatus(machine:kind) }
+        if let order = order { kind = order.resolveStatus(machine:kind,observedZero:CampusValue.amount(det["remainTime"]) == 0) }
         if !orderID.isEmpty && kind == "idle" { kind = "verifying" }
         let reply = trackingID == nil && kind == "idle" ? call("/goods/normal/skus", ["goodsId": goodsId]) : nil
         let sku = reply?["data"] as? [[String: Any]] ?? []
@@ -225,7 +225,8 @@ enum PgWash {
         let ok = CampusValue.success(r?["code"])
         var out: [String: Any] = ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "下单成功" : "下单失败")]
         let data = r?["data"] as? [String:Any]
-        let number = ["orderId","orderNo","tradeNo"].map { CampusValue.text(data?[$0]) }.first { !$0.isEmpty } ?? ""
+        let number = WashOrderState.paymentNumber(data ?? [:])
+        out["orderId"] = CampusValue.text(data?["orderId"])
         if ok && !number.isEmpty { out["orderNo"] = number }
         else if !CampusValue.text(data?["incompleteOrderId"]).isEmpty {
             out = ["ok":false,"msg":"已有未完成订单，请先在胖乖中核对，避免重复下单。"]
@@ -235,8 +236,8 @@ enum PgWash {
         return out
     }
 
-    static func prePay(_ orderNo: String, _ payType: Int) -> [String: Any] {
-        let r = call("/pay/unify/prePay", ["orderNo": orderNo, "payType": String(payType)])
+    static func prePay(_ orderNo: String, _ payType: Int, again:Bool) -> [String: Any] {
+        let r = call("/pay/unify/prePay", ["orderNo": orderNo, "payType": String(payType), "againFlag":again ? "1" : "0"])
         let ok = CampusValue.success(r?["code"])
         let d = r?["data"] as? [String: Any]
         return ["ok": ok, "msg": (r?["msg"] as? String) ?? (ok ? "ok" : "取支付串失败"),

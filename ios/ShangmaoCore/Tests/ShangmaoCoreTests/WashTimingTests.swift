@@ -21,6 +21,16 @@ final class WashTimingTests: XCTestCase {
         clock.update(minutes: 0, now: now)
         XCTAssertNil(clock.remaining(at: now))
     }
+    func testTwoIndependentIdleSamples() {
+        var clock = WashTiming()
+        XCTAssertEqual(clock.confirmedStatus("completed",measured:now),"verifying")
+        XCTAssertEqual(clock.confirmedStatus("completed",measured:now.addingTimeInterval(1)),"verifying")
+        XCTAssertEqual(clock.confirmedStatus("running",measured:now.addingTimeInterval(12)),"running")
+        XCTAssertEqual(clock.confirmedStatus("completed",measured:now.addingTimeInterval(25)),"verifying")
+        XCTAssertEqual(clock.confirmedStatus("completed",measured:now.addingTimeInterval(37)),"completed")
+        clock.clearConfirmation()
+        XCTAssertEqual(clock.confirmedStatus("completed",measured:now.addingTimeInterval(50)),"verifying")
+    }
     func testOrderEnd() {
         var clock = WashTiming()
         clock.setEnd(now.addingTimeInterval(25 * 60), now: now)
@@ -31,6 +41,14 @@ final class WashTimingTests: XCTestCase {
         // 已过期的订单结束时间 → 清空
         clock.setEnd(now.addingTimeInterval(-5), now: now)
         XCTAssertNil(clock.remaining(at: now))
+    }
+    func testSeparatePaymentAndDeviceIdentifiers() {
+        XCTAssertEqual(WashOrderState.paymentNumber(["orderId":11,"tradeNo":"pay-11"]),"pay-11")
+        XCTAssertEqual(WashOrderState.paymentNumber(["orderId":11,"orderNo":"pay-11"]),"pay-11")
+        XCTAssertEqual(WashOrderState.paymentNumber(["orderId":11]),"11")
+        XCTAssertEqual(WashOrderState.paymentNumber(["orderNo":NSNull()]),"")
+        let state = WashOrderState(["id":11,"orderNo":"pay-11","orderStatus":2],order:"pay-11",goods:"82",now:now)
+        XCTAssertEqual(state?.id,"11")
     }
     func testDelayedStartAndIdentity() throws {
         // 10:00 local. The estimated finish from creation would already be past.
@@ -55,8 +73,9 @@ final class WashTimingTests: XCTestCase {
         XCTAssertNil(state()?.deadline)
         row["orderStatus"] = 3
         XCTAssertTrue(try XCTUnwrap(state()).completed)
-        XCTAssertEqual(state()?.resolveStatus(machine:"running"),"verifying")
-        XCTAssertEqual(state()?.resolveStatus(machine:"idle"),"completed")
+        XCTAssertEqual(state()?.resolveStatus(machine:"running",observedZero:false),"verifying")
+        XCTAssertEqual(state()?.resolveStatus(machine:"idle",observedZero:false),"verifying")
+        XCTAssertEqual(state()?.resolveStatus(machine:"idle",observedZero:true),"completed")
         row["orderStatus"] = 5
         XCTAssertTrue(try XCTUnwrap(state()).closed)
         XCTAssertFalse(try XCTUnwrap(state()).completed)

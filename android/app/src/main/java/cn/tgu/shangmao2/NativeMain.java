@@ -1991,7 +1991,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
                 if(!PgWash.loggedIn())return;
                 String price=WashOrderState.text(sku,"discountPrice");
                 if(price.isEmpty())price=WashOrderState.text(sku,"price");
-                washCheckout.created(tr.optString("orderNo",""),goodsId,
+                washCheckout.created(tr.optString("orderNo",""),tr.optString("orderId",""),goodsId,
                     name+" · "+sku.optString("name","洗衣")+" · ¥"+price);
             });
         },"wash-create").start();

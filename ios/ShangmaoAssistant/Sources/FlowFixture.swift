@@ -45,7 +45,8 @@ enum FlowFixture {
     static func prepareOrder() {
         guard isWash else { return }
         let plan = WashPlan(["name":"标准洗","skuId":"demo","price":"2.00"])!
-        var order = WashOrder(number:"demo-order",machine:"演示洗衣机",plan:plan,code:"DEMO",goods:"82")
+        var order = WashOrder(number:"demo-trade",machine:"演示洗衣机",plan:plan,code:"DEMO",goods:"82")
+        order.orderID = "demo-order"
         order.method = 13
         UserDefaults.standard.set(try! JSONEncoder().encode(order),forKey:"wash.pending")
     }
@@ -59,22 +60,24 @@ enum FlowFixture {
         guard isWash else { return nil }
         switch path {
         case "/order/pay_status":
-            guard fields["orderNo"] == "demo-order", fields["payType"] == "13" else { return nil }
+            guard fields["orderNo"] == "demo-trade", fields["payType"] == "13" else { return nil }
             reads += 1
             return ["code":0,"data":reads > 1]
         case "/order/detail":
             guard fields["orderId"] == "demo-order" else { return nil }
-            let state = scenario == "washConflict" ? 3 : (synced ? 2 : 0)
-            let detail:[String:Any] = ["orderStatus":state,"id":"demo-order","goodsId":82,
+            let state = ["washConflict","washFinished"].contains(scenario) ? 3 : (synced ? 2 : 0)
+            let detail:[String:Any] = ["orderStatus":state,"id":"demo-order","orderNo":"demo-trade","goodsId":82,
                 "completeTime":Int(Date().timeIntervalSince1970 + 1200)]
             return ["code":0,"data":detail]
         case "/order/sync":
-            precondition(reads > 1 && !synced && fields["orderNo"] == "demo-order")
+            precondition(reads > 1 && !synced && fields["orderNo"] == "demo-trade")
             synced = true
             return ["code":0,"data":true]
         case "/goods/normal/details":
             guard fields["goodsId"] == "82" else { return nil }
-            return ["code":0,"data":["name":"演示洗衣机","remainTime":20,"deviceErrorCode":"2"] as [String:Any]]
+            let done = scenario == "washFinished"
+            let machine:[String:Any] = ["name":"演示洗衣机","remainTime":done ? 0 : 20,"deviceErrorCode":done ? "0" : "2"]
+            return ["code":0,"data":machine]
         default: fatalError("Unexpected request in offline wash test")
         }
     }

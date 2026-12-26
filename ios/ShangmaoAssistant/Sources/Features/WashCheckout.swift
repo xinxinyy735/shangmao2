@@ -23,6 +23,7 @@ final class WashCheckout: ObservableObject {
     private var needsCheck = false
     init() {
         #if TGU_UI_TESTS && targetEnvironment(simulator)
+        live = nil
         FlowFixture.prepareOrder()
         #endif
         if let bytes = UserDefaults.standard.data(forKey:"wash.pending") {
@@ -54,7 +55,9 @@ final class WashCheckout: ObservableObject {
                     self.notice = response["msg"] as? String ?? "下单失败"
                     return
                 }
-                self.order = WashOrder(number:number,machine:machine,plan:plan,code:code,goods:goods)
+                var newOrder = WashOrder(number:number,machine:machine,plan:plan,code:code,goods:goods)
+                newOrder.orderID = CampusValue.text(response["orderId"])
+                self.order = newOrder
                 self.notice = "订单已创建，请核对设备和套餐后支付。"
             }
         }
@@ -64,13 +67,14 @@ final class WashCheckout: ObservableObject {
         current.method = method
         order = current
         let number = current.number
+        let again = current.prepaid == true
         busy = true
         needsCheck = true
         notice = method == 2 ? "正在提交钱包支付…" : "正在请求支付宝…"
         let id = UUID()
         operation = id
         DispatchQueue.global(qos:.userInitiated).async {
-            let response = method == 2 ? PgWash.walletPay(number) : PgWash.prePay(number,method)
+            let response = method == 2 ? PgWash.walletPay(number) : PgWash.prePay(number,method,again:again)
             DispatchQueue.main.async {
                 guard self.operation == id else { return }
                 self.busy = false
@@ -84,6 +88,7 @@ final class WashCheckout: ObservableObject {
                     self.notice = "未获取到支付宝支付信息，订单已保留。"
                     return
                 }
+                self.order?.prepaid = true
                 self.notice = "请在支付宝内确认，返回后将查询支付状态。"
                 UIApplication.shared.open(url,options:[:]) { opened in
                     guard self.operation == id, !opened else { return }
@@ -122,14 +127,17 @@ final class WashCheckout: ObservableObject {
         DispatchQueue.global(qos:.userInitiated).async {
             let result = current.method == 0 ? nil : PgWash.payStatus(current.number,current.method)
             let paid = result?["paid"] as? Bool == true
-            let state = PgWash.detail(current.number,goods:current.goods ?? "")
+            let orderID = current.orderID ?? current.number
+            let state = PgWash.detail(orderID.isEmpty ? current.number : orderID,
+                                      goods:current.goods ?? "",byNumber:orderID.isEmpty)
+            let trackingID = state?.id ?? orderID
             DispatchQueue.main.async {
                 guard self.operation == id, self.order?.number == current.number else { return }
                 if state?.closed == true || state?.completed == true {
                     if state?.completed == true {
                         var live = WashSession(code:current.code,name:current.machine,plan:current.plan)
                         live.goods = current.goods ?? ""
-                        live.orderID = current.number
+                        live.orderID = trackingID
                         self.live = live
                     }
                     self.reset()
@@ -148,7 +156,7 @@ final class WashCheckout: ObservableObject {
                             guard self.operation == id else { return }
                             var live = WashSession(code:current.code,name:current.machine,plan:current.plan)
                             live.goods = current.goods ?? ""
-                            live.orderID = current.number
+                            live.orderID = trackingID
                             self.live = live
                             self.reset()
                             self.notice = synced ? "付款已确认，请以设备运行状态为准。" : "已付款，设备同步未确认，请在胖乖查看，勿重复付款。"

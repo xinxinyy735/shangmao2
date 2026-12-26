@@ -125,6 +125,7 @@ final class WashLiveCard extends LinearLayout {
         loading = failed = false;
         if (!tracking(id) || observation == null) {
             orderID = number;
+            clock.clearConfirmation();
             state = "waiting";
             started = System.currentTimeMillis();
             updated = nextCheck = 0;
@@ -155,7 +156,7 @@ final class WashLiveCard extends LinearLayout {
         String number=WashOrderState.text(r,"orderNo");
         if(!number.isEmpty()) orderID=number;
         long orderEnd = r.optLong("end",0);
-        String next = r.optString("status","unknown");
+        String next = clock.confirmedStatus(r.optString("status","unknown"),r.optLong("measured",updated));
         if (!("waiting".equals(state) && "idle".equals(next) && updated-started < 180000)) state = next;
         if ("running".equals(state) && orderEnd > updated) clock.setEnd(orderEnd,updated);
         else clock.update(("running".equals(state)||"verifying".equals(state))?r.optInt("remain",0):0,
@@ -175,7 +176,7 @@ final class WashLiveCard extends LinearLayout {
                 if (request != generation || !isAttachedToWindow() || !PgWash.loggedIn()) return;
                 loading = false;
                 failed = !result.optBoolean("ok");
-                if (failed) nextCheck = System.currentTimeMillis()+60000;
+                if (failed) { clock.clearConfirmation(); nextCheck = System.currentTimeMillis()+60000; }
                 else { apply(result); save(); }
                 render();
                 update();

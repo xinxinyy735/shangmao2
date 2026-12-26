@@ -54,6 +54,14 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(timer.label.hasPrefix("19:") || timer.label == "20:00",timer.label)
         XCTAssertFalse(app.staticTexts["洗衣完成"].exists)
     }
+    func testConfirmMachineIdleTwice() {
+        let app = launch("washFinished")
+        let complete = app.staticTexts["洗衣完成"].firstMatch
+        XCTAssertTrue(app.staticTexts["等待同步"].firstMatch.waitForExistence(timeout:35))
+        XCTAssertFalse(complete.waitForExistence(timeout:2))
+        XCTAssertTrue(complete.waitForExistence(timeout:45))
+        XCTAssertEqual(app.staticTexts["wash.status"].firstMatch.label,"订单已完成")
+    }
     func testDelayedPaymentRestore() { expectWash("washDelayed","洗衣中") }
     func testOrderDeviceConflict() { expectWash("washConflict","正在核对订单") }
 }

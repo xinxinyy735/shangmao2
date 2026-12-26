@@ -65,6 +65,9 @@ public struct WashOrder: Codable {
     public var method:Int
     public var goods:String?
     public var syncRequested:Bool?
+    // nil for orders saved by an older version, "" for orderNo-only lookups.
+    public var orderID:String?
+    public var prepaid:Bool?
     public init(number:String,machine:String,plan:WashPlan,code:String,goods:String? = nil) {
         self.goods = goods
         self.number = number

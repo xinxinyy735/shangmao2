@@ -208,7 +208,8 @@ struct LifeView: View {
 
     private func queryPg(_ raw:String) {
         let code = PgWash.normalizeCode(raw)
-        let trackedOrder = checkout.live?.code == code && checkout.live?.finished == false ? (checkout.live?.orderID ?? "") : ""
+        let prior = checkout.live
+        let tracking = prior?.code == code && prior?.finished == false ? prior : nil
         guard !querying else { return }
         pgSkus = []
         machineCode = ""
@@ -217,11 +218,20 @@ struct LifeView: View {
         querying = true
         pgText = "查询中…"
         DispatchQueue.global(qos:.userInitiated).async {
-            let r = PgWash.query(code,orderID:trackedOrder)
+            let r = PgWash.query(code,trackingID:tracking?.goods,orderID:tracking?.orderID ?? "")
             DispatchQueue.main.async {
                 querying = false
                 guard PgWash.normalizeCode(pgCode) == code else {
                     pgText = "机器码已更改，请重新查询"
+                    return
+                }
+                guard prior?.id == checkout.live?.id else { pgText = ""; return }
+                if let live = tracking, r["ok"] as? Bool == true, var current = checkout.live {
+                    if current.synced == live.synced {
+                        current.apply(r,at:Date())
+                        checkout.live = current
+                    }
+                    pgText = "已查询，请在洗衣卡片查看最新状态。"
                     return
                 }
                 pgText = Self.formatPg(r)

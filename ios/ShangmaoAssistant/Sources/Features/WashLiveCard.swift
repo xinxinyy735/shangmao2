@@ -36,13 +36,13 @@ struct WashSession: Codable, Identifiable {
         goods = CampusValue.text(result["goodsId"])
         let number = CampusValue.text(result["orderNo"])
         if !number.isEmpty { orderID = number }
-        var next = CampusValue.text(result["status"])
+        let measured = result["measured"] as? Date ?? now
+        var next = timing.confirmedStatus(CampusValue.text(result["status"]),measured:measured)
         if next == "idle" && state == "waiting" && now.timeIntervalSince(started) < 180 { next = "waiting" }
         state = next
         if next == "running", let end = result["endAt"] as? Date, end > now {
             timing.setEnd(end,now:now)
         } else {
-            let measured = result["measured"] as? Date ?? now
             timing.update(minutes: (next == "running" || next == "verifying") ? (result["remain"] as? Int ?? 0) : 0, now:measured)
         }
         synced = now
@@ -136,7 +136,11 @@ struct WashLiveCard: View {
                 guard var current = checkout.live, current.id == item.id else { return }
                 failed = result["ok"] as? Bool != true
                 if !failed {
+                    guard current.synced == item.synced else { return }
                     current.apply(result,at:Date())
+                    checkout.live = current
+                } else if current.state == "verifying" {
+                    current.timing.clearConfirmation()
                     checkout.live = current
                 }
                 nextCheck = Date().addingTimeInterval(failed ? 60 : (current.state == "waiting" || current.state == "verifying" ? 12 : 30))

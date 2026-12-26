@@ -3,6 +3,13 @@ package cn.tgu.shangmao2;
 public final class WashTimingTest {
     public static void main(String[] args) throws Exception {
         WashTiming clock = new WashTiming();
+        if (!"verifying".equals(clock.confirmedStatus("completed",0))
+                || !"verifying".equals(clock.confirmedStatus("completed",1000))
+                || !"running".equals(clock.confirmedStatus("running",12000))
+                || !"verifying".equals(clock.confirmedStatus("completed",25000))
+                || !"completed".equals(clock.confirmedStatus("completed",37000)))
+            throw new AssertionError("require separate zero readings");
+        clock.clearConfirmation();
         clock.update(12, 0);
         clock.update(12, 40000);
         if (!clock.remaining(92000).equals("10:28")) throw new AssertionError("resume");
@@ -14,6 +21,12 @@ public final class WashTimingTest {
         clock.update(0, 105000);
         if (!clock.remaining(106000).isEmpty()) throw new AssertionError("unknown");
         long now=7200000L;
+        org.json.JSONObject trade=new org.json.JSONObject().put("orderId",11).put("tradeNo","pay-11");
+        if(!"pay-11".equals(WashOrderState.paymentNumber(trade)))throw new AssertionError("distinct trade number");
+        trade.remove("tradeNo");
+        if(!"11".equals(WashOrderState.paymentNumber(trade)))throw new AssertionError("older trade response");
+        trade.put("orderNo","pay-11");
+        if(!"pay-11".equals(WashOrderState.paymentNumber(trade)))throw new AssertionError("payment alias");
         org.json.JSONObject row=new org.json.JSONObject()
             .put("id","11").put("orderNo","a").put("orderStatus",2)
             .put("lineItems",new org.json.JSONArray().put(new org.json.JSONObject().put("goodsId",82)))
@@ -22,6 +35,7 @@ public final class WashTimingTest {
             throw new AssertionError("wrong device or order");
         for(String number:new String[]{"a","11",""}){
             WashOrderState active=WashOrderState.parse(row,number,"82",now);
+            if(!"11".equals(active.id))throw new AssertionError("canonical order ID");
             if(active.estimatedEnd(40,now)!=0 || active.estimatedEnd(20,now)!=active.deadline)
                 throw new AssertionError("prefer device if order estimate is too early");
             clock.setEnd(active.deadline,now);
@@ -34,7 +48,9 @@ public final class WashTimingTest {
         if(WashOrderState.parse(row,"11","82",now).deadline!=0)throw new AssertionError("no estimate from creation");
         row.put("orderStatus",3);
         WashOrderState done=WashOrderState.parse(row,"11","82",now);
-        if(!"verifying".equals(done.resolveStatus("running")) || !"completed".equals(done.resolveStatus("idle")))
+        if(!"verifying".equals(done.resolveStatus("running",false))
+            || !"verifying".equals(done.resolveStatus("idle",false))
+            || !"completed".equals(done.resolveStatus("idle",true)))
             throw new AssertionError("conflicting device status");
         row.remove("lineItems");
         if(WashOrderState.parse(row,"","82",now)!=null)throw new AssertionError("ambiguous device");

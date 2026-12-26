@@ -193,10 +193,13 @@ final class PgWash {
     }
 
     static WashOrderState detail(String number, String goods) {
+        return detail(number,goods,false);
+    }
+    static WashOrderState detail(String number, String goods, boolean byNumber) {
         if(number.isEmpty()) return null;
         try {
             Map<String,String> f=new LinkedHashMap<>();
-            f.put("orderId",number);
+            f.put(byNumber?"orderNo":"orderId",number);
             JSONObject r=call("/order/detail",f);
             if(r==null || r.optInt("code",-1)!=0) return null;
             return WashOrderState.parse(r.optJSONObject("data"),number,goods,System.currentTimeMillis());
@@ -269,7 +272,8 @@ final class PgWash {
                 out.put("orderNo",order.id);
                 long end=order.estimatedEnd(remain,out.optLong("measured"));
                 if(end>0)out.put("end",end);
-                kind=order.resolveStatus(kind);
+                // An absent remainTime is unknown, even when the order reports completion.
+                kind=order.resolveStatus(kind,dd.optDouble("remainTime",Double.NaN)==0);
             }
             if(!orderID.isEmpty() && "idle".equals(kind))kind="verifying";
             out.put("status",kind);
@@ -336,9 +340,8 @@ final class PgWash {
             out.put("msg", r == null ? "没返回" : r.optString("msg", ok ? "下单成功" : "下单失败"));
             if (ok) {
                 JSONObject d = r.optJSONObject("data");
-                String number=WashOrderState.text(d,"orderId");
-                if(number.isEmpty())number=WashOrderState.text(d,"orderNo");
-                if(number.isEmpty())number=WashOrderState.text(d,"tradeNo");
+                String number=WashOrderState.paymentNumber(d);
+                out.put("orderId",WashOrderState.text(d,"orderId"));
                 if(number.isEmpty())out.put("ok",false).put("msg","未收到订单号，请先在胖乖核对订单。");
                 else out.put("orderNo",number);
             } else if (r != null) {
@@ -353,12 +356,13 @@ final class PgWash {
     }
 
     /** 取支付串：payType 13=支付宝，32=微信，2=钱包 */
-    static JSONObject prePay(android.content.Context ctx, String orderNo, int payType) {
+    static JSONObject prePay(android.content.Context ctx, String orderNo, int payType,boolean again) {
         JSONObject out = new JSONObject();
         try {
             Map<String, String> f = new LinkedHashMap<>();
             f.put("orderNo", orderNo);
             f.put("payType", String.valueOf(payType));
+            f.put("againFlag",again?"1":"0");
             JSONObject r = call("/pay/unify/prePay", f);
             boolean ok = r != null && r.optInt("code", -1) == 0;
             JSONObject d = r == null ? null : r.optJSONObject("data");

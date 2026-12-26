@@ -46,9 +46,9 @@ final class WashCheckout {
         parent.addView(panel,Ui.lp(-1,-2));
         render();
     }
-    void created(String number,String goods,String title){
+    void created(String number,String orderId,String goods,String title){
         if(number.isEmpty() || hasOrder())return;
-        pending.edit().clear().putString("number",number).putString("goods",goods).putString("title",title).apply();
+        pending.edit().clear().putString("number",number).putString("orderId",orderId).putString("goods",goods).putString("title",title).apply();
         message("订单已保留，请选择支付方式。");
         if(active)choose();
     }
@@ -166,7 +166,7 @@ final class WashCheckout {
         busy=true;
         message("正在请求支付…");
         new Thread(()->{
-            JSONObject result=channel==2?PgWash.walletPay(host,number):PgWash.prePay(host,number,channel);
+            JSONObject result=channel==2?PgWash.walletPay(host,number):PgWash.prePay(host,number,channel,pending.getBoolean("prepaid",false));
             main.post(()->{
                 if(!valid(number))return;
                 busy=false;
@@ -175,6 +175,7 @@ final class WashCheckout {
                 if(!result.optBoolean("ok") || payload.isEmpty() || payload.length()>16384){
                     restoreChoice("此渠道未返回可用支付信息，请核对订单或更换渠道。");return;
                 }
+                pending.edit().putBoolean("prepaid",true).apply();
                 Uri target;
                 String pkg;
                 if(channel==13){
@@ -206,14 +207,16 @@ final class WashCheckout {
         if(!valid(number))return;
         if(!active){busy=false;render();return;}
         String goods=field("goods");
+        String orderId=pending.getString("orderId",number);
         new Thread(()->{
             JSONObject result=channel==0?new JSONObject():PgWash.payStatus(host,number,channel);
-            WashOrderState detail=PgWash.detail(number,goods);
+            WashOrderState detail=PgWash.detail(orderId.isEmpty()?number:orderId,goods,orderId.isEmpty());
+            String trackingId=detail!=null?detail.id:orderId;
             main.post(()->{
                 if(!valid(number))return;
                 String state=detail==null?"":detail.status;
                 if(state.matches("[1345]")){
-                    if("3".equals(state))host.washPaid(goods,field("title"),number);
+                    if("3".equals(state))host.washPaid(goods,field("title"),trackingId);
                     finish("3".equals(state)?"正在核对设备状态，请以机器显示为准。":"订单已关闭或退款，请在胖乖核对。");return;
                 }
                 boolean synced=pending.getBoolean("synced",false);
@@ -225,7 +228,7 @@ final class WashCheckout {
                         boolean ok=!trigger || PgWash.syncPaid(number,channel);
                         main.post(()->{
                             if(!valid(number))return;
-                            host.washPaid(goods,field("title"),number);
+                            host.washPaid(goods,field("title"),trackingId);
                             finish(ok?"已确认付款，请以设备运行状态为准。":"已付款，设备同步未确认，请在胖乖核对，勿重复付款。");
                         });
                     },"wash-sync").start();

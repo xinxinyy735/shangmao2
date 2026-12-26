@@ -21,7 +21,10 @@
     if(!tags.length)tags.push(6);
     const state=info.match(/待解锁|未解锁|已完成|未完成|进行中|未学/) ||
       (row.querySelector(".jobUnfinishCount") ? ["未完成"] : null);
-    const link=label.closest("a.clicktitle,a.posCatalog_name") || row.querySelector("a.clicktitle,a.posCatalog_name,.posCatalog_name[onclick],a[href*='studentstudy'],a[onclick*='study'],a[onclick*='Study']");
+    // Older school templates attach the handler to the chapter heading,
+    // a nested icon, or the title's parent rather than the link text.
+    const actions = "a.clicktitle,a.posCatalog_name,.posCatalog_name[onclick],a[href*='studentstudy'],a[onclick*='study'],a[onclick*='Study'],[onclick*='getTeacherAjax'],a[href*='getTeacherAjax']";
+    const link = label.closest(actions) || row.querySelector(actions) || (row.matches?.(actions) ? row : null);
     const enabled=!!link && !link.closest("form") && !(state && /解锁/.test(state[0]));
     links.push(enabled?link:null);
     rows.push({title,state:state?state[0]:"",tags,enabled});
