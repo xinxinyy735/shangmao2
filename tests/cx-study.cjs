@@ -197,3 +197,13 @@ assert.equal(start([1,2,3,4]),true);
 assert.equal(start([0]),true);
 assert.deepEqual(order,["视频一","文档","视频回顾"]);
 console.log("Study start respects filters, locked lessons, progress and review");
+
+// Once a lesson link is activated, both native clients must expose the
+// Chaoxing WebView so chapter content loaded in a child frame is visible.
+const androidStudy = fs.readFileSync("android/app/src/main/java/cn/tgu/shangmao2/CxStudyActivity.java", "utf8");
+const iosStudy = fs.readFileSync("ios/ShangmaoAssistant/Sources/Features/CxStudyView.swift", "utf8");
+const androidLaunch = androidStudy.slice(androidStudy.indexOf('if("true".equals(result)){'));
+const iosLaunch = iosStudy.slice(iosStudy.indexOf("if result as? Bool == true {"));
+assert.ok(androidLaunch.includes("overview=false") && androidLaunch.includes("showContent()"));
+assert.ok(iosLaunch.includes("self.overview = false"));
+console.log("Chapter activation reveals the learning page on both platforms");

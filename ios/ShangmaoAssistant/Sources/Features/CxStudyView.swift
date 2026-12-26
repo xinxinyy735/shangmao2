@@ -250,11 +250,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             guard let self = self, self.generation == ticket else { return }
             self.busy = false
             if result as? Bool == true {
-                self.status = "正在打开章节…"
-                DispatchQueue.main.asyncAfter(deadline:.now()+1.2) { [weak self] in
-                    guard let self=self, self.generation==ticket, self.overview else{return}
-                    self.status = "章节链接已点击，但学习通仍停留在目录。请点具体章节标题，或重新加载后重试。"
-                }
+                self.overview = false
+                self.status = "章节已打开；若内容未显示，请返回目录后重试。"
             } else {
                 self.status = "本章节暂不可打开，请刷新目录。"
             }

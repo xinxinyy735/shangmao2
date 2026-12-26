@@ -277,8 +277,9 @@ public final class CxStudyActivity extends CampusScreen {
             if(generation!=ticket || isDestroyed())return;
             openingLesson=false;
             if("true".equals(result)){
-                status.setText("正在打开章节…");
-                chapterScroll.postDelayed(()->{if(generation==ticket&&overview&&!isDestroyed())status.setText("章节链接已点击，但学习通仍停留在目录。请点具体章节标题，或重新加载后重试。");},1200);
+                overview=false;
+                status.setText("章节已打开；若内容未显示，请返回目录后重试。");
+                showContent();
             } else status.setText("本章节暂不可打开，请刷新目录。");
         });
     }
