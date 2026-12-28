@@ -1,0 +1,19 @@
+[Unit]
+Description=Shangmao campus service
+After=network.target clamav-daemon.service
+
+[Service]
+User=campus
+WorkingDirectory=/opt/campus
+Environment=TRUST_PROXY=1
+ExecStart=/usr/bin/node --env-file=.env server.mjs
+Restart=on-failure
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/campus
+
+[Install]
+WantedBy=multi-user.target

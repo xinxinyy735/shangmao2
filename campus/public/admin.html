@@ -1,0 +1,15 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>手机控制台 · 商贸助手</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.mjs"></script></head>
+<body><main><header><b>商贸助手</b><h1>手机控制台</h1></header>
+<p id="status" role="status" hidden></p>
+<form id="login"><label>管理员密钥<input type="password" name="key" autocomplete="current-password" required></label><button>登录</button></form>
+<div id="console" hidden><nav><button id="post">公告</button><button id="audit">反馈与日志</button><button id="logout">退出</button></nav>
+<form id="notice"><details><summary>获取客户端连接码</summary><p>在 App 的「我的 → 公告与反馈」中粘贴。只分享给本校使用者。</p><input id="code" readonly><button type="button" id="copy">复制连接码</button></details>
+<h2 id="live">公告</h2>
+<label>标题<input name="title" maxlength="80" required></label><label>正文<textarea name="body" rows="4" maxlength="2000" required></textarea></label>
+<label>按钮网址 · 可选<input type="url" name="link" placeholder="https://" maxlength="1000"></label><label>按钮文字<input name="button" value="查看" maxlength="20"></label>
+<div class="grid"><label>接收端<select name="platform"><option value="all">全部</option><option value="android">Android</option><option value="ios">iOS</option></select></label><label>频率<select name="frequency"><option value="once">每次发布一次</option><option value="daily">每天一次</option></select></label>
+<label>最低构建号<input name="min" type="number" min="0" value="0" required></label><label>最高构建号<input name="max" type="number" min="0" value="99999999" required></label></div>
+<label>开始时间 · 本地<input name="start" type="datetime-local" required></label><label>结束时间 · 本地<input name="until" type="datetime-local" required></label>
+<button>保存并发布</button><button type="button" id="stop">停用公告</button></form>
+<section id="reports" hidden><h2>近 7 天的反馈</h2><p>仅显示已通过服务器查毒的记录。点击记录查看原文。</p><div id="list"></div>
+<article hidden id="detail"><h2>反馈详情</h2><pre id="description"></pre><img alt="用户截图" hidden><h3>上传日志</h3><pre id="log"></pre><select id="state"><option>待审查</option><option>处理中</option><option>已解决</option><option>已拒绝</option></select><button id="save">更新审查状态</button></article></section></div></main></body></html>

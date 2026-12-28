@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>问题反馈 · 商贸助手</title><link rel="stylesheet" href="/style.css"><script type="module" src="/app.mjs"></script></head>
+<body><main><header><b>商贸助手</b><h1>问题反馈</h1></header>
+<p id="status" role="status" hidden></p>
+<form id="feedback">
+<label>遇到了什么问题？<textarea name="description" rows="5" required maxlength="2000" placeholder="请写下操作步骤、出错时间和预期结果"></textarea></label>
+<label>运行日志 · 可选<input type="file" name="log" accept=".log,.txt,text/plain"></label><small>UTF-8 纯文本，最多 512 KB</small>
+<label>截图 · 可选<input type="file" name="image" accept="image/jpeg,image/png"></label><small>PNG 或 JPEG，最多 2 MB</small>
+<details hidden id="preview"><summary>查看待上传内容</summary><pre></pre><img alt="截图预览" hidden></details>
+<label class="line"><input type="checkbox" name="consent" required>我同意将以上内容原样上传给管理员。请勿包含密码、登录凭证或他人隐私。</label>
+<button>本机检查并提交</button>
+<p>本机先检查格式和可疑内容，服务器查毒通过后保存 7 天。管理员可在手机查看原文。</p></form>
+<section id="receipt" hidden><h2>已提交，等待审查</h2><p></p><a href="/feedback">继续反馈</a></section></main></body></html>
