@@ -40,8 +40,8 @@ struct MeView: View {
                     row("🎓","成绩与绩点","手动录入与加权计算") { panel = .grades }
                 }
                 section("校园服务") {
-                    row("📅","今日校园请假","申请 · 记录 · 查看分享假条") { panel = .leave }
-                    row("📮","公告与反馈","上传日志 · 手机控制台") { panel = .hub }
+                    row("📅","今日校园请假","申请 · 记录 · 查看分享假条") { panel = .leave }.accessibilityIdentifier("campus.leave")
+                    row("📮","公告与反馈","上传日志 · 手机控制台") { panel = .hub }.accessibilityIdentifier("campus.hub")
                 }
                 section("外观与数据") {
                     row("⚙️","设置","学期 · 课表数据 · 欢迎页") { panel = .settings }

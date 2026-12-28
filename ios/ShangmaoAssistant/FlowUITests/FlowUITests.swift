@@ -6,6 +6,18 @@ final class FlowUITests: XCTestCase {
         continueAfterFailure = false
     }
 
+    func testCampusLinks() {
+        let app = XCUIApplication()
+        app.launchArguments = ["-onboarding2171","YES","-remind.on","NO","-previewTab","4","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN"]
+        app.launch()
+        tap("campus.leave", app)
+        XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout:12))
+        tap("完成", app)
+        tap("campus.hub", app)
+        XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout:12))
+        tap("完成", app)
+    }
+
     private func launch(_ scenario:String) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["TGU_TEST_SCENARIO"] = scenario
