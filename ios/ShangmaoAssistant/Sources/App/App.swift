@@ -10,9 +10,10 @@ struct ShangmaoApp: App {
     var body: some Scene {
         WindowGroup { RootView().environmentObject(model).environmentObject(checkout)
             .onChange(of:phase) { state in
-                if state == .active { checkout.resume(); model.refreshDay() }
+                if state == .active { checkout.resume(); model.refreshDay(); CampusNotice.check() }
             }
             .onReceive(Timer.publish(every:1,on:.main,in:.common).autoconnect()) { time in
+                if phase == .active { CampusNotice.check() }
                 if phase == .active && Int(time.timeIntervalSince1970 / 60) != model.lastMinute { model.refreshDay() }
             }
             .onOpenURL { url in

@@ -3,7 +3,7 @@ import PhotosUI
 
 struct MeView: View {
     enum Panel: String,Identifiable {
-        case login,profile,grades,stats,settings,report
+        case login,profile,grades,stats,settings,report,leave,hub
         var id: String { rawValue }
     }
     @EnvironmentObject var model: AppModel
@@ -39,6 +39,10 @@ struct MeView: View {
                     row("📊","学业统计","学期进度 · 周课时 · 考试周") { panel = .stats }
                     row("🎓","成绩与绩点","手动录入与加权计算") { panel = .grades }
                 }
+                section("校园服务") {
+                    row("📅","今日校园请假","申请 · 记录 · 查看分享假条") { panel = .leave }
+                    row("📮","公告与反馈","上传日志 · 手机控制台") { panel = .hub }
+                }
                 section("外观与数据") {
                     row("⚙️","设置","学期 · 课表数据 · 欢迎页") { panel = .settings }
                     row("🔔","通知与权限","在系统设置中管理提醒和相机权限") {
@@ -57,6 +61,8 @@ struct MeView: View {
             case .profile: AvatarPicker(data:$image)
             case .stats: AcademicStats()
             case .grades: GradeBook()
+            case .leave: CampusHub(leave:true)
+            case .hub: CampusHub(leave:false)
             case .report: ReportShare(text:"商贸助手 v\(version) · iOS \(UIDevice.current.systemVersion)\n问题描述：")
             }
         }
