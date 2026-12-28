@@ -84,7 +84,9 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
         contentHost.postDelayed(minuteTick,60010-now%60000);
     }
 
+    private CampusHub campusHub;
     @Override protected void onPause() {
+        if (campusHub != null) campusHub.pause();
         if (contentHost != null) contentHost.removeCallbacks(minuteTick);
         if(washCheckout!=null) washCheckout.pause();
         super.onPause();
@@ -112,6 +114,8 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
     @Override
     protected void onResume() {
         super.onResume();
+        if (campusHub == null) campusHub = new CampusHub(this);
+        campusHub.resume();
         PgWash.loadToken(this);
         if(washCheckout==null)washCheckout=new WashCheckout(this);
         washCheckout.resume();
@@ -1290,6 +1294,12 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
                 : (data.scores().length() + " 门"), v -> Sheets.grades(this, data, () -> buildTab(4))));
         page.addView(g2);
 
+        page.addView(sectionLabel("校园服务"));
+        LinearLayout campus = Ui.card(this);
+        campus.addView(meRow("📅", "今日校园请假", "申请 · 记录 · 查看分享假条", v -> campusHub.leave()));
+        campus.addView(Ui.divider(this));
+        campus.addView(meRow("📮", "公告与反馈", "上传日志 · 手机控制台", v -> campusHub.hub()));
+        page.addView(campus);
         page.addView(sectionLabel("其它"));
         LinearLayout g3 = Ui.card(this);
         g3.addView(meRow("⚙️","设置","课程与提醒",v -> showSettings()));
@@ -1306,7 +1316,7 @@ public class NativeMain extends CampusScreen implements ScheduleView.Listener, T
         page.addView(g3);
 
         TextView foot = Ui.text(this, 11.5f, Ui.sub(this), false);
-        foot.setText("商贸助手 v" + versionName() + "\n数据只存这台设备");
+        foot.setText("商贸助手 v" + versionName() + "\n反馈仅在主动提交后上传");
         foot.setGravity(Gravity.CENTER);
         foot.setPadding(0, Ui.dp(this, 20), 0, 0);
         page.addView(foot);
