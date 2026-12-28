@@ -526,8 +526,13 @@ struct CxStudyView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var session = CxSession()
     var module:CxModule = .course
-    @State private var showingAI = false
-    @State private var captured = ""
+    // Keep the captured text with the presentation that requested it. A
+    // Boolean sheet can otherwise see the previous capture on first open.
+    private struct AnswerRequest: Identifiable {
+        let id = UUID()
+        let captured: String
+    }
+    @State private var answerRequest: AnswerRequest?
     @State private var question = ""
     @State private var answer = ""
     @State private var started = false
@@ -582,7 +587,7 @@ struct CxStudyView: View {
                 }
             }
             if module.ai {
-                Button { captured = ""; showingAI = true } label: {
+                Button { answerRequest = AnswerRequest(captured:"") } label: {
                     TguCard {
                         HStack(spacing:12) {
                             NishiIconBadge(systemName:"sparkles",tint:.indigo,size:42)
@@ -735,7 +740,7 @@ struct CxStudyView: View {
                     }
                     if module.ai {
                         Spacer()
-                        Button { captured = ""; showingAI = true } label: { Label("AI 答题",systemImage:"sparkles") }
+                        Button { answerRequest = AnswerRequest(captured:"") } label: { Label("AI 答题",systemImage:"sparkles") }
                             .buttonStyle(.borderedProminent)
                     }
                 }.padding(.horizontal)
@@ -782,7 +787,11 @@ struct CxStudyView: View {
                             session.selectedText { value in
                                 if value.isEmpty { session.status = "未识别到文本题，请选中题目和选项或手动输入。" }
                                 else if value == "__SM_TOO_LONG__" { session.status = "题目超过 12000 字，请分段选中后再识别。" }
-                                else { captured = value; question = value; answer = ""; showingAI = true }
+                                else {
+                                    question = value
+                                    answer = ""
+                                    answerRequest = AnswerRequest(captured:value)
+                                }
                             }
                         }.accessibilityIdentifier("cx.solve")
                     } else if module == .course && !session.overview {
@@ -795,7 +804,9 @@ struct CxStudyView: View {
         }.padding(.vertical).tint(.tguBlue)
         .background(Color.tguBg.ignoresSafeArea())
         .onDisappear { session.stopPlayback() }
-        .sheet(isPresented:$showingAI) { AnswerSheet(question:$question,answer:$answer,captured:captured,apply:session.fillChoices) }
+        .sheet(item:$answerRequest) { request in
+            AnswerSheet(question:$question,answer:$answer,captured:request.captured,apply:session.fillChoices)
+        }
         .sheet(item:$pickerCourse) { course in
             CxProjectPicker(title:course.name,selected:session.selected,unfinished:session.unfinished) { selected,unfinished,start in
                 session.selected = selected
