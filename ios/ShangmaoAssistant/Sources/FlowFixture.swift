@@ -5,6 +5,7 @@ import ShangmaoCore
 /// Only compiled into the separate simulator UI test application.
 enum FlowFixture {
     static let scenario = ProcessInfo.processInfo.environment["TGU_TEST_SCENARIO"] ?? ""
+    private static var emptySign = true
     static var isWash:Bool { scenario.hasPrefix("wash") }
 
     static func solve(_ question:String) -> String {
@@ -15,16 +16,31 @@ enum FlowFixture {
     static func html(for url: URL) -> String {
         let page:String
         switch url.lastPathComponent {
+        case "backclazzdata" where scenario == "legacy":
+            page = #"<pre>{"result":1,"channelList":[{"content":{"classId":10,"cpi":"71","course":{"data":[{"name":"兼容性课程","id":42}]}}}]}</pre>"#
         case "backclazzdata":
             page = #"<pre>{"result":1,"channelList":[{"cpi":71,"content":{"id":10,"course":{"data":[{"name":"演示数据库课程","id":42,"teacherfactor":"测试教师"}]}}}]}</pre>"#
+        case "activelist" where scenario == "legacy":
+            page = #"<pre>{"result":true,"activeList":[{"status":1,"activeType":2,"activePrimaryId":"600","nameOne":"课堂签到"}]}</pre>"#
         case "activelist":
             page = #"<pre>{"result":1,"data":{"activeList":[{"status":1,"activeType":2,"id":555,"nameOne":"测试签到"}]}}</pre>"#
+        case "stu" where scenario == "wrongClass", "studentcourse" where scenario == "wrongClass":
+            page = """
+            <div id="cur99"><a class="clicktitle">错误的默认章节</a></div>
+            <a href="https://mooc1.chaoxing.com/mooc2/work/list?courseId=42&amp;classId=99">作业</a>
+            """
         case "studentcourse":
             page = """
             <p>已完成任务点 1/3</p>
             <div id="cur11"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示章节详情</p>'">视频示范</a><span class="bntHoverTips">已完成</span></div>
             <div id="cur12"><a class="clicktitle" onclick="document.body.innerHTML='<p>演示待学章节</p>'">章节测验</a><span class="bntHoverTips">进行中</span></div>
             <div id="cur13"><a class="clicktitle">课件</a><span class="bntHoverTips">未解锁</span></div>
+            """
+        case "stu" where scenario == "legacy":
+            page = """
+            <h4 id="cur99"><a class="clicktitle">错误的默认章节</a></h4>
+            <nav><a href="https://mooc1.chaoxing.com/mooc-ans/work/getAllWork?classId=10&amp;courseId=42&amp;enc=fixture">我的作业</a></nav>
+            <iframe src="about:blank" data-url="https://mooc1.chaoxing.com/exam-ans/mooc2/exam/exam-list?classId=10&amp;courseId=42"></iframe>
             """
         case "stu":
             page = """
@@ -51,6 +67,10 @@ enum FlowFixture {
             <label><input type="checkbox" name="two">C. 四</label></div></div>
             <p id="result">尚未选择</p>
             """
+        case "getAllWork": page = "<p>旧版作业列表</p>"
+        case "preSign" where scenario == "legacy" && emptySign:
+            emptySign = false
+            page = "<div id='app'></div>"
         case "list": page = "<p>演示作业列表</p>"
         case "exam-list": page = "<p>演示考试列表</p>"
         case "preSign": page = "<p>演示签到验证</p>"

@@ -19,18 +19,25 @@
     return '';
   }
   if (attendance) {
-    const list = response.data && response.data.activeList;
+    const list = response.data?.activeList ?? response.activeList;
     const params = new URL(location.href).searchParams;
     const course = number(params.get('courseId')), clazz = number(params.get('classId'));
     if (!course || !clazz || !Array.isArray(list)) return null;
     const rows = [], seen = new Set();
+    let invalid = false;
     for (const item of list) {
       if (!item || String(item.status) !== '1') continue;
       const title = String(item.nameOne || item.name || '').trim();
       const type = String(item.activeType == null ? '' : item.activeType);
       if (type !== '2' && type !== 'sign' && !(type === '' && /签到/.test(title))) continue;
-      const id = number(item.id, item.activeId);
-      if (!id || seen.has(id)) continue;
+      const id = number(item.id, item.activeId, item.activePrimaryId);
+      const conflicts = (expected,...values) => values.some(v=>v != null && v !== '' && number(v) !== expected);
+      if (!id || conflicts(course,item.courseId,item.courseid) ||
+          conflicts(clazz,item.classId,item.clazzId,item.classid,item.clazzid)) {
+        invalid = true;
+        continue;
+      }
+      if (seen.has(id)) continue;
       seen.add(id);
       // Open the interactive verification page only after an explicit tap.
       const url = new URL('https://mobilelearn.chaoxing.com/newsign/preSign');
@@ -38,7 +45,7 @@
         general:'1',sys:'1',ls:'1',appType:'15',ut:'s',tid:''}).toString();
       rows.push({name:title || '课堂签到',teacher:'进行中',url:url.href});
     }
-    return rows;
+    return invalid && !rows.length ? null : rows;
   }
   if (!Array.isArray(response.channelList)) return null;
   const courses = [], seen = new Set();
@@ -53,8 +60,8 @@
       if (!item || typeof item.name !== 'string' || !item.name.trim() || !item.id) continue;
       const course = number(item.id);
       if (!course) continue;
-      let clazz = number(group.id, group.clazzId, item.clazzId);
-      let cpi = number(group.cpi, channel.cpi, item.cpi);
+      let clazz = number(group.id, group.clazzId, group.classId, group.clazzid, group.classid, item.clazzId, item.classId);
+      let cpi = number(group.cpi, channel.cpi, item.cpi, group.personId, item.personId);
       let url = 'https://v8.chaoxing.com/', uid = '';
       for (const candidate of [item.courseUrl, item.courseSquareUrl]) {
         if (!candidate) continue;
@@ -64,7 +71,7 @@
               page.username || page.password || page.port) continue;
           const params = page.searchParams;
           const refCourse = number(params.get('courseId'),params.get('courseid'));
-          const refClass = number(params.get('classId'),params.get('clazzid'),params.get('clazzId'));
+          const refClass = number(params.get('classId'),params.get('clazzid'),params.get('clazzId'),params.get('classid'));
           if ((refCourse && refCourse !== course) || (refClass && clazz && refClass !== clazz)) continue;
           if (refCourse && refClass) {
             clazz = refClass;

@@ -96,6 +96,35 @@ final class FlowUITests: XCTestCase {
         }
     }
 
+    func testLegacyMenuAndRetryEmptySign() {
+        let app = launch("legacy")
+        for (name,page) in [("作业","旧版作业列表"), ("考试","演示考试列表"), ("签到","演示签到验证")] {
+            tap("cx.module." + name,app)
+            tap("cx.course",app)
+            if name == "签到" {
+                tap("cx.activity",app)
+                tap("cx.retryPage",app)
+            }
+            expectPage(page,app)
+            if name == "签到" {
+                tap("cx.back",app)
+                XCTAssertTrue(app.buttons["cx.activity"].waitForExistence(timeout:20))
+            }
+            tap("cx.close",app)
+        }
+    }
+
+    func testMissingWorkStaysOutOfChapters() {
+        let app = launch("wrongClass")
+        tap("cx.module.作业",app)
+        tap("cx.course",app)
+        XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:35))
+        XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
+        XCTAssertFalse(app.buttons["cx.solve"].exists)
+        tap("cx.back",app)
+        XCTAssertTrue(app.buttons["cx.course"].waitForExistence(timeout:20))
+    }
+
     private func expectWash(_ scenario:String,_ expectedStatus:String) {
         let app = launch(scenario)
         let timer = app.staticTexts["wash.timer"].firstMatch

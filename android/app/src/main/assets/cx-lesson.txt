@@ -8,7 +8,8 @@
       for(const f of doc.querySelectorAll("iframe")){
         if(!visible(f))continue;
         try {
-          const child=f.contentDocument;
+          const foreign=f.src && f.src!=="about:blank" && new URL(f.src,location.href).origin!==location.origin;
+          const child=foreign ? null : f.contentDocument;
           if(child && !docs.includes(child) && docs.length<40)docs.push(child);
           if(!child && /\/studentstudy|\/knowledge\/cards|\/ananas\/modules\//i.test(f.src))embedded=true;
         }catch(_){}

@@ -4,9 +4,38 @@
   // Keep the actual element in its originating page. No arbitrary URL or code
   // from a row is evaluated by the native client.
   const types=[/视频|video/i,/测验|测试|习题|quiz|workid/i,/文档|课件|ppt|pdf|document/i,/直播|回放|live/i,/任务引擎|renwu/i,/非任务点|无任务点/];
+  const parent=new URL(location.href);
+  const values=(url,re)=>Array.from(url.searchParams).filter(([k])=>re.test(k)).map(([,v])=>v);
+  function sameClass(url) {
+    return [/^courseid$/i,/^cla(?:ss|zz)id$/i,/^(?:cpi|personid)$/i].every(re=>{
+      const expected=values(parent,re)[0];
+      return !expected || values(url,re).every(v=>v===expected);
+    });
+  }
+  const hidden=el=>el.closest?.('[hidden],[aria-hidden="true"]') ||
+    (el.ownerDocument && el.ownerDocument.defaultView.getComputedStyle(el).visibility==="hidden");
+  function destination(link) {
+    const attr=k=>link.getAttribute?.(k);
+    const raw=attr("data-url") || attr("data-href") || attr("href");
+    if(!raw || /^(?:#|javascript:)/i.test(raw.trim()))return null;
+    try {
+      const url=new URL(raw,link.ownerDocument?.baseURI || location.href);
+      if(url.protocol==="https:" && !url.port && !url.username && !url.password &&
+         /^mooc[\w-]*\.chaoxing\.com$/.test(url.hostname) && /\/mycourse\/studentstudy\/?$/i.test(url.pathname) &&
+         sameClass(url))return url;
+    } catch(_) {}
+    return false;
+  }
+  const disabled=el=>el.closest?.("form") || (el.ownerDocument &&
+    (hidden(el) || el.closest("[disabled],[aria-disabled=true],.locked,.chapter-lock")));
   const docs=[document];
   for(const doc of docs) for(const frame of doc.querySelectorAll("iframe")){
     try {
+      if(hidden(frame) || !frame.getClientRects().length)continue;
+      if(frame.src && frame.src!=="about:blank"){
+        const url=new URL(frame.src,location.href);
+        if(url.origin!==location.origin || !sameClass(url))continue;
+      }
       const child=frame.contentDocument;
       if(child && !docs.includes(child) && docs.length<40)docs.push(child);
     }catch(_){}
@@ -14,7 +43,7 @@
   for(const doc of docs) for(const el of doc.querySelectorAll('[id^="cur"],a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title')){
     if(el.id?.startsWith("cur") && !/^cur\d+$/.test(el.id) && !el.matches("a.clicktitle,.posCatalog_name,.posCatalog_select,.menulist-menu-title")) continue;
     const row=el.closest('[id^="cur"],.posCatalog_select,.posCatalog_li,li')||el;
-    if(seen.has(row)) continue;
+    if(seen.has(row) || (row.ownerDocument && hidden(row))) continue;
     const label=row.querySelector(".posCatalog_name,a.clicktitle,.chapterName,.catalog_name,a[onclick]") || el;
     const title=(label.getAttribute("title")||label.textContent||"").replace(/\s+/g," ").trim().slice(0,150);
     if(!title) continue;
@@ -26,37 +55,28 @@
       (row.querySelector(".jobUnfinishCount") ? ["未完成"] : null);
     // Older school templates attach the handler to the chapter heading,
     // a nested icon, or the title's parent rather than the link text.
-    const actions = "a.clicktitle,a.posCatalog_name,.posCatalog_name[onclick],a[href*='studentstudy'],a[onclick*='study'],a[onclick*='Study'],[onclick*='getTeacherAjax'],a[href*='getTeacherAjax']";
+    const actions = "a.clicktitle,a.posCatalog_name,[data-url*='studentstudy'],[data-href*='studentstudy'],[href*='studentstudy'],.posCatalog_name[onclick],[onclick*='study'],[onclick*='Study'],[onclick*='getTeacherAjax'],a[href*='getTeacherAjax']";
     const link = row.querySelector(actions) || label.closest(actions) || (row.matches?.(actions) ? row : null)
       || (label.matches?.(".posCatalog_name,.menulist-menu-title") ? label : null);
-    const enabled=!!link && !link.closest("form") && !(state && /解锁/.test(state[0]));
-    links.push(enabled?link:null);
-    const key=/^cur[0-9]+$/.test(row.id) ? row.id : title;
+    const dest=link && destination(link);
+    const enabled=!!link && dest!==false && !disabled(link) && !(state && /解锁/.test(state[0]));
+    links.push(enabled?{link,dest}:null);
+    const chapter=dest && values(dest,/^(chapterId|knowledgeId)$/i)[0];
+    const key=/^cur[0-9]+$/.test(row.id) ? row.id : (chapter ? "chapter:"+chapter : title);
     rows.push({key,title,state:state?state[0]:"",tags,enabled});
   }
   window.smOpenChapter = function(i) {
-    const link=links[i];
-    if (!link || !link.isConnected) return false;
-    // A regular study link can open in the mounted view without a popup.
-    // Leave links with page handlers to the course site's own navigation.
-    const raw=link.getAttribute?.("data-url") || link.getAttribute?.("data-href") || link.getAttribute?.("href");
-    let dest;
-    if(raw && !link.onclick && !link.getAttribute?.("onclick")) {
-      try {
-        const u=new URL(raw,link.ownerDocument?.baseURI || location.href);
-        if(u.protocol==="https:" && !u.port && !u.username && !u.password &&
-           /^mooc[\w-]*\.chaoxing\.com$/.test(u.hostname) && /\/mycourse\/studentstudy\/?$/i.test(u.pathname)){
-          const parent=new URL(location.href).searchParams;
-          const field=(q,re)=>Array.from(q).find(([k])=>re.test(k))?.[1];
-          for(const re of [/^courseid$/i,/^cla(?:ss|zz)id$/i]){
-            const want=field(parent,re), got=field(u.searchParams,re);
-            if(want && got && want!==got)return false;
-          }
-          dest=u.href;
-        }
-      } catch(_) {}
-    }
-    if(dest && (link.target==="_blank" || !link.getAttribute?.("href") || link.getAttribute("href")==="#")) location.assign(dest);
+    const entry=links[i];
+    if (!entry || !entry.link.isConnected || disabled(entry.link)) return false;
+    const {link,dest}=entry;
+    const current=destination(link);
+    if(current===false || current?.href!==dest?.href)return false;
+    // Keep the original handler for delegated navigation. Resolve a data URL
+    // in this view when the element only provides a placeholder or a popup.
+    const href=link.getAttribute?.("href");
+    if(dest && !link.onclick && !link.getAttribute?.("onclick") &&
+       (link.target==="_blank" || !href || /^(?:#|javascript:)/i.test(href.trim()) ||
+        link.getAttribute?.("data-url") || link.getAttribute?.("data-href"))) location.assign(dest.href);
     else link.click();
     return true;
   };
@@ -66,8 +86,8 @@
     const chosen = new Set(indices);
     let review = -1;
     for (let i=0; i<rows.length; i++) {
-      if (!chosen.has(i) || !links[i]?.isConnected) continue;
-      if (rows[i].state !== "已完成") return window.smOpenChapter(i);
+      if (!chosen.has(i) || !links[i]?.link.isConnected) continue;
+      if (rows[i].state !== "已完成") { if(window.smOpenChapter(i))return true; continue; }
       if (review < 0) review = i;
     }
     return review >= 0 && window.smOpenChapter(review);

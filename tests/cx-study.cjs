@@ -60,6 +60,20 @@ assert.equal(launch.pathname,'/newsign/preSign');
 assert.equal(launch.searchParams.get('classId'),'10');
 assert.equal(launch.searchParams.get('courseId'),'42');
 assert.equal(launch.searchParams.get('activePrimaryId'),'4');
+// Some class responses only include e.g. classId on the content, or a
+// scoped student link. A missing top-level CPI must not disable sign-in.
+const compact = parse({result:1,channelList:[{content:{classId:'10',cpi:'71',course:{data:[{id:42,name:'简版'}]}}}]});
+assert.equal(compact[0].activities,classes[0].activities);
+assert.equal(compact[0].classHome,classes[0].classHome);
+assert.equal(activities({result:true,activeList:[{activePrimaryId:'8',status:'1',activeType:'2'}]}).length,1);
+assert.equal(activities({result:1,data:{activeList:[
+  {id:10,status:1,name:'签到',activeType:2,courseId:99},
+  {id:11,status:1,name:'签到',activeType:2,classId:98},
+  {id:12,status:1,name:'签到',activeType:2,courseId:42,clazzId:10}
+]}}).length,1);
+assert.equal(activities({result:1,data:{activeList:[{id:99,status:1,activeType:2,courseId:777}]}}),null);
+assert.equal(activities({result:1,data:{activeList:[{id:5,status:3,activeType:2}]}}).length,0);
+assert.equal(activities({result:1,data:{activeList:[{activeType:2,status:1,name:"签到"}]}}),null);
 function summary(labels) {
   return chapters.runInNewContext({location:{protocol:"https:",hostname:"mooc1.chaoxing.com"},
     document:{querySelectorAll:()=>labels.map((textContent,i)=>({id:"cur"+i,querySelector:()=>({textContent})}))}});
@@ -142,6 +156,10 @@ for(const [mode,tag,address] of [["考试",".ks",classes[0].examList],["作业",
   shell(mode,classes[0].url,[],key=>key===(mode==="考试"?".testTip":".workTip")?legacy:null);
   assert.equal(clicks,2);
 }
+assert.equal(shell(["考试", classes[0].classHome], classes[0].examList, [],()=>null),"handled");
+assert.equal(shell(["考试", classes[0].classHome], classes[0].examList.replace("clazzid=10","clazzid=13"), [],()=>null),"");
+assert.equal(shell(["catalog",classes[0].classHome],classes[0].classHome,[frame(classes[0].url)],()=>null),classes[0].url);
+assert.equal(shell(["catalog",classes[0].classHome],classes[0].classHome,[frame(classes[1].url)],()=>null),"");
 const tasks=script("cx-tasks");
 let tapped=0;
 const lesson=(id,title,flag)=>{
