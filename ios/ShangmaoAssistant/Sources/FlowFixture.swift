@@ -2,6 +2,24 @@
 import Foundation
 import ShangmaoCore
 
+/// Exercises the native list transport without making any requests to real accounts.
+final class CxFixtureProtocol: URLProtocol {
+    override class func canInit(with request:URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request:URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        guard let url = request.url, request.httpMethod == "GET", let data = FlowFixture.listData(for:url),
+              let response = HTTPURLResponse(url:url,statusCode:200,httpVersion:nil,
+                                             headerFields:["Content-Type":"application/json"]) else {
+            client?.urlProtocol(self,didFailWithError:URLError(.unsupportedURL))
+            return
+        }
+        client?.urlProtocol(self,didReceive:response,cacheStoragePolicy:.notAllowed)
+        client?.urlProtocol(self,didLoad:data)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
 /// Only compiled into the separate simulator UI test application.
 enum FlowFixture {
     static let scenario = ProcessInfo.processInfo.environment["TGU_TEST_SCENARIO"] ?? ""
@@ -13,17 +31,29 @@ enum FlowFixture {
               question.contains("C. 四"), !question.contains("模拟") else { return "识题内容有误" }
         return "【第1题】A\n【第2题】AC"
     }
+    private static var firstRead = true
+    static func listData(for url: URL) -> Data? {
+        let page:String
+        switch url.lastPathComponent {
+        case "backclazzdata" where scenario == "retryList" && firstRead:
+            firstRead = false
+            page = "<html>登录页面</html>"
+        case "backclazzdata" where scenario == "legacy":
+            page = #"{"result":1,"channelList":[{"content":{"classId":10,"cpi":"71","course":{"data":[{"name":"兼容性课程","id":42}]}}}]}"#
+        case "backclazzdata":
+            page = #"{"result":1,"channelList":[{"content":{"id":10,"course":{"data":[{"name":"演示数据库课程","id":42,"teacherfactor":"测试教师","courseSquareUrl":"https://tsjy.chaoxing.com/plaza/app?courseId=42&classId=10&personId=71&userId=22"}]}}}]}"#
+        case "activelist" where scenario == "legacy":
+            page = #"{"result":true,"activeList":[{"status":1,"activeType":2,"activePrimaryId":"600","nameOne":"课堂签到"}]}"#
+        case "activelist":
+            page = #"{"result":1,"data":{"activeList":[{"status":1,"activeType":2,"id":555,"nameOne":"测试签到"}]}}"#
+        default: return nil
+        }
+        return Data(page.utf8)
+    }
+
     static func html(for url: URL) -> String {
         let page:String
         switch url.lastPathComponent {
-        case "backclazzdata" where scenario == "legacy":
-            page = #"<pre>{"result":1,"channelList":[{"content":{"classId":10,"cpi":"71","course":{"data":[{"name":"兼容性课程","id":42}]}}}]}</pre>"#
-        case "backclazzdata":
-            page = #"<pre>{"result":1,"channelList":[{"cpi":71,"content":{"id":10,"course":{"data":[{"name":"演示数据库课程","id":42,"teacherfactor":"测试教师"}]}}}]}</pre>"#
-        case "activelist" where scenario == "legacy":
-            page = #"<pre>{"result":true,"activeList":[{"status":1,"activeType":2,"activePrimaryId":"600","nameOne":"课堂签到"}]}</pre>"#
-        case "activelist":
-            page = #"<pre>{"result":1,"data":{"activeList":[{"status":1,"activeType":2,"id":555,"nameOne":"测试签到"}]}}</pre>"#
         case "stu" where scenario == "wrongClass", "studentcourse" where scenario == "wrongClass":
             page = """
             <div id="cur99"><a class="clicktitle">错误的默认章节</a></div>

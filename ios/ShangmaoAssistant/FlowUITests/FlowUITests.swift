@@ -114,6 +114,17 @@ final class FlowUITests: XCTestCase {
         }
     }
 
+    func testLoginResponseCanRetryWithoutShowingRawData() {
+        let app = launch("retryList")
+        tap("cx.module.作业",app)
+        XCTAssertTrue(app.staticTexts["未取得课程，请登录学习通，完成验证后点「课程列表」。"].waitForExistence(timeout:15))
+        XCTAssertFalse(app.webViews.firstMatch.exists)
+        XCTAssertFalse(app.buttons["cx.course"].exists)
+        tap("cx.refreshCourses",app)
+        tap("cx.course",app)
+        expectPage("演示作业列表",app)
+    }
+
     func testMissingWorkStaysOutOfChapters() {
         let app = launch("wrongClass")
         tap("cx.module.作业",app)

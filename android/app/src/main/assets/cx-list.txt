@@ -1,13 +1,16 @@
 (function () {
   'use strict';
-  const attendance = location.origin === 'https://mobilelearn.chaoxing.com' &&
-    location.pathname === '/v2/apis/active/student/activelist';
-  if (!attendance && (location.origin !== 'https://mooc1-api.chaoxing.com' ||
-      location.pathname !== '/mycourse/backclazzdata')) return null;
+  // Android reads the WebView response. iOS provides the raw body and URL to JavaScriptCore.
+  const input = typeof document === 'undefined' && typeof smInput !== 'undefined' ? smInput : null;
+  const here = input || location;
+  const attendance = here.origin === 'https://mobilelearn.chaoxing.com' &&
+    here.pathname === '/v2/apis/active/student/activelist';
+  if (!attendance && (here.origin !== 'https://mooc1-api.chaoxing.com' ||
+      here.pathname !== '/mycourse/backclazzdata')) return null;
   let response;
   try {
-    const body = (document.querySelector && document.querySelector('pre')) || document.body;
-    response = JSON.parse((body.textContent || body.innerText).trim());
+    const body = input ? null : (document.querySelector && document.querySelector('pre')) || document.body;
+    response = JSON.parse((input ? input.text : body.textContent || body.innerText).trim());
   } catch (_) { return null; }
   if (!response || (response.result != null && ![1, '1', true].includes(response.result))) return null;
 
@@ -20,7 +23,7 @@
   }
   if (attendance) {
     const list = response.data?.activeList ?? response.activeList;
-    const params = new URL(location.href).searchParams;
+    const params = input ? {get:k => input.params[k]} : new URL(location.href).searchParams;
     const course = number(params.get('courseId')), clazz = number(params.get('classId'));
     if (!course || !clazz || !Array.isArray(list)) return null;
     const rows = [], seen = new Set();
@@ -40,10 +43,9 @@
       if (seen.has(id)) continue;
       seen.add(id);
       // Open the interactive verification page only after an explicit tap.
-      const url = new URL('https://mobilelearn.chaoxing.com/newsign/preSign');
-      url.search = new URLSearchParams({activePrimaryId:id,courseId:course,classId:clazz,
-        general:'1',sys:'1',ls:'1',appType:'15',ut:'s',tid:''}).toString();
-      rows.push({name:title || '课堂签到',teacher:'进行中',url:url.href});
+      const url = 'https://mobilelearn.chaoxing.com/newsign/preSign?activePrimaryId=' + id +
+        '&courseId=' + course + '&classId=' + clazz + '&general=1&sys=1&ls=1&appType=15&ut=s&tid=';
+      rows.push({name:title || '课堂签到',teacher:'进行中',url});
     }
     return invalid && !rows.length ? null : rows;
   }
@@ -66,10 +68,11 @@
       for (const candidate of [item.courseUrl, item.courseSquareUrl]) {
         if (!candidate) continue;
         try {
-          const page = new URL(candidate);
-          if (page.protocol !== 'https:' || !/(^|\.)chaoxing\.com$/.test(page.hostname) ||
-              page.username || page.password || page.port) continue;
-          const params = page.searchParams;
+          const page = input ? smParseLink(String(candidate)) : new URL(candidate);
+          if (!page || !page.href) continue;
+          if (!input && (page.protocol !== 'https:' || !/(^|\.)chaoxing\.com$/.test(page.hostname) ||
+              page.username || page.password || page.port)) continue;
+          const params = input ? {get:k => page.params[k]} : page.searchParams;
           const refCourse = number(params.get('courseId'),params.get('courseid'));
           const refClass = number(params.get('classId'),params.get('clazzid'),params.get('clazzId'),params.get('classid'));
           if ((refCourse && refCourse !== course) || (refClass && clazz && refClass !== clazz)) continue;

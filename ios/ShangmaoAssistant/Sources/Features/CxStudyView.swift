@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import ShangmaoCore
 
 private struct CxChapter: Decodable {
     let key, title, state:String
@@ -35,14 +36,23 @@ private struct CxItem: Decodable, Identifiable {
     private enum CodingKeys: String, CodingKey { case name, teacher, url, progress, activities, uid, classHome, examList }
 }
 
+// Never forward a list request (or its session cookie) to a login redirect.
+private final class CxListDelegate: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session:URLSession, task:URLSessionTask, willPerformHTTPRedirection response:HTTPURLResponse,
+                    newRequest request:URLRequest, completionHandler:@escaping (URLRequest?)->Void) {
+        completionHandler(nil)
+    }
+}
+
 private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate, WKUIDelegate {
     // Only the interactive browser is mounted. JSON never enters its navigation history.
-    @Published private(set) var web: WKWebView = {
-        let v = WKWebView()
-        v.customUserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
-        return v
-    }()
-    private var reader: WKWebView?
+    @Published private(set) var web: WKWebView?
+    private var listTask: URLSessionDataTask?
+    private var readID: UUID?
+    deinit {
+        listTask?.cancel()
+        timeout?.cancel()
+    }
     @Published private(set) var attendance: CxItem?
     let home = "https://v8.chaoxing.com/"
     let notices = "https://notice.chaoxing.com/pc/notice/myNotice"
@@ -59,8 +69,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var menu = ""
     private var timeout: DispatchWorkItem?
 
-    /// 学习通页面与数据读取共用同一个 Cookie 存储，避免 reader 读接口时未登录返回登录页。
-    private let cookies = WKWebsiteDataStore.default()
+    private lazy var cookies = WKWebsiteDataStore.default()
     let login = "https://passport2.chaoxing.com/mlogin?fid=&newversion=true&refer=https%3A%2F%2Fv8.chaoxing.com%2F"
     @Published var selected = Set(CxChapter.groups.indices)
     @Published var unfinished = false
@@ -96,14 +105,14 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             url.deletingLastPathComponent().lastPathComponent == "mycourse"
     }
     var canReturnInPage:Bool {
-        web.canGoBack && !(targetModule?.ai == true && isChapter(web.backForwardList.backItem?.url))
+        web?.canGoBack == true && !(targetModule?.ai == true && isChapter(web?.backForwardList.backItem?.url))
     }
     func retry() {
         if let course = targetCourse, let module = targetModule, overview || routing {
             enterClass(course,module:module)
         } else if checkingPage, let page = entryPage {
             open(page)
-        } else { web.reload() }
+        } else { web?.reload() }
     }
 
     func enter(_ item:CxItem, module:CxModule) {
@@ -160,9 +169,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         playlist.removeAll()
         generation += 1
         timeout?.cancel()
-        reader?.navigationDelegate = nil
-        reader?.stopLoading()
-        reader = nil
+        cancelRead()
         pending = nil
         menu = ""
         startWhenReady = false
@@ -182,35 +189,86 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         busy = true
     }
 
+    private func cancelRead() {
+        readID = nil
+        listTask?.cancel()
+        listTask = nil
+    }
+
     private func fetch(_ address:String, course:CxItem?) {
-        guard let url = URL(string:address) else { return }
         nextRequest()
-        web.navigationDelegate = nil
-        web.pauseAllMediaPlayback(completionHandler:nil)
-        web.stopLoading()
+        web?.navigationDelegate = nil
+        web?.pauseAllMediaPlayback(completionHandler:nil)
+        web?.stopLoading()
         browsing = false
+        web = nil
         attendance = course
         courses = []
-        let config = WKWebViewConfiguration()
-        config.websiteDataStore = cookies
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.customUserAgent = CxSession.desktopUA
-        reader = view
-        view.navigationDelegate = self
-        pending = load(url,in:view)
-        let limit = DispatchWorkItem { [weak self, weak view] in
-            guard let self = self, let view = view, self.reader === view else { return }
-            self.finishRead(nil, error:"学习通响应超时，请刷新重试。")
+        guard let url = URL(string:address), let endpoint = StudyListEndpoint(url) else {
+            finishRead(nil)
+            return
+        }
+        let id = UUID()
+        readID = id
+        let limit = DispatchWorkItem { [weak self] in
+            guard let self = self, self.readID == id else { return }
+            self.finishRead(nil,error:"学习通响应超时，请刷新重试。")
         }
         timeout = limit
-        DispatchQueue.main.asyncAfter(deadline:.now()+28, execute:limit)
+        DispatchQueue.main.asyncAfter(deadline:.now()+28,execute:limit)
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        read(endpoint,cookies:[],id:id)
+        #else
+        cookies.httpCookieStore.getAllCookies { [weak self] values in
+            self?.read(endpoint,cookies:values,id:id)
+        }
+        #endif
+    }
+
+    private func read(_ endpoint:StudyListEndpoint, cookies:[HTTPCookie], id:UUID) {
+        guard readID == id else { return }
+        let request = endpoint.request(cookies:cookies,userAgent:Self.desktopUA)
+        let parser = script("cx-list")
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 25
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        config.protocolClasses = [CxFixtureProtocol.self]
+        #endif
+        let session = URLSession(configuration:config,delegate:CxListDelegate(),delegateQueue:nil)
+        let task = session.dataTask(with:request) { [weak self] data,response,error in
+            let rows:[CxItem]?
+            let message:String?
+            if let http = response as? HTTPURLResponse, http.url == request.url,
+               (200..<300).contains(http.statusCode), error == nil, let data = data,
+               let parsed = endpoint.parse(data,script:parser) {
+                rows = try? JSONDecoder().decode([CxItem].self,from:parsed)
+                message = nil
+            } else {
+                rows = nil
+                if (error as? URLError)?.code == .timedOut {
+                    message = "学习通响应超时，请刷新重试。"
+                } else if error != nil || ((response as? HTTPURLResponse)?.statusCode ?? 0) >= 500 {
+                    message = "学习通加载失败，请检查网络后重试。"
+                } else {
+                    message = nil
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self = self, self.readID == id else { return }
+                self.finishRead(rows,error:message)
+            }
+        }
+        listTask = task
+        task.resume()
+        session.finishTasksAndInvalidate()
     }
 
     private func finishRead(_ rows:[CxItem]?, error:String? = nil) {
         timeout?.cancel()
-        reader?.navigationDelegate = nil
-        reader?.stopLoading()
-        reader = nil
+        cancelRead()
         busy = false
         guard let rows = rows else {
             status = error ?? (attendance == nil ? "未取得课程，请登录学习通，完成验证后点「课程列表」。" : "未能取得签到活动，请刷新或进入课程查看。")
@@ -228,7 +286,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard targetModule?.ai == true, let data = try? JSONEncoder().encode(lines) else { return }
         let ticket = generation
         let source = script("cx-choice").replacingOccurrences(of:"__ANSWERS__",with:String(decoding:data,as:UTF8.self))
-        web.evaluateJavaScript(source) { [weak self] value,_ in
+        web?.evaluateJavaScript(source) { [weak self] value,_ in
             guard let self = self, self.generation == ticket else { return }
             let count = value as? Int ?? 0
             self.status = count > 0 ? "已填入 "+String(count)+" 道选择题，请逐题核对。未交卷。" : "没有可匹配的空白选项，请手动核对。"
@@ -248,7 +306,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
         guard let data = encoded else { receive(""); return }
         let source = script("cx-menu").replacingOccurrences(of:"__MODE__",with:String(decoding:data,as:UTF8.self))
-        web.evaluateJavaScript(source) { [weak self] value,_ in
+        web?.evaluateJavaScript(source) { [weak self] value,_ in
             guard let self = self, self.generation == ticket else { return }
             receive(value as? String ?? "")
         }
@@ -306,7 +364,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             guard let self = self, self.inLesson, ticket == self.generation, token == self.watching else { return }
             guard UIApplication.shared.applicationState == .active else { self.observeLesson(attempt); return }
             let source = self.script("cx-lesson").replacingOccurrences(of:"__START__",with:self.autoPlay ? "true" : "false")
-            self.web.evaluateJavaScript(source) { [weak self] result,_ in
+            self.web?.evaluateJavaScript(source) { [weak self] result,_ in
                 guard let self = self, self.inLesson, ticket == self.generation, token == self.watching else { return }
                 let state = result as? String ?? "无法读取播放器状态，请在页面内查看。"
                 if state == "ended" {
@@ -338,7 +396,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         watching += 1
         playlist = []
         autoPlay = false
-        web.pauseAllMediaPlayback(completionHandler:nil)
+        web?.pauseAllMediaPlayback(completionHandler:nil)
     }
     func returnToCatalog() {
         if let course = targetCourse { enterClass(course,module:.course) }
@@ -349,7 +407,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         let ticket = generation
         busy = true
         status = "正在打开章节…"
-        web.evaluateJavaScript("!!(\(action))") { [weak self] result,_ in
+        web?.evaluateJavaScript("!!(\(action))") { [weak self] result,_ in
             guard let self = self, self.generation == ticket else { return }
             self.busy = false
             if result as? Bool == true {
@@ -365,7 +423,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private func readTasks(_ attempt:Int = 0) {
         let ticket = generation
         busy = true
-        web.evaluateJavaScript(script("cx-tasks")) { [weak self] value,_ in
+        web?.evaluateJavaScript(script("cx-tasks")) { [weak self] value,_ in
             guard let self = self, self.overview, ticket == self.generation else { return }
             if let rows = value as? [[String:Any]], !rows.isEmpty,
                let bytes = try? JSONSerialization.data(withJSONObject:rows),
@@ -383,8 +441,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 self.evaluateMenu("catalog") { [weak self] address in
                     guard let self = self, self.overview, ticket == self.generation else { return }
                     if let url = URL(string:address), url.scheme == "https",
-                       url.host?.hasSuffix(".chaoxing.com") == true, url != self.web.url {
-                        self.pending = self.load(url,in:self.web)
+                       url.host?.hasSuffix(".chaoxing.com") == true, url != self.web?.url {
+                        if let browser = self.web { self.pending = self.load(url,in:browser) }
                     } else { self.readTasks(attempt+1) }
                 }
             } else if attempt < 10 {
@@ -416,14 +474,15 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         if address == home || address == login { attendance = nil }
         checkingPage = address == notices || attendance != nil
         entryPage = checkingPage ? address : nil
-        if !browsing || address == home || address == login || checkingPage {
-            web.navigationDelegate = nil
-            web.stopLoading()
+        if web == nil || !browsing || address == home || address == login || checkingPage {
+            web?.navigationDelegate = nil
+            web?.stopLoading()
             web = makeWeb(course:course)
         }
         if address != home && address != login { checkingNotices = address == notices }
+        guard let browser = web else { return }
         browsing = true
-        pending = load(url,in:web)
+        pending = load(url,in:browser)
     }
 
     func webView(_ view:WKWebView, decidePolicyFor action:WKNavigationAction,
@@ -442,7 +501,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
     func checkChapters() {
         let current = generation
-        web.evaluateJavaScript(script("cx-chapters")) { [weak self] value, _ in
+        web?.evaluateJavaScript(script("cx-chapters")) { [weak self] value, _ in
             guard let self = self, current == self.generation else { return }
             self.chapters = value as? String ?? "当前页面未提供章节状态"
         }
@@ -511,9 +570,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 destination = self.targetCourse?.url ?? ""
             }
             if self.routeHops < 3, let url = URL(string:destination), url.scheme == "https",
-               let host = url.host, host.hasSuffix(".chaoxing.com"), url != self.web.url {
+               let host = url.host, host.hasSuffix(".chaoxing.com"), url != self.web?.url {
                 self.routeHops += 1
-                self.pending = self.load(url,in:self.web)
+                if let browser = self.web { self.pending = self.load(url,in:browser) }
             } else {
                 self.busy = false
                 self.status = "未取得本班\(target)列表，请重试或重新登录。"
@@ -523,21 +582,6 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigation === pending else { return }
-        if webView === reader {
-            let path = attendance == nil ? "/mycourse/backclazzdata" : "/v2/apis/active/student/activelist"
-            guard webView.url?.path == path else { finishRead(nil); return }
-            webView.evaluateJavaScript(script("cx-list")) { [weak self, weak webView] value, _ in
-                guard let self = self, let webView = webView, self.reader === webView else { return }
-                guard let rows = value as? [[String:Any]],
-                      let data = try? JSONSerialization.data(withJSONObject:rows),
-                      let items = try? JSONDecoder().decode([CxItem].self,from:data) else {
-                    self.finishRead(nil)
-                    return
-                }
-                self.finishRead(items)
-            }
-            return
-        }
         guard webView === web && browsing else { return }
         busy = false
         let host = webView.url?.host ?? ""
@@ -567,9 +611,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
     func webViewWebContentProcessDidTerminate(_ view:WKWebView) {
-        if view === reader {
-            finishRead(nil,error:"学习通页面已关闭，请刷新重试。")
-        } else if view === web && browsing {
+        if view === web && browsing {
             generation += 1
             watching += 1
             startWhenReady = false
@@ -579,7 +621,6 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         guard navigation === pending else { return }
-        if webView === reader { finishRead(nil,error:"学习通加载失败，请检查网络后重试。"); return }
         guard webView === web && browsing else { return }
         startWhenReady = false
         busy = false
@@ -649,7 +690,7 @@ struct CxStudyView: View {
                     HStack(spacing:10) {
                         Button { search = ""; session.refresh() } label: {
                             Label(session.attendance == nil ? "刷新课程" : "课程列表",systemImage:session.attendance == nil ? "arrow.clockwise" : "chevron.left").frame(maxWidth:.infinity)
-                        }.buttonStyle(.bordered).disabled(session.busy)
+                        }.buttonStyle(.bordered).disabled(session.busy).accessibilityIdentifier("cx.refreshCourses")
                         if session.attendance != nil {
                             Button { session.reloadActivities() } label: {
                                 Text("刷新签到").frame(maxWidth:.infinity)
@@ -833,8 +874,8 @@ struct CxStudyView: View {
                 }
             }
             ZStack {
-                if session.browsing {
-                    CxBrowser(web: session.web).id(ObjectIdentifier(session.web))
+                if session.browsing, let browser = session.web {
+                    CxBrowser(web:browser).id(ObjectIdentifier(browser))
                         .opacity(session.overview || session.covered ? 0 : 1)
                         .allowsHitTesting(!session.overview && !session.covered)
                         .accessibilityHidden(session.overview || session.covered)
@@ -860,7 +901,7 @@ struct CxStudyView: View {
                         if session.inLesson { session.returnToCatalog() }
                         else if session.overview || session.routing { session.refresh() }
                         else if session.checkingPage && module == .attendance { session.reloadActivities() }
-                        else if session.canReturnInPage { session.web.goBack() }
+                        else if session.canReturnInPage { session.web?.goBack() }
                         else if module == .notice { dismiss() }
                         else { session.reloadActivities() }
                     }.accessibilityIdentifier("cx.back")

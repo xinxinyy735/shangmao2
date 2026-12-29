@@ -60,6 +60,32 @@ assert.equal(launch.pathname,'/newsign/preSign');
 assert.equal(launch.searchParams.get('classId'),'10');
 assert.equal(launch.searchParams.get('courseId'),'42');
 assert.equal(launch.searchParams.get('activePrimaryId'),'4');
+// The iOS list transport runs the bundled parser in JavaScriptCore, without WebKit DOM globals.
+function nativeList(payload, address = 'https://mooc1-api.chaoxing.com/mycourse/backclazzdata') {
+  const u = new URL(address);
+  return list.runInNewContext({
+    smInput:{origin:u.origin,pathname:u.pathname,params:Object.fromEntries(u.searchParams),
+             text:typeof payload === 'string' ? payload : JSON.stringify(payload)},
+    smParseLink(value) {
+      const url = new URL(value);
+      if (url.protocol !== 'https:' || !/(^|\.)chaoxing\.com$/.test(url.hostname) ||
+          url.username || url.password || url.port) return {};
+      return {href:url.href,pathname:url.pathname,params:Object.fromEntries(url.searchParams)};
+    }
+  });
+}
+for (const payload of [sample, {channelList:[group(10,enrolled)]},
+                       {channelList:[group(10,{...item,courseSquareUrl:square.replace('chaoxing.com','chaoxing.com.demo.org')})]},
+                       {channelList:[]}, null, {result:0}, {channelList:[{}]}]) {
+  assert.equal(JSON.stringify(nativeList(payload)),JSON.stringify(parse(payload)));
+}
+const signs = {result:true,activeList:[{activePrimaryId:33,activeType:2,status:1,courseId:'42',classId:10},
+    {id:56,activeType:2,status:1,classId:11}]};
+assert.equal(JSON.stringify(nativeList(signs,classes[0].activities)),JSON.stringify(activities(signs)));
+assert.equal(nativeList(sample,'https://example.org/mycourse/backclazzdata'),null);
+assert.equal(nativeList('<html>登录</html>'),null);
+assert.equal(nativeList(signs,'https://mobilelearn.chaoxing.com/v2/apis/active/student/activelist'),null);
+console.log('Native and browser course/attendance responses agree without a DOM');
 // Some class responses only include e.g. classId on the content, or a
 // scoped student link. A missing top-level CPI must not disable sign-in.
 const compact = parse({result:1,channelList:[{content:{classId:'10',cpi:'71',course:{data:[{id:42,name:'简版'}]}}}]});
