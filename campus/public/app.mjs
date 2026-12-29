@@ -62,10 +62,10 @@ bind('#feedback',async form=>{
 },'submit')
 function local(sec) { const d=new Date(sec*1000); return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16) }
 function populate({notice:n,key}) {
-  $('#code').value=location.origin+'#'+key
   $('#live').textContent=n?'已配置公告':'尚未发布'
   const form=$('#notice'), now=Math.floor(Date.now()/1000)
   form.reset()
+  $('#code').value=location.origin+'#'+key
   for(const [k,v] of Object.entries(n || {start:now,until:now+7*86400})) {
     if(form.elements[k]) form.elements[k].value=['start','until'].includes(k)?local(v):v
   }
