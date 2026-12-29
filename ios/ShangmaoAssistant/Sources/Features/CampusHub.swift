@@ -1,6 +1,6 @@
 import SwiftUI
 import CryptoKit
-import SafariServices
+import WebKit
 
 struct CampusHub: View {
     let leave: Bool
@@ -49,9 +49,9 @@ struct CampusHub: View {
                     }
                     if let (base,_) = CampusNotice.config(CampusNotice.code), code == CampusNotice.code {
                         Section(header:Text(base.host ?? "")) {
-                            Button("上传反馈与日志") { openConsole(base.appendingPathComponent("feedback")) }
+                            NavigationLink("上传反馈与日志",destination:CampusConsolePage(url:base.appendingPathComponent("feedback"),title:"上传反馈与日志"))
                                 .accessibilityIdentifier("campus.feedback")
-                            Button("手机控制台 · 发布公告与审查日志") { openConsole(base.appendingPathComponent("admin")) }
+                            NavigationLink("手机控制台 · 发布公告与审查日志",destination:CampusConsolePage(url:base.appendingPathComponent("admin"),title:"手机控制台"))
                                 .accessibilityIdentifier("campus.admin")
                             Button("断开服务",role:.destructive) { UserDefaults.standard.removeObject(forKey:"campus.connection"); code = ""; status = "已断开" }
                         }
@@ -61,11 +61,64 @@ struct CampusHub: View {
             .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("campus.close") } }
         }.navigationViewStyle(.stack)
     }
-    private func openConsole(_ url:URL) {
-        guard var controller = CampusNotice.foregroundWindow?.rootViewController else { return }
-        while let presented = controller.presentedViewController { controller = presented }
-        guard !controller.isBeingDismissed && !(controller is SFSafariViewController) else { return }
-        controller.present(SFSafariViewController(url:url),animated:true)
+}
+
+private struct CampusConsolePage: View {
+    let url: URL
+    let title: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var failed = false
+    @State private var reload = 0
+
+    var body: some View {
+        VStack(spacing:0) {
+            Text(url.host ?? "").font(.footnote).foregroundColor(.secondary).padding(8)
+            if failed {
+                Text("无法连接校园服务。请检查网络和服务证书。").multilineTextAlignment(.center).padding()
+                Button("重新加载") { failed = false; reload += 1 }
+                Spacer()
+            } else {
+                CampusConsoleWeb(url:url,onError:{failed = true}).id(reload)
+            }
+        }
+        .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
+        .toolbar { ToolbarItem(placement:.navigationBarLeading) {
+            Button("返回") { dismiss() }.accessibilityIdentifier("campus.console.back")
+        } }
+    }
+}
+
+private struct CampusConsoleWeb: UIViewRepresentable {
+    let url: URL
+    let onError: () -> Void
+
+    func makeCoordinator() -> Delegate { Delegate(origin:url,onError:onError) }
+    func makeUIView(context:Context) -> WKWebView {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.preferences.javaScriptCanOpenWindowsAutomatically = false
+        let view = WKWebView(frame:.zero,configuration:config)
+        view.navigationDelegate = context.coordinator
+        view.load(URLRequest(url:url))
+        return view
+    }
+    func updateUIView(_ view:WKWebView,context:Context) {}
+
+    final class Delegate: NSObject, WKNavigationDelegate {
+        let origin: URL
+        let onError: () -> Void
+        init(origin:URL,onError:@escaping () -> Void) { self.origin = origin; self.onError = onError }
+
+        func webView(_ webView:WKWebView,decidePolicyFor action:WKNavigationAction,decisionHandler:@escaping (WKNavigationActionPolicy) -> Void) {
+            let url = action.request.url
+            let allowed = action.targetFrame?.isMainFrame == true && url?.scheme == "https" && url?.host == origin.host &&
+                (url?.port ?? 443) == (origin.port ?? 443) && url?.user == nil && url?.password == nil
+            decisionHandler(allowed ? .allow : .cancel)
+            if !allowed && action.navigationType == .other { onError() }
+        }
+        func webView(_ webView:WKWebView,didFailProvisionalNavigation navigation:WKNavigation!,withError error:Error) { onError() }
+        func webView(_ webView:WKWebView,didFail navigation:WKNavigation!,withError error:Error) { onError() }
     }
 }
 

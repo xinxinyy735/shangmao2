@@ -26,10 +26,10 @@ final class FlowUITests: XCTestCase {
         tap("campus.hub", app)
         for entry in ["campus.feedback","campus.admin"] {
             tap(entry, app)
-            let done = app.buttons.matching(NSPredicate(format:"(label == %@ OR label == %@) AND identifier != %@","完成","Done","campus.close")).firstMatch
-            XCTAssertTrue(done.waitForExistence(timeout:20))
+            let back = app.buttons["campus.console.back"]
+            XCTAssertTrue(back.waitForExistence(timeout:25))
             XCTAssertEqual(app.state,.runningForeground)
-            done.tap()
+            back.tap()
             let hub = app.buttons[entry]
             XCTAssertTrue(hub.waitForExistence(timeout:12))
         }
