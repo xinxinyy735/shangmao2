@@ -4,6 +4,8 @@ import android.app.*;
 import android.content.*;
 import android.net.Uri;
 import android.os.Handler;
+import android.os.Bundle;
+import android.os.IBinder;
 import android.text.InputType;
 import android.util.Base64;
 import android.widget.*;
@@ -39,6 +41,17 @@ final class CampusHub {
         try { activity.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url))); }
         catch (Exception e) { toast("未找到浏览器"); }
     }
+    private void openConsole(String url) {
+        // A browser Custom Tab preserves TLS warnings, file pickers and browser permissions.
+        // Use the platform protocol directly in this project, which builds without AndroidX.
+        Intent page = new Intent(Intent.ACTION_VIEW,Uri.parse(url));
+        Bundle options = new Bundle();
+        options.putBinder("android.support.customtabs.extra.SESSION",(IBinder)null);
+        page.putExtras(options);
+        page.putExtra("android.support.customtabs.extra.TITLE_VISIBILITY",1);
+        try { activity.startActivity(page); }
+        catch (ActivityNotFoundException e) { toast("未找到浏览器"); }
+    }
     void leave() {
         new AlertDialog.Builder(activity).setTitle("今日校园请假 · 辅导猫")
             .setItems(new String[]{"申请请假与查询记录","查看分享的假条","学校服务大厅"},(d,i)-> {
@@ -56,8 +69,8 @@ final class CampusHub {
         String base = code().split("#")[0];
         new AlertDialog.Builder(activity).setTitle(Uri.parse(base).getHost())
             .setItems(new String[]{"上传反馈与日志","手机控制台 · 发布公告与审查日志","检查公告","修改连接码","断开服务"},(d,i)-> {
-                if (i == 0) open(base+"/feedback");
-                if (i == 1) open(base+"/admin");
+                if (i == 0) openConsole(base+"/feedback");
+                if (i == 1) openConsole(base+"/admin");
                 if (i == 2) fetch(true);
                 if (i == 3) input(false);
                 if (i == 4) { prefs.edit().remove("code").apply(); toast("已断开"); }

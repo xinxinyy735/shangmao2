@@ -1,5 +1,6 @@
 import SwiftUI
 import CryptoKit
+import SafariServices
 
 struct CampusHub: View {
     let leave: Bool
@@ -48,20 +49,33 @@ struct CampusHub: View {
                     }
                     if let (base,_) = CampusNotice.config(CampusNotice.code), code == CampusNotice.code {
                         Section(header:Text(base.host ?? "")) {
-                            Link("上传反馈与日志",destination:base.appendingPathComponent("feedback"))
-                            Link("手机控制台 · 发布公告与审查日志",destination:base.appendingPathComponent("admin"))
+                            Button("上传反馈与日志") { openConsole(base.appendingPathComponent("feedback")) }
+                                .accessibilityIdentifier("campus.feedback")
+                            Button("手机控制台 · 发布公告与审查日志") { openConsole(base.appendingPathComponent("admin")) }
+                                .accessibilityIdentifier("campus.admin")
                             Button("断开服务",role:.destructive) { UserDefaults.standard.removeObject(forKey:"campus.connection"); code = ""; status = "已断开" }
                         }
                     }
                 }
             }.navigationTitle(leave ? "今日校园请假" : "公告与反馈")
-            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() } } }
+            .toolbar { ToolbarItem(placement:.confirmationAction) { Button("完成") { dismiss() }.accessibilityIdentifier("campus.close") } }
         }.navigationViewStyle(.stack)
+    }
+    private func openConsole(_ url:URL) {
+        guard var controller = CampusNotice.foregroundWindow?.rootViewController else { return }
+        while let presented = controller.presentedViewController { controller = presented }
+        guard !controller.isBeingDismissed && !(controller is SFSafariViewController) else { return }
+        controller.present(SFSafariViewController(url:url),animated:true)
     }
 }
 
 @MainActor enum CampusNotice {
     static var code: String { UserDefaults.standard.string(forKey:"campus.connection") ?? "" }
+    static var foregroundWindow: UIWindow? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            .filter { $0.activationState == .foregroundActive }
+            .flatMap { $0.windows }.first { $0.isKeyWindow }
+    }
     static func config(_ s:String) -> (URL,Data)? {
         let p = s.components(separatedBy:"#")
         guard p.count == 2, let base = URL(string:p[0]), base.scheme == "https", base.host != nil,
@@ -92,8 +106,7 @@ struct CampusHub: View {
                 let prefs = UserDefaults.standard
                 guard now < n.until, force || stamp != prefs.string(forKey:"campus.seen") else { done("暂无新公告"); return }
                 guard UIApplication.shared.applicationState == .active,
-                      let scene = UIApplication.shared.connectedScenes.compactMap({$0 as? UIWindowScene}).first(where:{$0.activationState == .foregroundActive}),
-                      var vc = scene.windows.first(where:{$0.isKeyWindow})?.rootViewController else { done("请回到前台"); return }
+                      var vc = foregroundWindow?.rootViewController else { done("请回到前台"); return }
                 while let presented = vc.presentedViewController { vc = presented }
                 guard !(vc is UIAlertController), !vc.isBeingDismissed, force || vc.presentingViewController == nil else { done("稍后重试"); return }
                 let alert = UIAlertController(title:n.title,message:n.body,preferredStyle:.alert)

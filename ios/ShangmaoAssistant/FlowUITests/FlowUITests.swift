@@ -12,10 +12,27 @@ final class FlowUITests: XCTestCase {
         app.launch()
         tap("campus.leave", app)
         XCTAssertTrue(app.textFields.firstMatch.waitForExistence(timeout:12))
-        tap("完成", app)
+        tap("campus.close", app)
         tap("campus.hub", app)
         XCTAssertTrue(app.secureTextFields.firstMatch.waitForExistence(timeout:12))
-        tap("完成", app)
+        tap("campus.close", app)
+    }
+
+    func testCampusConsoleStaysInApp() {
+        let app = XCUIApplication()
+        let dummy = Data(repeating:0,count:32).base64EncodedString()
+        app.launchArguments = ["-onboarding2171","YES","-remind.on","NO","-previewTab","4","-AppleLanguages","(zh-Hans)","-AppleLocale","zh_CN","-campus.connection","https://127.0.0.1:9#"+dummy]
+        app.launch()
+        tap("campus.hub", app)
+        for entry in ["campus.feedback","campus.admin"] {
+            tap(entry, app)
+            let done = app.buttons.matching(NSPredicate(format:"(label == %@ OR label == %@) AND identifier != %@","完成","Done","campus.close")).firstMatch
+            XCTAssertTrue(done.waitForExistence(timeout:20))
+            XCTAssertEqual(app.state,.runningForeground)
+            done.tap()
+            let hub = app.buttons[entry]
+            XCTAssertTrue(hub.waitForExistence(timeout:12))
+        }
     }
 
     private func launch(_ scenario:String) -> XCUIApplication {
