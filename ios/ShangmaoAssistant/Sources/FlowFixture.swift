@@ -97,6 +97,13 @@ enum FlowFixture {
             <label><input type="checkbox" name="two">C. 四</label></div></div>
             <p id="result">尚未选择</p>
             """
+        case "list" where scenario == "followWork":
+            page = """
+            <p>演示作业列表</p>
+            <a href="https://mooc1.chaoxing.com/mooc2/work/view?workId=1">本班作业详情</a>
+            <a href="https://mooc1.chaoxing.com/mooc2/work/list?courseId=42&amp;classId=99">其他班级作业</a>
+            """
+        case "view" where scenario == "followWork": page = "<p>演示作业详情</p>"
         case "getAllWork": page = "<p>旧版作业列表</p>"
         case "preSign" where scenario == "legacy" && emptySign:
             emptySign = false

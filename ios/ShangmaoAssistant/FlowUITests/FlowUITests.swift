@@ -149,8 +149,33 @@ final class FlowUITests: XCTestCase {
         XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:35))
         XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
         XCTAssertFalse(app.buttons["cx.solve"].exists)
+        tap("cx.retryPage",app)
+        XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:35))
+        XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
         tap("cx.back",app)
         XCTAssertTrue(app.buttons["cx.course"].waitForExistence(timeout:20))
+    }
+
+    func testWorkChecksLaterNavigation() {
+        let app = launch("followWork")
+        tap("cx.module.作业",app)
+        tap("cx.course",app)
+        expectPage("演示作业列表",app)
+        let detail = app.webViews.links["本班作业详情"].firstMatch
+        XCTAssertTrue(detail.waitForExistence(timeout:15))
+        detail.tap()
+        expectPage("演示作业详情",app)
+        tap("cx.back",app)
+        expectPage("演示作业列表",app)
+        let wrong = app.webViews.links["其他班级作业"].firstMatch
+        XCTAssertTrue(wrong.waitForExistence(timeout:15))
+        wrong.tap()
+        XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:25))
+        XCTAssertTrue(app.staticTexts["此页无法确认为本班作业，请重试或返回课程列表。"].exists)
+        XCTAssertFalse(app.webViews.links["本班作业详情"].exists)
+        XCTAssertFalse(app.buttons["cx.solve"].exists)
+        tap("cx.retryPage",app)
+        expectPage("演示作业列表",app)
     }
 
     private func expectWash(_ scenario:String,_ expectedStatus:String) {

@@ -94,6 +94,24 @@ async function checkRoutes(p, ev, set) {
     await set('<main><button>现场验证</button></main>');
     assert.equal(await find('page'),'ready');
   });
+  await check('recheck subsequent pages without navigating away from them',async()=>{
+    const scope = ['作业',home,'opened'];
+    await p.goto(work);
+    await set('<p>本班作业</p>');
+    assert.equal(await find(scope),'handled');
+    await p.goto(work.replace('&classId=10',''));
+    assert.equal(await find(scope),'');
+    await p.goto('https://mooc1.chaoxing.com/mooc2/work/view?workId=1');
+    await set('<p>作业详情</p>');
+    assert.equal(await find(scope),'handled');
+    assert.equal(await find(['作业',home,'entry']),'');
+    await p.goto('https://mooc1.chaoxing.com/mooc2/work/view?workId=1&classId=99');
+    assert.equal(await find(scope),'');
+    await p.goto(home);
+    await set('<button class="zy" onclick="this.remove()">作业</button>');
+    assert.equal(await find(scope),'');
+    assert.equal(await p.locator('button.zy').count(),1);
+  });
   await p.goto(home);
   const detail='/mooc2-ans/mycourse/studentstudy?courseId=42&clazzid=10&chapterId=9';
   await check('verified course iframe',async()=>{

@@ -73,7 +73,7 @@
   }
   // Compare all aliases, including duplicates, with the user's original class
   // even if an intermediate frame or a redirect has changed the current URL.
-  const [target, original] = Array.isArray(mode) ? mode : [mode, ""];
+  const [target, original, stage] = Array.isArray(mode) ? mode : [mode, "", ""];
   const visible = el => !el.getClientRects || (el.getClientRects().length > 0 &&
     el.ownerDocument.defaultView.getComputedStyle(el).visibility !== "hidden");
   function pageState(doc) {
@@ -123,11 +123,14 @@
     const listPath = work ? /\/(?:mooc2\/work\/list|work\/getAllWork)\/?$/i : /\/mooc2\/exam\/exam-list\/?$/i;
     const detailPath = work ? /\/(?:mooc2\/work\/(?:dowork|view)|work\/doHomeWorkNew)\/?$/i :
       /\/(?:mooc2\/exam\/preview|exam\/test(?:\/examcode\/examnotes|\/reVersionTestStartNew)?)\/?$/i;
-    if (listPath.test(here.pathname) || detailPath.test(here.pathname)) {
+    const isList = listPath.test(here.pathname), isDetail = detailPath.test(here.pathname);
+    if (isList || isDetail) {
+      if (original && ((isList && !matches(here,true)) || (isDetail && stage !== "opened"))) return "";
       if (!trusted(here) || document.querySelector?.('[id^="cur"] a.clicktitle, .posCatalog_select .posCatalog_name, .chapter_unit li a.clicktitle, .menulist-menu-title[id^="cur"]')) return "";
       if (document.body && pageState(document) !== "ready") return "";
       return "handled";
     }
+    if (stage === "opened") return "";
     const shell = /\/(?:mycourse\/(?:stu|studentcourse|studentstudy)|fanyav3)\/?$/i.test(here.pathname);
     if (shell && trusted(here)) {
       const docs = [document];

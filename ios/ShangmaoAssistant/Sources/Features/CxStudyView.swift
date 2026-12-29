@@ -88,10 +88,12 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     var inLesson:Bool { targetModule == .course && !overview && !items.isEmpty }
     @Published private(set) var checkingPage = false
     var covered:Bool { routing || checkingPage }
+    var canReadAssessment:Bool { targetModule?.ai == true && assessmentOpened && !covered }
     private var entryPage:String?
     private var triedCourseMenu = false
     private var triedFrame = false
     private var directTried = false
+    private var assessmentOpened = false
     private var routeHops = 0
     var visibleItems:[Int] {
         items.indices.filter { i in
@@ -147,14 +149,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         let assessment = module == .work || module == .exam
         let address = assessment ? item.classHome : item.url
         guard let url = address, !url.isEmpty, url != home else { status = "课程信息不完整，请刷新课程。"; return }
-        open(url,course:module == .course)
-        targetCourse = item
-        targetModule = module
-        courseTitle = item.name
-        overview = module == .course
-        startWhenReady = start && overview
-        routing = assessment
-        if assessment { menu = module.rawValue }
+        open(url,course:item,module:module,start:start)
     }
 
     func reloadActivities() {
@@ -178,6 +173,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         checkingPage = false
         entryPage = nil
         directTried = false
+        assessmentOpened = false
         triedCourseMenu = false
         triedFrame = false
         routeHops = 0
@@ -283,7 +279,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
 
     func fillChoices(_ lines:String) {
-        guard targetModule?.ai == true, let data = try? JSONEncoder().encode(lines) else { return }
+        guard canReadAssessment, let data = try? JSONEncoder().encode(lines) else { return }
         let ticket = generation
         let source = script("cx-choice").replacingOccurrences(of:"__ANSWERS__",with:String(decoding:data,as:UTF8.self))
         web?.evaluateJavaScript(source) { [weak self] value,_ in
@@ -293,6 +289,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
     func selectedText(_ receive:@escaping (String)->Void) {
+        guard canReadAssessment else { return }
         evaluateMenu("question",receive)
     }
     private func evaluateMenu(_ title:String,_ receive:@escaping (String)->Void) {
@@ -300,7 +297,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         // Keep the original class through nested menus and HTTP redirects.
         let encoded:Data?
         if let home = targetCourse?.classHome, title != "question" {
-            encoded = try? JSONEncoder().encode([title,home])
+            encoded = try? JSONEncoder().encode([title,home,assessmentOpened ? "opened" : "entry"])
         } else {
             encoded = try? JSONEncoder().encode(title)
         }
@@ -468,16 +465,23 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         #endif
     }
 
-    func open(_ address: String, course:Bool = false) {
+    func open(_ address:String, course:CxItem? = nil, module:CxModule? = nil, start:Bool = false) {
         guard let url = URL(string: address), url.scheme == "https" else { return }
         nextRequest()
+        targetCourse = course
+        targetModule = module
+        courseTitle = course?.name ?? ""
+        overview = module == .course
+        startWhenReady = start && overview
+        routing = module?.ai == true
+        if routing { menu = module?.rawValue ?? "" }
         if address == home || address == login { attendance = nil }
         checkingPage = address == notices || attendance != nil
         entryPage = checkingPage ? address : nil
         if web == nil || !browsing || address == home || address == login || checkingPage {
             web?.navigationDelegate = nil
             web?.stopLoading()
-            web = makeWeb(course:course)
+            web = makeWeb(course:module == .course)
         }
         if address != home && address != login { checkingNotices = address == notices }
         guard let browser = web else { return }
@@ -493,6 +497,13 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             reloadActivities()
             return
         }
+        #if TGU_UI_TESTS && targetEnvironment(simulator)
+        if view === web, action.navigationType == .linkActivated, let url = action.request.url {
+            decisionHandler(.cancel)
+            pending = load(url,in:view)
+            return
+        }
+        #endif
         decisionHandler(.allow)
     }
     private func script(_ name: String) -> String {
@@ -509,7 +520,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         guard webView === web && browsing else { return }
         pending = navigation
-        if let target = targetModule, target.ai, isChapter(webView.url) {
+        if let target = targetModule, target.ai {
             routing = true
             menu = target.rawValue
         }
@@ -547,6 +558,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         evaluateMenu(target) { [weak self] address in
             guard let self = self, self.routing else { return }
             if address == "handled" {
+                self.assessmentOpened = true
                 self.routing = false
                 self.busy = false
                 self.status = ""
@@ -554,11 +566,16 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 return
             }
             var destination = address
-            if destination.isEmpty && attempt < 8 {
+            if (destination.isEmpty || self.assessmentOpened) && attempt < 8 {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in
                     guard let self = self, ticket == self.generation else { return }
                     self.route(target,attempt:attempt+1)
                 }
+                return
+            }
+            if self.assessmentOpened {
+                self.busy = false
+                self.status = "此页无法确认为本班(target)，请重试或返回课程列表。"
                 return
             }
             if destination.isEmpty && target == "考试" && !self.directTried {
@@ -583,7 +600,6 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         guard navigation === pending else { return }
         guard webView === web && browsing else { return }
-        busy = false
         let host = webView.url?.host ?? ""
         let path = webView.url?.lastPathComponent.lowercased() ?? ""
         if host.hasPrefix("passport") || webView.url?.absoluteString == home {
@@ -592,13 +608,12 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             overview = false
             routing = false
             checkingPage = false
+            targetCourse = nil
+            targetModule = nil
+            busy = false
             status = "登录完成后点「" + (checkingNotices ? "通知中心" : "课程列表") + "」"
         } else if checkingPage {
             verifyPage()
-        } else if let target = targetModule, target.ai, isChapter(webView.url) {
-            routing = true
-            menu = target.rawValue
-            route(menu)
         } else if routing {
             route(menu)
         } else if targetModule == .course && ["studentcourse","stu","fanyav3"].contains(path) {
@@ -607,7 +622,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         } else if targetModule == .course {
             startWhenReady = false
             overview = false
+            busy = false
             observeLesson()
+        } else {
+            busy = false
         }
     }
     func webViewWebContentProcessDidTerminate(_ view:WKWebView) {
@@ -638,8 +656,25 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
 
 private struct CxBrowser: UIViewRepresentable {
     let web: WKWebView
-    func makeUIView(context: Context) -> WKWebView { web }
-    func updateUIView(_ uiView: WKWebView, context: Context) {}
+    let concealed: Bool
+
+    func makeUIView(context: Context) -> UIView {
+        let host = UIView()
+        web.frame = host.bounds
+        web.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+        host.addSubview(web)
+        setConcealed(in:host)
+        return host
+    }
+
+    func updateUIView(_ uiView:UIView, context:Context) { setConcealed(in:uiView) }
+
+    private func setConcealed(in host:UIView) {
+        // Hide the WebKit accessibility tree while the native overlay is visible.
+        host.accessibilityElementsHidden = concealed
+        web.accessibilityElementsHidden = concealed
+        web.isHidden = concealed
+    }
 }
 
 struct CxStudyView: View {
@@ -865,7 +900,7 @@ struct CxStudyView: View {
                     }
                 }.padding(.horizontal)
                 if session.busy { ProgressView() }
-                if module.ai && !session.routing {
+                if module.ai && session.canReadAssessment {
                     Text("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。")
                         .font(.caption).foregroundColor(.secondary).padding(.horizontal)
                 }
@@ -875,8 +910,7 @@ struct CxStudyView: View {
             }
             ZStack {
                 if session.browsing, let browser = session.web {
-                    CxBrowser(web:browser).id(ObjectIdentifier(browser))
-                        .opacity(session.overview || session.covered ? 0 : 1)
+                    CxBrowser(web:browser,concealed:session.overview || session.covered).id(ObjectIdentifier(browser))
                         .allowsHitTesting(!session.overview && !session.covered)
                         .accessibilityHidden(session.overview || session.covered)
                     if session.overview { chapterList }
@@ -906,7 +940,7 @@ struct CxStudyView: View {
                         else { session.reloadActivities() }
                     }.accessibilityIdentifier("cx.back")
                     Spacer()
-                    if module.ai && !session.routing {
+                    if module.ai && session.canReadAssessment {
                         Button("识题并作答") {
                             session.selectedText { value in
                                 if value.isEmpty { session.status = "未识别到文本题，请选中题目和选项或手动输入。" }
