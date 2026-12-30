@@ -68,6 +68,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var checkingNotices = false
     private var menu = ""
     private var timeout: DispatchWorkItem?
+    private var assessmentDeadline: UUID?
 
     private lazy var cookies = WKWebsiteDataStore.default()
     let login = "https://passport2.chaoxing.com/mlogin?fid=&newversion=true&refer=https%3A%2F%2Fv8.chaoxing.com%2F"
@@ -116,6 +117,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         routing = true
         menu = targetModule?.rawValue ?? ""
         busy = true
+        startAssessmentDeadline()
         pending = load(url,in:browser)
         return true
     }
@@ -174,6 +176,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         playlist.removeAll()
         generation += 1
         timeout?.cancel()
+        assessmentDeadline = nil
         cancelRead()
         pending = nil
         menu = ""
@@ -486,7 +489,10 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         overview = module == .course
         startWhenReady = start && overview
         routing = module?.ai == true
-        if routing { menu = module?.rawValue ?? "" }
+        if routing {
+            menu = module?.rawValue ?? ""
+            startAssessmentDeadline()
+        }
         if address == home || address == login { attendance = nil }
         checkingPage = address == notices || attendance != nil
         entryPage = checkingPage ? address : nil
@@ -533,6 +539,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard webView === web && browsing else { return }
         pending = navigation
         if let target = targetModule, target.ai {
+            if !routing { startAssessmentDeadline() }
             routing = true
             menu = target.rawValue
         }
@@ -563,11 +570,21 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
+    private func startAssessmentDeadline() {
+        let id = UUID()
+        assessmentDeadline = id
+        DispatchQueue.main.asyncAfter(deadline:.now()+22) { [weak self] in
+            guard let self = self, self.routing, self.assessmentDeadline == id else { return }
+            self.failAssessment("学习通页面响应超时，请重试或返回课程列表。")
+        }
+    }
+
     private func failAssessment(_ message:String) {
         web?.navigationDelegate = nil
         web?.stopLoading()
         web = nil
         pending = nil
+        assessmentDeadline = nil
         busy = false
         status = message
     }
@@ -585,6 +602,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                     self.assessmentList = URL(string:String(address.dropFirst(5)))
                 }
                 self.routing = false
+                self.assessmentDeadline = nil
                 self.busy = false
                 self.status = ""
                 self.menu = ""
@@ -630,6 +648,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             items = []
             overview = false
             routing = false
+            assessmentDeadline = nil
             checkingPage = false
             targetCourse = nil
             targetModule = nil
@@ -656,8 +675,9 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             generation += 1
             watching += 1
             startWhenReady = false
-            busy = false
-            status = "学习通页面已关闭，请重新加载。"
+            let message = "学习通页面已关闭，请重新加载。"
+            if routing { failAssessment(message) }
+            else { busy = false; status = message }
         }
     }
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {

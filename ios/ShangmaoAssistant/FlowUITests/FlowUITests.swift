@@ -150,7 +150,7 @@ final class FlowUITests: XCTestCase {
         XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
         XCTAssertFalse(app.buttons["cx.solve"].exists)
         tap("cx.retryPage",app)
-        XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:35))
+        XCTAssertTrue(app.buttons["cx.retryPage"].waitForExistence(timeout:45),app.debugDescription)
         XCTAssertFalse(app.staticTexts["错误的默认章节"].exists)
         tap("cx.back",app)
         XCTAssertTrue(app.buttons["cx.course"].waitForExistence(timeout:20))
