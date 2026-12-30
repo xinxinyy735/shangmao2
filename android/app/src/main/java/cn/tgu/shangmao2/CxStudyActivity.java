@@ -46,6 +46,11 @@ public final class CxStudyActivity extends CampusScreen {
     private FrameLayout browser;
     private TextView retryPage, solve;
     private String entryPage;
+    private static final int SIGN_LOCATION=432;
+    private GeolocationPermissions.Callback signLocation;
+    private android.app.AlertDialog signLocationDialog;
+    private String signLocationOrigin;
+    private int signLocationTicket;
     private boolean covered(){ return routing || checkingPage; }
     private void retry(){
         if((overview||routing) && selectedCourse!=null)openClass(selectedCourse);
@@ -73,7 +78,7 @@ public final class CxStudyActivity extends CampusScreen {
             if(ticket!=generation || isDestroyed() || !checkingPage || failed)return;
             if("\"ready\"".equals(raw)){
                 checkingPage=false;
-                status.setText(module==4?"请按课堂要求本人签到。":"通知中心");
+                status.setText(module==4?"请按课堂要求本人签到。扫码、定位或手势无法完成时，请打开学习通。":"通知中心");
                 showContent();
             } else if(attempt<8 && !"\"json\"".equals(raw)){
                 web.postDelayed(()->{
@@ -119,8 +124,8 @@ public final class CxStudyActivity extends CampusScreen {
                 if(item instanceof String)value=(String)item;
             }catch(Exception ignored){}
             if(selection) {
-                if(value.isEmpty()) status.setText("未识别到文本题，请选中题目和选项或手动输入。");
-                else if("__SM_TOO_LONG__".equals(value))status.setText("题目超过 12000 字，请分段选中后再识别。");
+                if(value.isEmpty()) status.setText("未识别到文本题。请在列表中打开具体题页，等题目加载后再试。");
+                else if("__SM_TOO_LONG__".equals(value))status.setText("本页识别内容超过 12000 字。如有分页，请逐页打开后识别。");
                 else answer(value);
             } else if("handled".equals(value) || value.startsWith("list:https://")) {
                 assessmentOpened=true;
@@ -128,7 +133,7 @@ public final class CxStudyActivity extends CampusScreen {
                 if(!showingAssessmentDetail)assessmentList=value.substring(5);
                 routing=false;
                 showContent();
-                status.setText("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。");
+                status.setText("打开题页后可直接识题。将题目发给已配置的模型，可能产生费用。请遵守课程规则。");
             } else if((!value.startsWith("https://") || assessmentOpened) && attempt<8){
                 web.postDelayed(()->{if(ticket==generation && !isDestroyed() && routing)readMenu(mode,false,attempt+1);},600);
             } else if(assessmentOpened){
@@ -181,8 +186,9 @@ public final class CxStudyActivity extends CampusScreen {
         nav = Ui.row(this);
         action(nav,"登录",() -> load(LOGIN));
         refresh=action(nav,module==1?"通知中心":"刷新课程",()->load(module==1?NOTICE:LIST));
-        if(module==0)action(nav,"计分请用学习通",this::launchCx);
-        if(ai())action(nav,"AI 答题",()->answer(""));
+        if(module==0)action(nav,"打开学习通",this::launchCx);
+        if(module==4)action(nav,"打开学习通",this::openOfficialSign);
+        if(ai())solve=action(nav,"识题并作答",()->readMenu("question",true,0));
 
         root.addView(nav);
         status = Ui.text(this,14,Ui.sub(this),false);
@@ -207,11 +213,7 @@ public final class CxStudyActivity extends CampusScreen {
         browser.addView(retryPage,new FrameLayout.LayoutParams(dp(144),dp(46),android.view.Gravity.CENTER));
         tools = Ui.row(this);
         back=action(tools,"返回",this::onBackPressed);
-        if(ai()){
-            solve=action(tools,"识题并作答",()->readMenu("question",true,0));
-            solve.setTextSize(12);
-        }
-        else if(module==0) chapterOptions=action(tools,"选项",()->{
+        if(module==0) chapterOptions=action(tools,"选项",()->{
             if(overview)pickProjects(selectedCourse);
             else checkChapters();
         });
@@ -230,7 +232,13 @@ public final class CxStudyActivity extends CampusScreen {
         settings.setDisplayZoomControls(false);
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
-        web.setWebChromeClient(new WebChromeClient());
+        settings.setGeolocationEnabled(module==4);
+        web.setWebChromeClient(new WebChromeClient(){
+            @Override public void onGeolocationPermissionsShowPrompt(String origin,GeolocationPermissions.Callback callback){
+                requestSignLocation(origin,callback);
+            }
+            @Override public void onGeolocationPermissionsHidePrompt(){finishSignLocation(false);}
+        });
         CookieManager.getInstance().setAcceptCookie(true);
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView view, String url) {
@@ -242,6 +250,7 @@ public final class CxStudyActivity extends CampusScreen {
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 if (!browsing) return;
+                finishSignLocation(false);
                 if (isDataPage(url)) { load(LIST); return; }
                 generation++;
                 openingLesson=false;
@@ -444,6 +453,7 @@ public final class CxStudyActivity extends CampusScreen {
                     return;
                 }
                 boolean playing=state.startsWith("视频播放中") || state.startsWith("视频已暂停");
+                boolean waitingForPlayer=state.equals("正在加载播放器…");
                 if(attempt>=5 && state.startsWith("仍在目录")){
                     playlist.clear();
                     autoPlay=false;
@@ -453,8 +463,12 @@ public final class CxStudyActivity extends CampusScreen {
                     readChapters(0);
                     return;
                 }
+                if(waitingForPlayer && attempt>=45){
+                    status.setText("播放器加载超时，请重新加载或打开学习通。");
+                    return;
+                }
                 if(playing || attempt>=3)status.setText(state);
-                if(playing || attempt<10)observeLesson(attempt+1);
+                if(playing || waitingForPlayer || attempt<10)observeLesson(attempt+1);
             });
         },attempt==0?450:1200);
     }
@@ -660,6 +674,77 @@ public final class CxStudyActivity extends CampusScreen {
         else android.widget.Toast.makeText(this,"请先安装学习通",android.widget.Toast.LENGTH_SHORT).show();
     }
 
+    private boolean isSignPage(Uri url){
+        return url!=null && "https".equals(url.getScheme()) && "mobilelearn.chaoxing.com".equals(url.getHost()) &&
+                url.getPort()==-1 && url.getUserInfo()==null && "/newsign/preSign".equals(url.getPath());
+    }
+
+    private boolean mayUseSignLocation(String origin){
+        if(module!=4 || !browsing || attendance==null || failed || entryPage==null || web.getUrl()==null)return false;
+        if(!"https://mobilelearn.chaoxing.com".equals(origin) && !"https://mobilelearn.chaoxing.com/".equals(origin))return false;
+        return isSignPage(Uri.parse(entryPage)) && isSignPage(Uri.parse(web.getUrl()));
+    }
+
+    private void requestSignLocation(String origin,GeolocationPermissions.Callback callback){
+        if(signLocation!=null || !mayUseSignLocation(origin)){callback.invoke(origin,false,false);return;}
+        signLocation=callback;
+        signLocationOrigin=origin;
+        signLocationTicket=generation;
+        signLocationDialog=new android.app.AlertDialog.Builder(this)
+                .setMessage("是否允许本次学习通签到页使用你的当前位置？")
+                .setNegativeButton("不允许",(dialog,which)->finishSignLocation(false))
+                .setOnCancelListener(dialog->finishSignLocation(false))
+                .setPositiveButton("允许本次",(dialog,which)->{
+                    if(signLocation==null || signLocationTicket!=generation || !mayUseSignLocation(origin)){
+                        finishSignLocation(false);return;
+                    }
+                    if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED){
+                        finishSignLocation(true);
+                    } else requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                            android.Manifest.permission.ACCESS_FINE_LOCATION},SIGN_LOCATION);
+                }).show();
+    }
+
+    private void finishSignLocation(boolean allow){
+        GeolocationPermissions.Callback callback=signLocation;
+        String origin=signLocationOrigin;
+        signLocation=null;
+        signLocationOrigin=null;
+        if(signLocationDialog!=null){signLocationDialog.dismiss();signLocationDialog=null;}
+        if(callback!=null)callback.invoke(origin,allow && signLocationTicket==generation && mayUseSignLocation(origin),false);
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode,String[] permissions,int[] grantResults){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults);
+        if(requestCode!=SIGN_LOCATION || signLocation==null)return;
+        boolean granted=checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED;
+        if(!granted && signLocationTicket==generation) status.setText("定位权限未开启。可以允许定位后重试，或在学习通 App 签到。");
+        finishSignLocation(granted);
+    }
+
+    private void openOfficialSign() {
+        Uri page=entryPage==null?null:Uri.parse(entryPage);
+        if(isSignPage(page)){
+            android.content.Intent activity=new android.content.Intent(android.content.Intent.ACTION_VIEW,page)
+                    .addCategory(android.content.Intent.CATEGORY_BROWSABLE).setPackage("com.chaoxing.mobile");
+            try { startActivity(activity); return; } catch(android.content.ActivityNotFoundException ignored){}
+        }
+        android.content.Intent official=getPackageManager().getLaunchIntentForPackage("com.chaoxing.mobile");
+        String message=official==null?"请安装学习通 App，并在同一课程的签到活动中完成验证。":
+                "打开学习通后，请进入同一课程的签到活动。";
+        if(official!=null){
+            android.widget.Toast.makeText(this,message,android.widget.Toast.LENGTH_LONG).show();
+            startActivity(official);
+        } else if(isSignPage(page)){
+            new android.app.AlertDialog.Builder(this).setMessage(message).setNegativeButton("取消",null)
+                    .setPositiveButton("在浏览器打开签到页",(dialog,which)->{
+                        try { startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW,page)); }
+                        catch(android.content.ActivityNotFoundException ignored){status.setText(message);}
+                    }).show();
+        } else status.setText(message);
+    }
+
     private void openClass(JSONObject row) {
         String url = row.optString(ai()?"classHome":"url","");
         if(url.isEmpty() || HOME.equals(url) || module==4){status.setText(module==4?"缺少班级信息，请刷新课程。":"课程信息不完整，请刷新课程。");return;}
@@ -672,7 +757,7 @@ public final class CxStudyActivity extends CampusScreen {
         web.setVisibility(visible ? View.VISIBLE : View.INVISIBLE);
         web.setImportantForAccessibility(visible ? View.IMPORTANT_FOR_ACCESSIBILITY_AUTO : View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         retryPage.setVisibility(failed && covered()?View.VISIBLE:View.GONE);
-        if(solve!=null)solve.setVisibility(visible && selectedCourse!=null?View.VISIBLE:View.GONE);
+        if(solve!=null)solve.setVisibility(visible && assessmentOpened && selectedCourse!=null?View.VISIBLE:View.GONE);
         chapterScroll.setVisibility(overview?View.VISIBLE:View.GONE);
         back.setText(inLesson()?"返回目录":"返回");
         if(chapterOptions!=null) chapterOptions.setText(overview?"选项":"章节进度");
@@ -683,6 +768,7 @@ public final class CxStudyActivity extends CampusScreen {
     private void load(String url) { load(url,null); }
 
     private void load(String url, JSONObject course) {
+        finishSignLocation(false);
         generation++;
         cancelRead();
         failed=overview=routing=directTried=triedCourseMenu=triedFrame=assessmentOpened=showingAssessmentDetail=false;
@@ -804,6 +890,7 @@ public final class CxStudyActivity extends CampusScreen {
         else reloadActivities();
     }
     @Override protected void onDestroy() {
+        finishSignLocation(false);
         generation++;
         cancelRead();
         web.stopLoading();

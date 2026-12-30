@@ -9,6 +9,7 @@ const source = name => {
   return ios;
 };
 const menu = source('menu').replace('__MODE__','"question"');
+const selection = source('menu').replace('__MODE__','"selection"');
 const choices = lines => source('choice').replace('__ANSWERS__',()=>JSON.stringify(lines));
 const status = source('lesson').replace('__START__','true');
 const tasks = source('tasks');
@@ -188,8 +189,12 @@ async function test(type, options) {
     await ev(menu);
     assert.equal(await ev(choices('【第1题】A;alert(0)')),0);
     await ev('window.getSelection().selectAllChildren(document.querySelector(".TiMu p"))');
-    assert.equal(await ev(menu),'1 + 1 等于几？');
+    assert.equal(await ev(selection),'1 + 1 等于几？');
     assert.equal(await ev(choices(pair)),0);
+    await set('<section class="questionBox">'+exam+'</section>');
+    await ev('window.getSelection().selectAllChildren(document.querySelector(".TiMu p"))');
+    assert.equal(await ev(menu),text);
+    assert.equal(await ev(choices(pair)),2);
     await set('<div class="TiMu">'+ '题'.repeat(12001)+'</div>');
     assert.equal(await ev(menu),'__SM_TOO_LONG__');
     await set('<div id="cur1"><a class="clicktitle" onclick="document.body.innerHTML=\'课件正文\'">课件</a></div>');
@@ -207,11 +212,14 @@ async function test(type, options) {
     assert.match(await ev(status),/暂无内容/);
     await set('<iframe src="https://mooc2.chaoxing.com/knowledge/cards"></iframe>');
     assert.match(await ev(status),/内嵌/);
+    await set('<video width=320 height=180></video>');
+    assert.match(await ev(status),/正在加载播放器/);
     await set('<video width=320 height=180></video><div class="TiMu">互动题</div>');
     await ev('window.count=0;window.v=document.querySelector("video");v.play=()=>{window.count++};Object.defineProperty(v,"currentSrc",{value:"sample"})');
     assert.match(await ev(status),/互动/);
     assert.equal(await ev('count'),0);
     await ev('document.querySelector(".TiMu").remove()');
+    await p.evaluate(()=>document.body.insertAdjacentHTML('afterbegin','<video width="320" height="180"></video>'));
     await ev(status);await ev(status);
     assert.equal(await ev('count'),1);
     await ev('Object.defineProperties(v,{paused:{value:false},duration:{value:10},currentTime:{value:6}})');

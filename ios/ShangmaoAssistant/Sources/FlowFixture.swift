@@ -84,9 +84,14 @@ enum FlowFixture {
               }
             </script>
             """
-        case "list" where scenario == "solve", "exam-list" where scenario == "solve":
+        case "list" where scenario == "solve":
+            page = #"<a href="https://mooc1.chaoxing.com/mooc2/work/view?workId=1">打开试题</a>"#
+        case "exam-list" where scenario == "solve":
+            page = #"<a href="https://mooc1.chaoxing.com/exam-ans/mooc2/exam/preview?examId=1">打开试题</a>"#
+        case "view" where scenario == "solve", "preview" where scenario == "solve":
             page = """
             <div>模拟账号（不得传给模型）</div>
+            <section class="questionBox">
             <div class="TiMu"><p>1 + 1 等于几？</p>
             <label><input type="radio" name="one" onchange="document.getElementById('result').textContent='首题已选二'">A. 二</label>
             <label><input type="radio" name="one">B. 三</label>
@@ -95,6 +100,7 @@ enum FlowFixture {
             <label><input type="checkbox" name="two">A. 零</label>
             <label><input type="checkbox" name="two">B. 一</label>
             <label><input type="checkbox" name="two">C. 四</label></div></div>
+            </section>
             <p id="result">尚未选择</p>
             """
         case "list" where scenario == "followWork":

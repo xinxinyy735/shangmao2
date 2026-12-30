@@ -90,6 +90,9 @@ final class FlowUITests: XCTestCase {
         for name in ["作业","考试"] {
             tap("cx.module." + name,app)
             tap("cx.course",app)
+            let entry = app.webViews.links["打开试题"].firstMatch
+            XCTAssertTrue(entry.waitForExistence(timeout:25))
+            entry.tap()
             expectPage("尚未选择",app)
             tap("cx.solve",app)
             let fill = app.buttons["cx.fill"].firstMatch
@@ -109,6 +112,7 @@ final class FlowUITests: XCTestCase {
             if name != "通知" { tap("cx.course",app) }
             if name == "签到" { tap("cx.activity",app) }
             expectPage(page,app)
+            if name == "签到" { XCTAssertTrue(app.buttons["cx.openOfficialSign"].exists) }
             tap("cx.close",app)
         }
     }

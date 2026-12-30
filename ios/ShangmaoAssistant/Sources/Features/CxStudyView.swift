@@ -90,6 +90,11 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     @Published private(set) var checkingPage = false
     var covered:Bool { routing || checkingPage }
     var canReadAssessment:Bool { targetModule?.ai == true && assessmentOpened && !covered }
+    var signPage: URL? {
+        guard attendance != nil, let page = entryPage, let url = URL(string:page),
+              url.host == "mobilelearn.chaoxing.com", url.path == "/newsign/preSign" else { return nil }
+        return url
+    }
     private var entryPage:String?
     private var triedCourseMenu = false
     private var triedFrame = false
@@ -303,7 +308,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             self.status = count > 0 ? "已填入 "+String(count)+" 道选择题，请逐题核对。未交卷。" : "没有可匹配的空白选项，请手动核对。"
         }
     }
-    func selectedText(_ receive:@escaping (String)->Void) {
+    func recognizeQuestions(_ receive:@escaping (String)->Void) {
         guard canReadAssessment else { return }
         evaluateMenu("question",receive)
     }
@@ -390,6 +395,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                     return
                 }
                 let playing = state.hasPrefix("视频播放中") || state.hasPrefix("视频已暂停")
+                let waitingForPlayer = state == "正在加载播放器…"
                 if attempt >= 5 && state.hasPrefix("仍在目录") {
                     self.playlist = []
                     self.autoPlay = false
@@ -398,8 +404,12 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                     self.readTasks()
                     return
                 }
+                if waitingForPlayer && attempt >= 45 {
+                    self.status = "播放器加载超时，请重新加载或打开学习通。"
+                    return
+                }
                 if playing || attempt >= 3 { self.status = state }
-                if playing || attempt < 10 { self.observeLesson(attempt+1) }
+                if playing || waitingForPlayer || attempt < 10 { self.observeLesson(attempt+1) }
             }
         }
     }
@@ -557,7 +567,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
             if state == "ready" {
                 self.checkingPage = false
                 self.busy = false
-                self.status = self.attendance == nil ? "" : "请按课堂要求本人签到。"
+                self.status = self.attendance == nil ? "" : "请按课堂要求本人签到。扫码、定位或手势无法完成时，请打开学习通。"
             } else if state != "json" && attempt < 8 {
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.6) { [weak self] in
                     guard let self = self, self.generation == ticket, self.checkingPage else { return }
@@ -787,7 +797,7 @@ struct CxStudyView: View {
                         }
                     }.controlSize(.large).font(.subheadline.weight(.medium))
                     if session.attendance != nil {
-                        Link("学习通 App",destination:URL(string:"https://apps.apple.com/cn/app/id977946724")!)
+                        Link("学习通 App（App Store）",destination:Self.cxAppStore)
                     }
                 }
             }
@@ -929,6 +939,28 @@ struct CxStudyView: View {
         }
     }
 
+    private static let cxAppStore = URL(string:"https://apps.apple.com/cn/app/id977946724")!
+    @State private var showSignOptions = false
+
+    private func recognizeAssessment() {
+        session.recognizeQuestions { value in
+            if value.isEmpty { session.status = "未识别到文本题。请在列表中打开具体题页，等题目加载后再试。" }
+            else if value == "__SM_TOO_LONG__" { session.status = "本页识别内容超过 12000 字。如有分页，请逐页打开后识别。" }
+            else {
+                question = value
+                answer = ""
+                answerRequest = AnswerRequest(captured:value)
+            }
+        }
+    }
+
+    private func openOfficialSign() {
+        guard let url = session.signPage else { return }
+        UIApplication.shared.open(url,options:[.universalLinksOnly:true]) { opened in
+            if !opened { showSignOptions = true }
+        }
+    }
+
     var body: some View {
         VStack(spacing: 10) {
             HStack {
@@ -943,19 +975,22 @@ struct CxStudyView: View {
                     Button(module == .notice ? "通知中心" : "课程列表") {
                         if module == .notice { session.open(session.notices) } else { search = ""; session.refresh() }
                     }
-                    if module.ai {
+                    if module.ai && session.canReadAssessment {
                         Spacer()
-                        Button { answerRequest = AnswerRequest(captured:"") } label: { Label("AI 答题",systemImage:"sparkles") }
-                            .buttonStyle(.borderedProminent)
+                        Button(action:recognizeAssessment) { Label("识题并作答",systemImage:"sparkles") }
+                            .buttonStyle(.borderedProminent).accessibilityIdentifier("cx.solve")
                     }
                 }.padding(.horizontal)
                 if session.busy { ProgressView() }
                 if module.ai && session.canReadAssessment {
-                    Text("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。")
+                    Text("打开题页后可直接识题。将题目发给已配置的模型，可能产生费用。请遵守课程规则。")
                         .font(.caption).foregroundColor(.secondary).padding(.horizontal)
                 }
                 if !session.status.isEmpty {
                     Text(session.status).font(.subheadline).foregroundColor(.secondary).padding(.horizontal)
+                    if module == .course && session.status.contains("打开学习通") {
+                        Link("学习通 App",destination:Self.cxAppStore).font(.subheadline)
+                    }
                 }
             }
             ZStack {
@@ -993,18 +1028,8 @@ struct CxStudyView: View {
                         else { session.reloadActivities() }
                     }.accessibilityIdentifier("cx.back")
                     Spacer()
-                    if module.ai && session.canReadAssessment {
-                        Button("识题并作答") {
-                            session.selectedText { value in
-                                if value.isEmpty { session.status = "未识别到文本题，请选中题目和选项或手动输入。" }
-                                else if value == "__SM_TOO_LONG__" { session.status = "题目超过 12000 字，请分段选中后再识别。" }
-                                else {
-                                    question = value
-                                    answer = ""
-                                    answerRequest = AnswerRequest(captured:value)
-                                }
-                            }
-                        }.accessibilityIdentifier("cx.solve")
+                    if module == .attendance && session.signPage != nil {
+                        Button("打开学习通",action:openOfficialSign).accessibilityIdentifier("cx.openOfficialSign")
                     } else if module == .course && !session.overview {
                         Button("章节进度") { session.checkChapters() }
                     }
@@ -1015,6 +1040,13 @@ struct CxStudyView: View {
         }.padding(.vertical).tint(.tguBlue)
         .background(Color.tguBg.ignoresSafeArea())
         .onDisappear { session.stopPlayback() }
+        .confirmationDialog("请在学习通 App 内打开同一课程的签到活动。",isPresented:$showSignOptions,titleVisibility:.visible) {
+            Button("在浏览器打开签到页") {
+                if let url = session.signPage { UIApplication.shared.open(url) }
+            }
+            Button("查看 App Store") { UIApplication.shared.open(Self.cxAppStore) }
+            Button("取消",role:.cancel) {}
+        }
         .sheet(item:$answerRequest) { request in
             AnswerSheet(question:$question,answer:$answer,captured:request.captured,apply:session.fillChoices)
         }

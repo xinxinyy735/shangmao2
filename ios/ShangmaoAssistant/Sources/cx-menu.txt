@@ -7,7 +7,7 @@
       (el.getClientRects().length>0 && el.ownerDocument.defaultView.getComputedStyle(el).visibility!=="hidden");
     for(const doc of docs){
       const selected=clean((doc===document ? window : doc.defaultView)?.getSelection?.());
-      if(selected)return selected.length<=12000 ? selected : "";
+      if(mode==="selection" && selected)return selected.length<=12000 ? selected : "__SM_TOO_LONG__";
       for(const frame of doc.querySelectorAll("iframe")){
         if(!visible(frame))continue;
         try{
@@ -21,12 +21,17 @@
     const selector=".TiMu,.questionBox .noSplitBx,.question-item,.questionItem,.paper-question-item,.subject-item,.exam-question,.questionLi,.question-box,.questionWrap,.singleQuesId,.questionBox,.Py-mian1,[data-question-id]";
     const blocks=[], targets=[];
     for(const doc of docs){
-      const nodes=Array.from(doc.querySelectorAll(selector)).filter(visible);
+      const candidates=Array.from(doc.querySelectorAll(selector)).filter(visible);
+      // Keep separate questions from being merged by a section wrapper.
+      const nodes=candidates.filter(node=>{
+        const nested=candidates.filter(other=>other!==node && node.contains(other));
+        return nested.filter(other=>!nested.some(parent=>parent!==other && parent.contains(other))).length<2;
+      });
       for(const node of nodes){
         if(nodes.some(n=>n!==node && n.contains?.(node)))continue;
         const c=node.cloneNode(true);
-        c.querySelectorAll('script,style,button,input,textarea,select,[hidden],[aria-hidden="true"],.rightAnswer,.analysis,.answerCard,.answerAnalysis,.myAnswer,.mark_answer,.student-info,.userInfo,.score,.answer-result').forEach(e=>e.remove());
         for(const e of c.querySelectorAll('.answer'))if(!e.querySelector('li,label,input[type=radio],input[type=checkbox]'))e.remove();
+        c.querySelectorAll('script,style,button,input,textarea,select,[hidden],[aria-hidden="true"],.rightAnswer,.analysis,.answerCard,.answerAnalysis,.myAnswer,.mark_answer,.student-info,.userInfo,.score,.answer-result').forEach(e=>e.remove());
         for(const img of c.querySelectorAll('img')){
           const alt=clean(img.alt || img.title);
           img.replaceWith(' '+(alt || '【缺少图片】')+' ');
