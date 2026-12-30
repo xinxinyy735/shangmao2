@@ -78,6 +78,8 @@
 	<false/>
 	<key>NSCameraUsageDescription</key>
 	<string>扫码查询胖乖洗衣机的二维码</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>仅在你打开学习通签到页并允许时提供当前位置，用于完成课程要求的定位签到。</string>
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>
 </dict>

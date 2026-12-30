@@ -583,7 +583,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private func startAssessmentDeadline() {
         let id = UUID()
         assessmentDeadline = id
-        DispatchQueue.main.asyncAfter(deadline:.now()+22) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline:.now()+60) { [weak self] in
             guard let self = self, self.routing, self.assessmentDeadline == id else { return }
             self.failAssessment("学习通页面响应超时，请重试或返回课程列表。")
         }

@@ -698,7 +698,8 @@ public final class CxStudyActivity extends CampusScreen {
                     if(signLocation==null || signLocationTicket!=generation || !mayUseSignLocation(origin)){
                         finishSignLocation(false);return;
                     }
-                    if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED){
+                    if(checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED ||
+                            checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION)==android.content.pm.PackageManager.PERMISSION_GRANTED){
                         finishSignLocation(true);
                     } else requestPermissions(new String[]{android.Manifest.permission.ACCESS_COARSE_LOCATION,
                             android.Manifest.permission.ACCESS_FINE_LOCATION},SIGN_LOCATION);
