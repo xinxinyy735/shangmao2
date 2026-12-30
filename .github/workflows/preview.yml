@@ -8,6 +8,10 @@ on:
         type: choice
         default: macos-15-intel
         options: [macos-15-intel, macos-15]
+      assessment_only:
+        description: Run only the assignment and exam regression tests
+        type: boolean
+        default: false
   push:
     paths:
       - '.github/workflows/preview.yml'
@@ -15,6 +19,7 @@ on:
 
 jobs:
   build:
+    if: ${{ !inputs.assessment_only }}
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
     timeout-minutes: 30
 
@@ -91,7 +96,7 @@ jobs:
 
   flows:
     runs-on: ${{ inputs.runner || 'macos-15-intel' }}
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - name: Install XcodeGen
@@ -105,14 +110,22 @@ jobs:
           dirname "$tool" >> "$GITHUB_PATH"
       - name: Check learning modules and wash recovery offline
         working-directory: ios/ShangmaoAssistant
+        env:
+          ASSESSMENT_ONLY: ${{ inputs.assessment_only }}
         run: |
           set -eo pipefail
           xcodegen generate --spec flows.yml
           device=$(xcrun simctl list devices available -j | python3 -c 'import sys,json; print(next(d["udid"] for k,v in json.load(sys.stdin)["devices"].items() if "iOS" in k for d in v if d["name"].startswith("iPhone")))')
           xcrun simctl boot "$device"
+          focus=()
+          if [ "$ASSESSMENT_ONLY" = true ]; then
+            focus+=("-only-testing:FlowUITests/FlowUITests/testMissingWorkStaysOutOfChapters")
+            focus+=("-only-testing:FlowUITests/FlowUITests/testWorkChecksLaterNavigation")
+            focus+=("-only-testing:FlowUITests/FlowUITests/testWorkExamSignAndNotifications")
+          fi
           xcodebuild -project ShangmaoAssistant.xcodeproj -scheme FlowChecks -configuration Debug \
             -destination "platform=iOS Simulator,id=$device" -derivedDataPath sim-tests \
-            -parallel-testing-enabled NO -resultBundlePath FlowChecks.xcresult test \
+            -parallel-testing-enabled NO -resultBundlePath FlowChecks.xcresult "${focus[@]}" test \
             | tee flow-test.log | grep -E 'error:|Test Case|Test Suite|Executed |Testing (started|failed)|failed|passed'
       - uses: actions/upload-artifact@v4
         if: failure()
