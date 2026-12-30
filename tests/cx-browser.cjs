@@ -98,7 +98,7 @@ async function checkRoutes(p, ev, set) {
     const scope = ['作业',home,'opened'];
     await p.goto(work);
     await set('<p>本班作业</p>');
-    assert.equal(await find(scope),'handled');
+    assert.equal(await find(scope),'list:'+work);
     await p.goto(work.replace('&classId=10',''));
     assert.equal(await find(scope),'');
     await p.goto('https://mooc1.chaoxing.com/mooc2/work/view?workId=1');

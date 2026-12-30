@@ -40,6 +40,8 @@ public final class CxStudyActivity extends CampusScreen {
     private final boolean[] filters = {true,true,true,true,true,true,true};
     private boolean unfinished, overview, routing, directTried, triedCourseMenu, triedFrame;
     private boolean assessmentOpened;
+    private boolean showingAssessmentDetail;
+    private String assessmentList;
     private boolean checkingPage;
     private FrameLayout browser;
     private TextView retryPage, solve;
@@ -120,8 +122,10 @@ public final class CxStudyActivity extends CampusScreen {
                 if(value.isEmpty()) status.setText("未识别到文本题，请选中题目和选项或手动输入。");
                 else if("__SM_TOO_LONG__".equals(value))status.setText("题目超过 12000 字，请分段选中后再识别。");
                 else answer(value);
-            } else if("handled".equals(value)) {
+            } else if("handled".equals(value) || value.startsWith("list:https://")) {
                 assessmentOpened=true;
+                showingAssessmentDetail="handled".equals(value);
+                if(!showingAssessmentDetail)assessmentList=value.substring(5);
                 routing=false;
                 showContent();
                 status.setText("识题并作答会将当前页题目发给已配置的模型，可能产生费用。请遵守课程规则。");
@@ -681,7 +685,8 @@ public final class CxStudyActivity extends CampusScreen {
     private void load(String url, JSONObject course) {
         generation++;
         cancelRead();
-        failed=overview=routing=directTried=triedCourseMenu=triedFrame=assessmentOpened=false;
+        failed=overview=routing=directTried=triedCourseMenu=triedFrame=assessmentOpened=showingAssessmentDetail=false;
+        assessmentList=null;
         checkingPage=NOTICE.equals(url) || (module==4 && attendance!=null && !isDataPage(url) && !LOGIN.equals(url));
         entryPage=checkingPage?url:null;
         playlist.clear();
@@ -785,6 +790,12 @@ public final class CxStudyActivity extends CampusScreen {
         if(inLesson()){openClass(selectedCourse);return;}
         if(overview||routing){load(LIST);return;}
         if(checkingPage){reloadActivities();return;}
+        if(showingAssessmentDetail && assessmentList!=null){
+            routing=true;
+            showContent();
+            web.loadUrl(assessmentList);
+            return;
+        }
         WebBackForwardList history = web.copyBackForwardList();
         int prev = history.getCurrentIndex()-1;
         if (prev>=0 && ai() && chapterPage(Uri.parse(history.getItemAtIndex(prev).getUrl()).getPath())) load(LIST);

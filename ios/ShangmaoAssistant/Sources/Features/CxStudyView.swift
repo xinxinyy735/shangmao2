@@ -94,6 +94,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     private var triedFrame = false
     private var directTried = false
     private var assessmentOpened = false
+    private var assessmentList: URL?
+    private var showingAssessmentDetail = false
     private var routeHops = 0
     var visibleItems:[Int] {
         items.indices.filter { i in
@@ -108,6 +110,14 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
     }
     var canReturnInPage:Bool {
         web?.canGoBack == true && !(targetModule?.ai == true && isChapter(web?.backForwardList.backItem?.url))
+    }
+    func returnToAssessmentList() -> Bool {
+        guard showingAssessmentDetail, let url = assessmentList, let browser = web else { return false }
+        routing = true
+        menu = targetModule?.rawValue ?? ""
+        busy = true
+        pending = load(url,in:browser)
+        return true
     }
     func retry() {
         if let course = targetCourse, let module = targetModule, overview || routing {
@@ -174,6 +184,8 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         entryPage = nil
         directTried = false
         assessmentOpened = false
+        assessmentList = nil
+        showingAssessmentDetail = false
         triedCourseMenu = false
         triedFrame = false
         routeHops = 0
@@ -315,7 +327,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         config.websiteDataStore = cookies
         config.allowsInlineMediaPlayback = true
         if course { config.mediaTypesRequiringUserActionForPlayback = [] }
-        let view = WKWebView(frame:.zero,configuration:config)
+        let view = WKWebView(frame:CGRect(x:0,y:0,width:390,height:600),configuration:config)
         view.navigationDelegate = self
         view.uiDelegate = self
         view.allowsBackForwardNavigationGestures = true
@@ -551,14 +563,27 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         }
     }
 
+    private func failAssessment(_ message:String) {
+        web?.navigationDelegate = nil
+        web?.stopLoading()
+        web = nil
+        pending = nil
+        busy = false
+        status = message
+    }
+
     private func route(_ target:String, attempt:Int = 0) {
         let ticket = generation
         guard routing else { return }
         busy = true
         evaluateMenu(target) { [weak self] address in
             guard let self = self, self.routing else { return }
-            if address == "handled" {
+            if address == "handled" || address.hasPrefix("list:") {
                 self.assessmentOpened = true
+                self.showingAssessmentDetail = address == "handled"
+                if !self.showingAssessmentDetail {
+                    self.assessmentList = URL(string:String(address.dropFirst(5)))
+                }
                 self.routing = false
                 self.busy = false
                 self.status = ""
@@ -574,8 +599,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 return
             }
             if self.assessmentOpened {
-                self.busy = false
-                self.status = "此页无法确认为本班(target)，请重试或返回课程列表。"
+                self.failAssessment("此页无法确认为本班\(target)，请重试或返回课程列表。")
                 return
             }
             if destination.isEmpty && target == "考试" && !self.directTried {
@@ -591,8 +615,7 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
                 self.routeHops += 1
                 if let browser = self.web { self.pending = self.load(url,in:browser) }
             } else {
-                self.busy = false
-                self.status = "未取得本班\(target)列表，请重试或重新登录。"
+                self.failAssessment("未取得本班\(target)列表，请重试或重新登录。")
             }
         }
     }
@@ -642,7 +665,11 @@ private final class CxSession: NSObject, ObservableObject, WKNavigationDelegate,
         guard webView === web && browsing else { return }
         startWhenReady = false
         busy = false
-        if (error as NSError).code != NSURLErrorCancelled { status = "学习通加载失败，请检查网络后重试。" }
+        if (error as NSError).code != NSURLErrorCancelled {
+            let message = "学习通加载失败，请检查网络后重试。"
+            if routing { failAssessment(message) }
+            else { status = message }
+        }
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
         self.webView(webView, didFail: navigation, withError: error)
@@ -660,9 +687,6 @@ private struct CxBrowser: UIViewRepresentable {
 
     func makeUIView(context: Context) -> UIView {
         let host = UIView()
-        web.frame = host.bounds
-        web.autoresizingMask = [.flexibleWidth,.flexibleHeight]
-        host.addSubview(web)
         setConcealed(in:host)
         return host
     }
@@ -670,10 +694,16 @@ private struct CxBrowser: UIViewRepresentable {
     func updateUIView(_ uiView:UIView, context:Context) { setConcealed(in:uiView) }
 
     private func setConcealed(in host:UIView) {
-        // Hide the WebKit accessibility tree while the native overlay is visible.
+        // Keep the offscreen browser at a real viewport size for the course scripts.
         host.accessibilityElementsHidden = concealed
-        web.accessibilityElementsHidden = concealed
-        web.isHidden = concealed
+        if concealed {
+            if web.superview === host { web.removeFromSuperview() }
+            if host.bounds.width > 0 && host.bounds.height > 0 { web.frame = host.bounds }
+        } else if web.superview !== host {
+            web.frame = host.bounds
+            web.autoresizingMask = [.flexibleWidth,.flexibleHeight]
+            host.addSubview(web)
+        }
     }
 }
 
@@ -909,10 +939,12 @@ struct CxStudyView: View {
                 }
             }
             ZStack {
-                if session.browsing, let browser = session.web {
-                    CxBrowser(web:browser,concealed:session.overview || session.covered).id(ObjectIdentifier(browser))
-                        .allowsHitTesting(!session.overview && !session.covered)
-                        .accessibilityHidden(session.overview || session.covered)
+                if session.browsing {
+                    if let browser = session.web {
+                        CxBrowser(web:browser,concealed:session.overview || session.covered).id(ObjectIdentifier(browser))
+                            .allowsHitTesting(!session.overview && !session.covered)
+                            .accessibilityHidden(session.overview || session.covered)
+                    }
                     if session.overview { chapterList }
                     else if session.covered {
                         VStack(spacing:14) {
@@ -935,6 +967,7 @@ struct CxStudyView: View {
                         if session.inLesson { session.returnToCatalog() }
                         else if session.overview || session.routing { session.refresh() }
                         else if session.checkingPage && module == .attendance { session.reloadActivities() }
+                        else if session.returnToAssessmentList() { return }
                         else if session.canReturnInPage { session.web?.goBack() }
                         else if module == .notice { dismiss() }
                         else { session.reloadActivities() }
